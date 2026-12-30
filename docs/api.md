@@ -78,12 +78,17 @@ in a frame. It stays the same for as long as the service runs.
   sending the next draft.
 - If Hugo cannot make a page of a draft, the frame keeps the last good preview, and
   `error` says what is wrong. Other pages with a draft are not affected.
+- `url` is null whenever there is nothing to see at it. After a rest of Hugo's, the
+  same URL works again: asking for it, or for the draft, starts Hugo.
 - Hugo builds only the pages with a draft. Other links in a preview lead nowhere,
   and a list on a page shows the other pages as they are in their files.
 - A preview is built for Hugo's `development` environment, as `hugo server` does.
   Parts of a page that are for `production` only, such as visitor counts, are not
   in it.
 - Hugo writes nothing to the site's folder.
+- The previews' address adds a small script to each page on its way to the browser,
+  which goes back to where the reader was when the page is loaded again. It is in
+  nothing else: not in the site, and not in what is published.
 - A site with a base URL for each language cannot be previewed yet; `error` says
   so.
 

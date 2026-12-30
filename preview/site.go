@@ -272,9 +272,14 @@ end:
 func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var b builder
 	var loaded func()
+	var page *scrolling
 
 	if "http://"+r.Host != s.hugo.Host {
 		http.Error(w, "This address is for previews on this computer only.", http.StatusMisdirectedRequest)
+		goto end
+	}
+	if r.URL.Path == scrollPath {
+		serveScroll(w)
 		goto end
 	}
 	b, loaded = s.awake(r.Context())
@@ -284,7 +289,16 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "There is no preview yet.", http.StatusServiceUnavailable)
 		goto end
 	}
-	b.ServeHTTP(private{w}, r)
+	if !wantsPage(r) {
+		b.ServeHTTP(private{w}, r)
+		goto end
+	}
+	page = &scrolling{ResponseWriter: private{w}, host: s.hugo.Host}
+	// Neither a part of a page nor a compressed one can be added to.
+	r.Header.Del("Range")
+	r.Header.Del("Accept-Encoding")
+	b.ServeHTTP(page, r)
+	page.finish()
 end:
 }
 

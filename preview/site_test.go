@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -147,8 +148,14 @@ func fetch(url string) (text string, err error) {
 	if !strings.Contains(r.Header.Get("Cache-Control"), "no-store") {
 		text += "can be cached "
 	}
-	return text + string(data), err
+	page := scriptTag.ReplaceAllString(string(data), "")
+	if r.StatusCode == http.StatusOK && page == string(data) {
+		text += "without the script "
+	}
+	return text + page, err
 }
+
+var scriptTag = regexp.MustCompile(`<script src="/_javert/scroll.js" nonce="\w+"></script>`)
 
 func (ts *testSite) current() builder {
 	ts.mu.Lock()
