@@ -40,7 +40,16 @@ try {
   const mode = (name) => tab.run(`[...document.querySelectorAll('.modes label')].find((l) => l.innerText.trim() === ${JSON.stringify(name)}).click()`);
   const upToDate = (ms = 15000) => tab.until('the preview to be up to date', 'document.querySelector(".preview-bar")?.innerText.includes("Up to date")', ms);
   /** Looks inside the preview, which is a page of another site to the browser. */
-  const inside = async () => browser.find('iframe', /^http:\/\/localhost:/);
+  const inside = async () => {
+    const src = await tab.run('document.querySelector(".frames iframe")?.src');
+    const frame = (await browser.targets()).find((t) => t.type === 'iframe' && t.url === src);
+    if (!frame) throw new Error('there is no preview');
+    // A frame that is being replaced never answers. Then the next try finds the new one.
+    const late = sleep(4000).then(() => { throw new Error('the preview does not answer'); });
+    const found = browser.attach(frame.targetId);
+    found.catch(() => {});
+    return Promise.race([found, late]);
+  };
   const at = async (id, site = 'made') => {
     await tab.run(`location.hash = '#/sites/${site}/pages/${id}'`);
     await tab.until('the editor', `location.hash.endsWith('/${id}') && document.querySelector('.body')`);
@@ -52,7 +61,7 @@ try {
   let started = Date.now();
   await mode('Side by side');
   await upToDate();
-  check('the first preview', (await (await inside()).run('document.body.innerText')).replace(/\n+/g, '\n').startsWith('One\nLine 0.'), `${Date.now() - started} ms`);
+  check('the first preview', (await until('the preview', async () => (await inside()).run('document.body.innerText'))).replace(/\n+/g, '\n').startsWith('One\nLine 0.'), `${Date.now() - started} ms`);
   started = Date.now();
   await atStart('Not saved. ');
   await until('the text in the preview', async () => (await (await inside()).run('document.body.innerText')).includes('Not saved.'), 10000);
