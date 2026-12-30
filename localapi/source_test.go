@@ -1,10 +1,15 @@
 package localapi
 
 import (
+	"errors"
 	"net/url"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/newclarity/javert/engine"
+	"github.com/newclarity/javert/sitequery"
+	"github.com/newclarity/javert/siteurls/localhugo"
 )
 
 // waitForURLs waits until Hugo has said what the URLs are. Without Hugo the
@@ -82,5 +87,29 @@ func TestSource(t *testing.T) {
 	p.want(p.do("GET", "/sites/none/source?url=https://ice.test/"), 404, CodeNotFound)
 	if strings.Contains(s.logged.String(), "gr%C3%B6") {
 		t.Error("the log has the addresses that the user looked at")
+	}
+}
+
+func TestHugoErrorInReplies(t *testing.T) {
+	s := &openSite{scrub: newScrubber("/sites/ice")}
+	unknown := func(reason string) error { return sitequery.NewErr(sitequery.ErrURLsUnknown, "reason", reason) }
+	for name, tt := range map[string]struct {
+		cause error
+		want  string
+	}{
+		"not asked yet": {unknown(engine.URLsNotAsked), ""},
+		"noted before":  {unknown("ERROR in /sites/ice/hugo.yaml"), "ERROR in hugo.yaml"},
+		"from Hugo":     {errors.Join(engine.ErrURLsUnknown, localhugo.NewErr(localhugo.ErrRunning, "message", "ERROR a\nERROR b", errors.New("exit status 1"))), "ERROR a\nERROR b"},
+		"no Hugo":       {errors.New("hugo: not found"), "hugo: not found"},
+		"very long":     {unknown(strings.Repeat("é", maxHugoError+1)), strings.Repeat("é", maxHugoError-1) + "…"},
+	} {
+		var p *Problem
+		if !errors.As(s.asProblem(newProblem(CodeURLsUnknown, "", tt.cause)), &p) {
+			t.Fatal("no problem")
+		}
+		got, _ := p.Details["hugo_error"].(*string)
+		if (got == nil) != (tt.want == "") || got != nil && *got != tt.want {
+			t.Errorf("%s: %v, want %q", name, p.Details, tt.want)
+		}
 	}
 }

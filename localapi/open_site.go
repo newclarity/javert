@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"github.com/mikeschinkel/go-dt"
@@ -314,7 +315,11 @@ func (s *openSite) asProblem(err error) error {
 	var refused *engine.RefusedError
 
 	switch {
-	case err == nil, errors.As(err, &p):
+	case err == nil:
+	case errors.As(err, &p):
+		if p.Code == CodeURLsUnknown {
+			p.with("hugo_error", s.hugoError(p.cause))
+		}
 	case errors.As(err, &refused):
 		err = refusedProblem(refused)
 	case errors.Is(err, engine.ErrUnsavedEdits):
@@ -333,6 +338,36 @@ func (s *openSite) asProblem(err error) error {
 		err = newProblem(CodeSiteUnreadable, s.scrub.clean(err.Error()), err)
 	}
 	return err
+}
+
+// maxHugoError is how much of what Hugo said goes in a reply, in characters.
+// What went wrong first comes first.
+const maxHugoError = 4000
+
+// hugoError returns why Hugo could not say what the URLs are, or nil if it just
+// has not been asked yet.
+func (s *openSite) hugoError(cause error) (said *string) {
+	var text string
+	var cut []rune
+
+	reason, stored := sitequery.ErrValue[string](cause, "reason")
+	switch {
+	case stored && errors.Is(cause, sitequery.ErrURLsUnknown):
+		text = reason
+	case cause != nil:
+		text = localhugo.Message(cause)
+	}
+	if text == "" || text == engine.URLsNotAsked {
+		goto end
+	}
+	text = s.scrub.cleanLines(strings.TrimSpace(text))
+	cut = []rune(text)
+	if len(cut) > maxHugoError {
+		text = string(cut[:maxHugoError-1]) + "…"
+	}
+	said = &text
+end:
+	return said
 }
 
 func notReady(state State) *Problem {

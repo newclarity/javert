@@ -500,6 +500,7 @@ paths:
                       details:
                         properties:
                           state: {$ref: "#/components/schemas/State"}
+                          hugo_error: {$ref: "#/components/schemas/HugoError"}
 
   /sites/{site}/plans/{id}:
     parameters:
@@ -691,6 +692,7 @@ paths:
                       details:
                         properties:
                           state: {$ref: "#/components/schemas/State"}
+                          hugo_error: {$ref: "#/components/schemas/HugoError"}
 
   /sites/{site}/taxonomies:
     parameters:
@@ -1044,6 +1046,7 @@ paths:
                       details:
                         properties:
                           state: {$ref: "#/components/schemas/State"}
+                          hugo_error: {$ref: "#/components/schemas/HugoError"}
 
   /sites/{site}/dead-links:
     parameters:
@@ -1374,6 +1377,7 @@ paths:
                       details:
                         properties:
                           state: {$ref: "#/components/schemas/State"}
+                          hugo_error: {$ref: "#/components/schemas/HugoError"}
 
   /sites/{site}/pages/{id}:
     parameters:
@@ -1540,6 +1544,7 @@ paths:
                       details:
                         properties:
                           state: {$ref: "#/components/schemas/State"}
+                          hugo_error: {$ref: "#/components/schemas/HugoError"}
     delete:
       operationId: deletePage
       tags: [Pages]
@@ -2521,6 +2526,13 @@ components:
         Whether addresses that go away lead to the new ones. It is on unless it is
         false, unlike `redirect` of a change to one page and of an undo, which is off
         unless it is true.
+    HugoError:
+      type: [string, "null"]
+      maxLength: 4000
+      description: |
+        With `urls_unknown`, what Hugo said was wrong, or why it could not run. It can
+        have several lines, and names files from the site's root. Null if Hugo has just
+        not been asked yet; try again in a moment then.
     Redirect:
       type: object
       required: [from, to]

@@ -71,6 +71,7 @@ func (s *Service) source(c *call) (result any, err error) {
 	})
 	if errors.Is(err, sitequery.ErrURLsUnknown) {
 		err = newProblem(CodeURLsUnknown, "The site's `urls_error` says why.", err)
+		err = site.asProblem(err)
 	}
 end:
 	return result, err

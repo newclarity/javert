@@ -257,6 +257,22 @@ func TestPlanProblems(t *testing.T) {
 	if strings.Contains(r.text, e.dir) {
 		t.Errorf("a path leaked: %s", r.text)
 	}
+	said := func(r reply) string {
+		text, _ := detail(r, "hugo_error").(string)
+		return text
+	}
+	if text := said(r); !strings.Contains(text, `layouts/all.html:1`) || !strings.Contains(text, `"nonsense" not defined`) {
+		t.Errorf("Hugo's error: %s", r.text)
+	}
+	path, etag := e.page("B")
+	r = e.with("PATCH", path, `{"fields": {"slug": "x"}}`, "If-Match", etag)
+	e.want(r, 503, CodeURLsUnknown)
+	if !strings.Contains(said(r), `"nonsense" not defined`) {
+		t.Errorf("Hugo's error for a page: %s", r.text)
+	}
+	if strings.Contains(r.text, e.dir) {
+		t.Errorf("a path leaked: %s", r.text)
+	}
 	plan = e.plan(`{"kind": "remove_term", "term": %d, "redirects": false}`, mint)
 	if warnings := plan.json["warnings"].([]any); len(warnings) != 1 || warnings[0].(object)["code"] != "addresses_unknown" {
 		t.Errorf("warnings: %v", warnings)
