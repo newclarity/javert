@@ -45,10 +45,11 @@ func load(t *testing.T, files map[string]string) (c *Config, dir string, err err
 
 func TestLoad(t *testing.T) {
 	tests := []struct {
-		name       string
-		files      map[string]string
+		name  string
+		files map[string]string
+		// taxonomies holds those of the default language, then language:name.
 		taxonomies string
-		// roots holds source>target:language.
+		// roots holds source>target:language, with ! at the end for a warning.
 		roots string
 	}{
 		{"nothing set", map[string]string{"hugo.toml": ""}, "categories tags", "content>:en"},
@@ -66,6 +67,14 @@ func TestLoad(t *testing.T) {
 		{"languages by file name", map[string]string{
 			"hugo.yaml": "defaultContentLanguage: fr\nlanguages: {en: {weight: 1}, fr: {weight: 2}}\n",
 		}, "categories tags", "content>:fr"},
+		{"a language's own taxonomies replace the site's", map[string]string{
+			"hugo.yaml": "languages:\n  en: {weight: 1}\n  fr: {weight: 2, taxonomies: {sujet: sujets}}\n",
+		}, "categories tags fr:sujets", "content>:en"},
+		{"mounts for one language and for several", map[string]string{
+			"hugo.yaml": "languages: {en: {weight: 1}, fr: {weight: 2}}\nmodule:\n  mounts:\n" +
+				"  - {source: content, target: content}\n  - {source: a, target: content, sites: {matrix: {languages: [fr]}}}\n" +
+				"  - {source: b, target: content, sites: {matrix: {languages: ['**']}}}\n",
+		}, "categories tags", "content>:en a>:fr b>:en!"},
 		{"mounts", map[string]string{
 			"hugo.toml": "[[module.mounts]]\nsource = \"assets\"\ntarget = \"assets\"\n[[module.mounts]]\nsource = \"content\"\ntarget = \"content\"\n[[module.mounts]]\nsource = \"more\"\ntarget = \"content/deep\"\n",
 		}, "categories tags", "content>:en more>deep:en"},
@@ -82,7 +91,13 @@ func TestLoad(t *testing.T) {
 			}
 			var taxonomies, roots []string
 			for _, x := range c.Taxonomies {
-				taxonomies = append(taxonomies, x.Name)
+				_, isEverywhere := c.Taxonomy(c.DefaultLanguage, x.Name)
+				if !isEverywhere {
+					taxonomies = append(taxonomies, x.Language+":"+x.Name)
+				}
+				if x.Language == c.DefaultLanguage {
+					taxonomies = append(taxonomies, x.Name)
+				}
 			}
 			for _, r := range c.Roots {
 				roots = append(roots, string(r.Source)+">"+r.Target+":"+r.Language)
@@ -90,10 +105,13 @@ func TestLoad(t *testing.T) {
 			if got := strings.Join(taxonomies, " "); got != tt.taxonomies {
 				t.Errorf("taxonomies = %s, want %s", got, tt.taxonomies)
 			}
+			if len(c.Warnings) > 0 {
+				roots[len(roots)-1] += "!"
+			}
 			if got := strings.Join(roots, " "); got != tt.roots {
 				t.Errorf("roots = %s, want %s", got, tt.roots)
 			}
-			if got := hugoTaxonomies(t, dir); got != tt.taxonomies {
+			if got := hugoTaxonomies(t, dir); !strings.HasPrefix(tt.taxonomies, got) {
 				t.Errorf("Hugo has taxonomies %s, want %s", got, tt.taxonomies)
 			}
 		})

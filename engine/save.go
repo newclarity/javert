@@ -321,7 +321,7 @@ func (s *Site) Undo(ctx context.Context, id int64, author string) (saved Saved, 
 			goto end
 		}
 		for _, e := range edits {
-			err = p.undo(ctx, e)
+			err = p.undo(ctx, tx, e)
 			if err != nil {
 				goto end
 			}
@@ -386,12 +386,13 @@ func changeFiles(ctx context.Context, tx *sql.Tx, id int64) (edits []sitefiles.E
 }
 
 // undo plans taking back one file's edit.
-func (p *planner) undo(ctx context.Context, e sitefiles.Edit) (err error) {
+func (p *planner) undo(ctx context.Context, tx querier, e sitefiles.Edit) (err error) {
 	var now sitefiles.Content
 	var docs [3]*frontmatter.Doc
 	var changed []string
 	var conflicts []Conflict
 	var s sides
+	var language string
 
 	now, err = read(ctx, p.store, e.Path)
 	if err != nil {
@@ -409,13 +410,19 @@ func (p *planner) undo(ctx context.Context, e sitefiles.Edit) (err error) {
 			goto end
 		}
 	}
+	err = eachRow(ctx, tx, `SELECT language FROM pages WHERE path = ?`, func(scan scanFunc) error {
+		return scan(&language)
+	}, string(e.Path))
+	if err != nil {
+		goto end
+	}
 	s = sides{base: docs[0].Get, want: docs[1].Get, baseBody: docs[0].Body(), wantBody: docs[1].Body()}
 	for _, key := range append(docs[0].Keys(), docs[1].Keys()...) {
 		if !containsFold(s.keys, key) {
 			s.keys = append(s.keys, key)
 		}
 	}
-	changed, conflicts, err = mergeInto(docs[2], e.Path, s, p.isTaxonomy)
+	changed, conflicts, err = mergeInto(docs[2], e.Path, s, func(key string) bool { return p.isTaxonomy(language, key) })
 	if err != nil {
 		goto end
 	}

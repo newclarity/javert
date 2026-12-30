@@ -55,6 +55,7 @@ func (p *Plan) err() (err error) {
 // pageRow is a page as the database holds it.
 type pageRow struct {
 	path     sitefiles.Path
+	language string
 	archived bool
 	body     string
 	base     []byte
@@ -83,24 +84,25 @@ func (r *pageRow) want(key string) (v frontmatter.Value) {
 // planner works out what differs between the database, the files as loaded
 // and the files now.
 type planner struct {
-	store      sitefiles.Store
-	taxonomies map[string]bool
+	store sitefiles.Store
+	// taxonomies holds the names of each language's taxonomies, in lowercase.
+	taxonomies map[string][]string
 	plan       *Plan
 }
 
 func newPlanner(ctx context.Context, store sitefiles.Store, tx querier) (p *planner, err error) {
-	p = &planner{store: store, taxonomies: map[string]bool{}, plan: &Plan{}}
-	err = eachRow(ctx, tx, `SELECT name FROM taxonomies`, func(scan scanFunc) error {
-		var name string
-		err := scan(&name)
-		p.taxonomies[strings.ToLower(name)] = true
+	p = &planner{store: store, taxonomies: map[string][]string{}, plan: &Plan{}}
+	err = eachRow(ctx, tx, `SELECT language, name FROM taxonomies`, func(scan scanFunc) error {
+		var language, name string
+		err := scan(&language, &name)
+		p.taxonomies[language] = append(p.taxonomies[language], strings.ToLower(name))
 		return err
 	})
 	return p, err
 }
 
-func (p *planner) isTaxonomy(key string) bool {
-	return p.taxonomies[strings.ToLower(key)]
+func (p *planner) isTaxonomy(language, key string) bool {
+	return slices.Contains(p.taxonomies[language], strings.ToLower(key))
 }
 
 // makePlan works out what the edits in the database do to the files.
@@ -131,10 +133,10 @@ end:
 
 func readPages(ctx context.Context, tx querier) (rows []*pageRow, err error) {
 	byID := map[int64]*pageRow{}
-	err = eachRow(ctx, tx, `SELECT p.id, p.path, p.archived, p.body, f.content FROM pages p JOIN files f ON f.path = p.path ORDER BY p.path`, func(scan scanFunc) error {
+	err = eachRow(ctx, tx, `SELECT p.id, p.path, p.language, p.archived, p.body, f.content FROM pages p JOIN files f ON f.path = p.path ORDER BY p.path`, func(scan scanFunc) error {
 		var id int64
 		row := &pageRow{fields: map[string]frontmatter.Value{}, terms: map[string][]string{}}
-		err := scan(&id, &row.path, &row.archived, &row.body, &row.base)
+		err := scan(&id, &row.path, &row.language, &row.archived, &row.body, &row.base)
 		byID[id] = row
 		rows = append(rows, row)
 		return err
@@ -192,7 +194,7 @@ func (p *planner) page(ctx context.Context, row *pageRow) (err error) {
 	}
 	s = sides{base: base.Get, want: row.want, baseBody: base.Body(), wantBody: row.body}
 	for _, key := range slices.Concat(base.Keys(), row.keys, []string{archivedKey}) {
-		if !containsFold(s.keys, key) && p.differs(key, base.Get(key), row.want(key)) {
+		if !containsFold(s.keys, key) && p.differs(row.language, key, base.Get(key), row.want(key)) {
 			s.keys = append(s.keys, key)
 		}
 	}
@@ -213,7 +215,7 @@ func (p *planner) page(ctx context.Context, row *pageRow) (err error) {
 		err = nil
 		goto end
 	}
-	changed, conflicts, err = mergeInto(now, row.path, s, p.isTaxonomy)
+	changed, conflicts, err = mergeInto(now, row.path, s, func(key string) bool { return p.isTaxonomy(row.language, key) })
 	if err != nil {
 		goto end
 	}
@@ -223,8 +225,8 @@ end:
 	return err
 }
 
-func (p *planner) differs(key string, a, b frontmatter.Value) bool {
-	if p.isTaxonomy(key) {
+func (p *planner) differs(language, key string, a, b frontmatter.Value) bool {
+	if p.isTaxonomy(language, key) {
 		x, isX := termLabels(a)
 		y, isY := termLabels(b)
 		if isX && isY {

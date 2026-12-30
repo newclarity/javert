@@ -13,6 +13,7 @@ CREATE TABLE site (
   title      TEXT    NOT NULL DEFAULT '',
   base_url   TEXT    NOT NULL DEFAULT '',
   permalinks TEXT    NOT NULL DEFAULT '', -- the Hugo config's permalinks section as JSON
+  urls_error TEXT    NOT NULL DEFAULT '', -- why terms.url is unknown; '' = Hugo was asked
   warnings   TEXT    NOT NULL DEFAULT '[]'
 );
 
@@ -51,20 +52,27 @@ CREATE TABLE fields (
   PRIMARY KEY (page_id, key)
 );
 
--- The taxonomies in the site's Hugo config.
+-- The taxonomies in the site's Hugo config. Each language has its own.
 CREATE TABLE taxonomies (
-  name     TEXT PRIMARY KEY COLLATE NOCASE, -- the plural: front matter key and URL
-  singular TEXT NOT NULL
+  language TEXT NOT NULL REFERENCES languages(name) DEFERRABLE INITIALLY DEFERRED,
+  name     TEXT NOT NULL COLLATE NOCASE, -- the plural: front matter key and content folder
+  singular TEXT NOT NULL,
+  PRIMARY KEY (language, name)
 );
 
+-- As in Hugo, the same word in two languages is two terms.
 CREATE TABLE terms (
   id       INTEGER PRIMARY KEY,
-  taxonomy TEXT NOT NULL REFERENCES taxonomies(name),
-  slug     TEXT NOT NULL CHECK (slug <> ''), -- as in the term's URL: lowercase, no spaces
+  language TEXT NOT NULL,
+  taxonomy TEXT NOT NULL,
+  slug     TEXT NOT NULL CHECK (slug <> ''), -- what tells terms apart, and their content folder: lowercase, no spaces. NOT the URL
   label    TEXT,                             -- how pages mostly write it; NULL = as slug
   page_id  INTEGER REFERENCES pages(id) ON DELETE SET NULL, -- the term's own page, if it has one
-  UNIQUE (taxonomy, slug)
+  url      TEXT,                             -- from Hugo, as a path; NULL = unknown (see site.urls_error) or none. Terms can share one
+  UNIQUE (language, taxonomy, slug),
+  FOREIGN KEY (language, taxonomy) REFERENCES taxonomies(language, name)
 );
+CREATE INDEX terms_url ON terms(url);
 
 CREATE TABLE page_terms (
   page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
@@ -112,21 +120,31 @@ CREATE TRIGGER pages_no_insert BEFORE INSERT ON pages WHEN (SELECT loaded FROM s
 BEGIN SELECT RAISE(ABORT, 'pages cannot be added here yet; add a file and load again'); END;
 CREATE TRIGGER pages_no_delete BEFORE DELETE ON pages WHEN (SELECT loaded FROM site) = 1
 BEGIN SELECT RAISE(ABORT, 'pages cannot be deleted here yet; delete the file and load again'); END;
-CREATE TRIGGER terms_read_only BEFORE UPDATE OF id, taxonomy, slug, page_id ON terms WHEN (SELECT loaded FROM site) = 1
+CREATE TRIGGER terms_read_only BEFORE UPDATE OF id, language, taxonomy, slug, page_id, url ON terms WHEN (SELECT loaded FROM site) = 1
 BEGIN SELECT RAISE(ABORT, 'only label can be changed in terms'); END;
 CREATE TRIGGER terms_no_delete BEFORE DELETE ON terms WHEN (SELECT loaded FROM site) = 1
 BEGIN SELECT RAISE(ABORT, 'terms cannot be deleted here yet; delete rows in page_terms'); END;
 CREATE TRIGGER terms_slug BEFORE INSERT ON terms WHEN (SELECT loaded FROM site) = 1
   AND NEW.slug <> lower(replace(NEW.slug, ' ', '-'))
 BEGIN SELECT RAISE(ABORT, 'terms.slug must be lowercase, without spaces; the text goes in label'); END;
+CREATE TRIGGER terms_url_from_hugo BEFORE INSERT ON terms WHEN (SELECT loaded FROM site) = 1 AND NEW.url IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'terms.url comes from Hugo and cannot be set'); END;
+CREATE TRIGGER page_terms_insert_check BEFORE INSERT ON page_terms WHEN (SELECT loaded FROM site) = 1
+  AND (SELECT language FROM pages WHERE id = NEW.page_id) <> (SELECT language FROM terms WHERE id = NEW.term_id)
+BEGIN SELECT RAISE(ABORT, 'the page and the term are in different languages'); END;
+CREATE TRIGGER page_terms_update_check BEFORE UPDATE ON page_terms WHEN (SELECT loaded FROM site) = 1
+  AND (SELECT language FROM pages WHERE id = NEW.page_id) <> (SELECT language FROM terms WHERE id = NEW.term_id)
+BEGIN SELECT RAISE(ABORT, 'the page and the term are in different languages'); END;
 CREATE TRIGGER fields_insert_check BEFORE INSERT ON fields WHEN (SELECT loaded FROM site) = 1
 BEGIN
-  SELECT RAISE(ABORT, 'terms go in page_terms, not in fields') WHERE NEW.key IN (SELECT name FROM taxonomies);
+  SELECT RAISE(ABORT, 'terms go in page_terms, not in fields')
+  WHERE NEW.key IN (SELECT name FROM taxonomies WHERE language = (SELECT language FROM pages WHERE id = NEW.page_id));
   SELECT RAISE(ABORT, 'set pages.archived = 1 instead') WHERE NEW.key = 'archived' AND json_type(NEW.value) = 'true';
 END;
 CREATE TRIGGER fields_update_check BEFORE UPDATE ON fields WHEN (SELECT loaded FROM site) = 1
 BEGIN
-  SELECT RAISE(ABORT, 'terms go in page_terms, not in fields') WHERE NEW.key IN (SELECT name FROM taxonomies);
+  SELECT RAISE(ABORT, 'terms go in page_terms, not in fields')
+  WHERE NEW.key IN (SELECT name FROM taxonomies WHERE language = (SELECT language FROM pages WHERE id = NEW.page_id));
   SELECT RAISE(ABORT, 'set pages.archived = 1 instead') WHERE NEW.key = 'archived' AND json_type(NEW.value) = 'true';
 END;
 CREATE TRIGGER data_files_read_only BEFORE UPDATE OF path ON data_files WHEN (SELECT loaded FROM site) = 1
@@ -147,9 +165,11 @@ SELECT p.id, p.path, p.language, p.kind, p.section, p.slug,
        p.archived
 FROM pages p;
 
--- name is the title of the term's own page, or else its label.
+-- name is the title of the term's own page, or else its label. same_url is
+-- how many other terms have the same URL; Hugo publishes only one of them.
 CREATE VIEW v_terms AS
-SELECT t.id, t.taxonomy, t.slug,
+SELECT t.id, t.language, t.taxonomy, t.slug, t.url,
+       (SELECT count(*) FROM terms o WHERE o.url = t.url AND o.id <> t.id) AS same_url,
        coalesce((SELECT value ->> '$' FROM fields WHERE page_id = t.page_id AND key = 'title'), t.label, t.slug) AS name,
        count(p.id) AS pages,
        coalesce(sum(p.archived), 0) AS archived_pages

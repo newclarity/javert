@@ -27,8 +27,10 @@ const Production = "production"
 const (
 	defaultContentDir = "content"
 	defaultLanguage   = "en"
-	configDir         = "config"
 )
+
+// ConfigDir is the folder at the root of a site for config in several files.
+const ConfigDir = "config"
 
 // Hugo's own taxonomies, for a site whose config names none.
 var defaultTaxonomies = map[string]any{"category": "categories", "tag": "tags"}
@@ -36,8 +38,21 @@ var defaultTaxonomies = map[string]any{"category": "categories", "tag": "tags"}
 var configNames = []string{"hugo", "config"}
 var configExts = []string{".toml", ".yaml", ".yml", ".json"}
 
-// Taxonomy is one way the site groups its pages.
+// RootFiles returns the names of the config file at the root of a site, the
+// one that Hugo prefers first.
+func RootFiles() (names []string) {
+	for _, name := range configNames {
+		for _, ext := range configExts {
+			names = append(names, name+ext)
+		}
+	}
+	return names
+}
+
+// Taxonomy is one way the site groups its pages, in one language. Hugo keeps
+// a set of terms per language, even where the taxonomies are the same.
 type Taxonomy struct {
+	Language string
 	// Name is the plural, which is the front matter key and the URL.
 	Name     string
 	Singular string
@@ -85,8 +100,8 @@ func Load(ctx context.Context, store sitefiles.Store, environment string) (c *Co
 		BaseURL:         text(settings["baseurl"]),
 		DefaultLanguage: strings.ToLower(cmp.Or(text(settings["defaultcontentlanguage"]), defaultLanguage)),
 	}
-	c.readTaxonomies(settings)
 	c.readRoots(settings)
+	c.readTaxonomies(settings)
 	err = c.readIgnored(settings)
 	if err != nil {
 		goto end
@@ -125,23 +140,20 @@ end:
 func findFiles(ctx context.Context, store sitefiles.Store, environment string) (files []sitefiles.Path, err error) {
 	var found []sitefiles.Path
 
-root:
-	for _, name := range configNames {
-		for _, ext := range configExts {
-			file := sitefiles.Path(name + ext)
-			_, err = store.Read(ctx, file)
-			if err == nil {
-				files = append(files, file)
-				break root
-			}
-			if !errors.Is(err, sitefiles.ErrNotFound) {
-				err = NewErr(ErrReading, "file", file, err)
-				goto end
-			}
+	for _, name := range RootFiles() {
+		file := sitefiles.Path(name)
+		_, err = store.Read(ctx, file)
+		if err == nil {
+			files = append(files, file)
+			break
+		}
+		if !errors.Is(err, sitefiles.ErrNotFound) {
+			err = NewErr(ErrReading, "file", file, err)
+			goto end
 		}
 	}
 	for _, dir := range []string{"_default", environment} {
-		found, err = store.List(ctx, sitefiles.Path(path.Join(configDir, dir)))
+		found, err = store.List(ctx, sitefiles.Path(path.Join(ConfigDir, dir)))
 		if err != nil {
 			err = NewErr(ErrReading, "dir", dir, err)
 			goto end
@@ -232,36 +244,50 @@ func lowerValue(v any) any {
 	return v
 }
 
+// readTaxonomies works out the taxonomies of each language: its own if its
+// section of the config names any, which then replace the site's, or else the
+// site's.
 func (c *Config) readTaxonomies(settings table) {
-	all := table{}
-	named, exists := section(settings, "taxonomies")
+	sites, exists := section(settings, "taxonomies")
 	if !exists {
-		named = defaultTaxonomies
+		sites = defaultTaxonomies
 	}
-	maps.Copy(all, named)
 	languages, _ := section(settings, "languages")
-	for _, name := range slices.Sorted(maps.Keys(languages)) {
+	for _, name := range c.Languages {
 		language, _ := section(languages, name)
-		own, _ := section(language, "taxonomies")
-		maps.Copy(all, own)
+		own, hasOwn := section(language, "taxonomies")
+		if !hasOwn {
+			own = sites
+		}
+		c.addTaxonomies(name, own)
 	}
-	for singular, plural := range all {
+	slices.SortFunc(c.Taxonomies, func(a, b Taxonomy) int {
+		return cmp.Or(cmp.Compare(a.Language, b.Language), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Singular, b.Singular))
+	})
+	c.Taxonomies = slices.CompactFunc(c.Taxonomies, func(a, b Taxonomy) bool {
+		return a.Language == b.Language && a.Name == b.Name
+	})
+}
+
+func (c *Config) addTaxonomies(language string, named table) {
+	for singular, plural := range named {
 		if singular == "_merge" {
-			c.Warnings = append(c.Warnings, "taxonomies: _merge is not supported; taxonomies from themes are not loaded")
+			c.warn("taxonomies: _merge is not supported; taxonomies from themes are not loaded")
 			continue
 		}
 		name := strings.ToLower(text(plural))
 		if name == "" {
 			continue
 		}
-		c.Taxonomies = append(c.Taxonomies, Taxonomy{Name: name, Singular: singular})
+		c.Taxonomies = append(c.Taxonomies, Taxonomy{Language: language, Name: name, Singular: singular})
 	}
-	slices.SortFunc(c.Taxonomies, func(a, b Taxonomy) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Singular, b.Singular))
-	})
-	c.Taxonomies = slices.CompactFunc(c.Taxonomies, func(a, b Taxonomy) bool {
-		return a.Name == b.Name
-	})
+}
+
+// warn adds a warning, once.
+func (c *Config) warn(warning string) {
+	if !slices.Contains(c.Warnings, warning) {
+		c.Warnings = append(c.Warnings, warning)
+	}
 }
 
 // readRoots works out the content folders: the module mounts, if any are for
@@ -310,6 +336,9 @@ func (c *Config) readMounts(settings table) {
 		if len(languages) == 1 && slices.Contains(c.Languages, strings.ToLower(languages[0])) {
 			language = strings.ToLower(languages[0])
 		}
+		if len(languages) > 1 || (len(languages) == 1 && strings.ContainsAny(languages[0], "*?[{!")) {
+			c.warn("several languages share the content folder " + text(mount["source"]) + "; its files are loaded as " + language + " only")
+		}
 		filters := slices.Concat(texts(mount["files"]), texts(mount["includefiles"]))
 		for _, pattern := range texts(mount["excludefiles"]) {
 			filters = append(filters, "!"+pattern)
@@ -325,7 +354,7 @@ func (c *Config) addRoot(dir, target, language string, filters []string) {
 
 	source := sitefiles.Path(path.Clean(strings.TrimPrefix(dir, "./")))
 	if !source.Valid() {
-		c.Warnings = append(c.Warnings, "the content folder "+dir+" is outside the site, so its files are not loaded")
+		c.warn("the content folder " + dir + " is outside the site, so its files are not loaded")
 		return
 	}
 	for _, pattern := range filters {
@@ -377,10 +406,11 @@ end:
 	return err
 }
 
-// Taxonomy returns the taxonomy a front matter key or content folder names.
-func (c *Config) Taxonomy(name string) (t Taxonomy, ok bool) {
+// Taxonomy returns the taxonomy a front matter key or content folder names in
+// a page in language.
+func (c *Config) Taxonomy(language, name string) (t Taxonomy, ok bool) {
 	i := slices.IndexFunc(c.Taxonomies, func(t Taxonomy) bool {
-		return strings.EqualFold(t.Name, name)
+		return t.Language == language && strings.EqualFold(t.Name, name)
 	})
 	if i >= 0 {
 		t, ok = c.Taxonomies[i], true

@@ -207,13 +207,13 @@ const setField = `INSERT INTO fields (page_id, key, value) VALUES ((SELECT id FR
 func TestLoadReadsTheSitesOwnSetup(t *testing.T) {
 	ts := newTestSite(t, oddSite)
 	for _, tt := range []struct{ query, want string }{
-		{`SELECT group_concat(name, ' ') FROM (SELECT name FROM taxonomies ORDER BY name)`, "flavours moods"},
+		{`SELECT group_concat(name, ' ') FROM (SELECT language || ':' || name AS name FROM taxonomies ORDER BY 1)`, "en:flavours en:moods fr:flavours fr:moods"},
 		{`SELECT count(*) FROM pages`, "8"},
 		{`SELECT group_concat(path || '=' || kind || ',' || language || ',' || section || ',' || slug, ' ') FROM (SELECT * FROM pages ORDER BY path)`,
 			"texts/_index.md=home,en,, texts/about/index.md=page,en,,about texts/flavours/mint/_index.md=term,en,flavours,mint " +
 				"texts/ice/cream.fr.md=page,fr,ice,cream texts/ice/cream.md=page,en,ice,cream " +
 				"texts/ice/sorbet/index.md=page,en,ice,sorbet texts/ice/sorbet/recipe.md=resource,en,ice,recipe texts/plain.md=page,en,,plain"},
-		{`SELECT name || pages FROM v_terms WHERE slug = 'mint'`, "Fresh Mint3"},
+		{`SELECT group_concat(language || name || pages) FROM (SELECT * FROM v_terms WHERE slug = 'mint' ORDER BY language)`, "enFresh Mint2,frmint1"},
 		{`SELECT name FROM v_terms WHERE slug = 'dark-chocolate'`, "Dark Chocolate"},
 		{`SELECT group_concat(path) FROM problems`, "texts/broken.md"},
 		{`SELECT group_concat(path) FROM data_files`, "data/menu.yaml"},
@@ -254,7 +254,7 @@ func TestSaveChangesOnlyWhatWasEdited(t *testing.T) {
 				"texts/ice/cream.fr.md":     "+++\ntitle = 'Crème'\nflavours = ['Mint']\n+++\nTexte.\n",
 				"texts/ice/sorbet/index.md": "{\n  \"title\": \"Sorbet\",\n  \"flavours\": \"Mint\",\n  \"moods\": [\"Happy\"]\n}\nCold.\n",
 			}},
-		{"new term", `INSERT INTO terms (taxonomy, slug, label) VALUES ('moods', 'calm', 'Calm');
+		{"new term", `INSERT INTO terms (language, taxonomy, slug, label) VALUES ('en', 'moods', 'calm', 'Calm');
 			INSERT INTO page_terms (page_id, term_id) SELECT p.id, t.id FROM pages p, terms t WHERE p.path = 'texts/ice/cream.md' AND t.slug = 'calm'`, nil,
 			map[string]string{cream: "---\ntitle: Cream # sweet\nflavours: [Dark Chocolate, mint]\nempty:\nrating: 5\nmoods:\n  - Calm\n---\nText.\n"}},
 		{"data file", `UPDATE data_files SET content = 'x: 1' || char(10)`, nil,
@@ -359,8 +359,15 @@ func TestTheDatabaseRefusesEditsItCannotSave(t *testing.T) {
 		`UPDATE fields SET value = 'not json'`,
 		`INSERT INTO fields (page_id, key, value) SELECT id, 'Flavours', '["x"]' FROM pages`,
 		`INSERT INTO fields (page_id, key, value) SELECT id, 'archived', 'true' FROM pages`,
-		`INSERT INTO terms (taxonomy, slug) VALUES ('nope', 'x')`,
-		`INSERT INTO terms (taxonomy, slug) VALUES ('moods', 'Not A Slug')`,
+		`INSERT INTO terms (language, taxonomy, slug) VALUES ('en', 'nope', 'x')`,
+		`INSERT INTO terms (language, taxonomy, slug) VALUES ('nope', 'moods', 'x')`,
+		`INSERT INTO terms (language, taxonomy, slug) VALUES ('en', 'moods', 'Not A Slug')`,
+		`INSERT INTO terms (taxonomy, slug) VALUES ('moods', 'x')`,
+		`INSERT INTO terms (language, taxonomy, slug, url) VALUES ('en', 'moods', 'x', '/moods/x/')`,
+		`UPDATE terms SET url = '/x/'`,
+		`UPDATE terms SET language = 'fr' WHERE slug = 'happy'`,
+		`UPDATE page_terms SET term_id = (SELECT id FROM terms WHERE slug = 'mint' AND language = 'fr') WHERE label = 'Dark Chocolate'`,
+		`INSERT INTO page_terms (page_id, term_id) SELECT p.id, t.id FROM pages p, terms t WHERE p.path = 'texts/plain.md' AND t.language = 'fr'`,
 	} {
 		_, err := ts.DB().Exec(query)
 		if err == nil {
@@ -380,7 +387,7 @@ func TestFileEditedAfterLoad(t *testing.T) {
 	}{
 		{"another key merges", setField, []any{cream, "title", `"Ice"`},
 			"---\ntitle: Ice # sweet\nflavours: [vanilla, mint]\nempty:\nrating: 4\n---\nBy hand.\n", ""},
-		{"a list merges item by item", `INSERT INTO terms (taxonomy, slug, label) VALUES ('flavours', 'lime', 'Lime');
+		{"a list merges item by item", `INSERT INTO terms (language, taxonomy, slug, label) VALUES ('en', 'flavours', 'lime', 'Lime');
 			INSERT INTO page_terms (page_id, term_id) SELECT p.id, t.id FROM pages p, terms t WHERE p.path = 'texts/ice/cream.md' AND t.slug = 'lime';
 			DELETE FROM page_terms WHERE label = 'mint' AND page_id = (SELECT id FROM pages WHERE path = 'texts/ice/cream.md')`, nil,
 			"---\ntitle: Cream # sweet\nflavours: [vanilla, Lime]\nempty:\nrating: 4\n---\nBy hand.\n", ""},

@@ -100,7 +100,7 @@ func placeOf(c *hugoconf.Config, root hugoconf.Root, rel string, bundles map[str
 		goto end
 	}
 	p.kind = KindSection
-	t, ok = c.Taxonomy(first)
+	t, ok = c.Taxonomy(p.language, first)
 	switch {
 	case dir == ".":
 		p.kind, p.slug = KindHome, ""
@@ -121,8 +121,9 @@ func sectionOf(dir string) (section string) {
 	return section
 }
 
-// TermSlug returns the slug of a term as Hugo makes it from the text in a
-// page's front matter.
+// TermSlug returns what Hugo tells terms apart by, given the text in a page's
+// front matter: texts with the same slug are one term. It is not the term's
+// URL. C and C# are two terms, and Hugo gives both the same URL.
 func TermSlug(label string) string {
 	return strings.ReplaceAll(strings.ToLower(label), " ", "-")
 }

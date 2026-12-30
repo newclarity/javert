@@ -21,13 +21,14 @@ import (
 
 	"github.com/newclarity/javert/hugoconf"
 	"github.com/newclarity/javert/sitefiles"
+	"github.com/newclarity/javert/siteurls"
 )
 
 //go:embed schema.sql
 var schemaSQL string
 
 // schemaVersion changes whenever schema.sql does.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // Revision identifies the content of all of a site's files together.
 type Revision string
@@ -38,6 +39,7 @@ type Site struct {
 	store       sitefiles.Store
 	db          *sql.DB
 	environment string
+	urls        siteurls.Source
 }
 
 // Options says what to open.
@@ -48,6 +50,9 @@ type Options struct {
 	Database dt.Filepath
 	// Environment picks the folder in the Hugo config, by default production.
 	Environment string
+	// URLs asks Hugo for the site's addresses, for LoadURLs. Without it they
+	// stay unknown.
+	URLs siteurls.Source
 }
 
 // Open opens a site's database, first making it from the site's files if it
@@ -56,7 +61,7 @@ type Options struct {
 func Open(ctx context.Context, opts Options) (s *Site, err error) {
 	var fresh bool
 
-	s = &Site{store: opts.Store, environment: opts.Environment}
+	s = &Site{store: opts.Store, environment: opts.Environment, urls: opts.URLs}
 	if s.environment == "" {
 		s.environment = hugoconf.Production
 	}
@@ -216,7 +221,8 @@ const (
 )
 
 // Load reads the site's files again, replacing everything in the database but
-// the history. Pages and terms keep their ids.
+// the history. Pages and terms keep their ids. The URLs are unknown again
+// after it, as they are after a save; see LoadURLs.
 func (s *Site) Load(ctx context.Context, unsaved Unsaved) error {
 	return s.inTx(ctx, func(tx *sql.Tx) (err error) {
 		if unsaved == Refuse {

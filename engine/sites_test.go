@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/internal/testsites"
+	"github.com/newclarity/javert/siteurls/localhugo"
 )
 
 // bulkEdits are changes to every page at once. Each may change only the lines
@@ -47,6 +49,7 @@ func TestSites(t *testing.T) {
 				t.Errorf("problems: %s, warnings: %s", ts.text(`SELECT group_concat(path || ': ' || message) FROM problems`), ts.text(`SELECT warnings FROM site`))
 			}
 			t.Run("agrees with Hugo", func(t *testing.T) { agreesWithHugo(t, ts) })
+			t.Run("addresses of terms", func(t *testing.T) { addressesOfTerms(t, ts, original) })
 			t.Run("save without edits", func(t *testing.T) {
 				saved := ts.mustSave("")
 				if saved.ID != 0 {
@@ -261,6 +264,60 @@ func agreesWithHugo(t *testing.T, ts *testSite) {
 	for file := range got {
 		t.Errorf("Hugo has no page for %s", file)
 	}
+}
+
+// addressesOfTerms checks that Hugo gives every term in use an address, and
+// that a full build publishes a page there.
+func addressesOfTerms(t *testing.T, ts *testSite, original map[string]string) {
+	_, err := exec.LookPath("hugo")
+	if err != nil {
+		t.Skip("Hugo is not installed")
+	}
+	start := time.Now()
+	ts.urls = localhugo.Source{Dir: dt.DirPath(ts.dir)}
+	err = ts.LoadURLs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("asked Hugo in %v; %s terms share an address, and the slug is not the end of the address of %s", time.Since(start).Round(time.Millisecond),
+		ts.text(`SELECT count(*) FROM v_terms WHERE same_url > 0`), ts.text(`SELECT count(*) FROM terms WHERE url NOT LIKE '%/' || slug || '/'`))
+	ts.wantOnly(original, nil)
+	unknown := ts.rows(`SELECT taxonomy || '/' || slug FROM v_terms WHERE url IS NULL AND pages > 0`)
+	if len(unknown) > 0 {
+		t.Errorf("no address for %q", unknown)
+	}
+	base, err := url.Parse(ts.text(`SELECT base_url FROM site`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := t.TempDir()
+	cmd := exec.Command("hugo", "--destination", public, "--buildDrafts", "--buildExpired", "--buildFuture", "--quiet")
+	cmd.Dir = copyOf(t, ts)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, address := range ts.rows(`SELECT DISTINCT url FROM terms WHERE url IS NOT NULL`) {
+		file, err := url.PathUnescape(strings.TrimPrefix(address, strings.TrimSuffix(base.Path, "/")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = os.Stat(filepath.Join(public, file, "index.html"))
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// copyOf returns a copy of the site for a full build, which writes to it.
+func copyOf(t *testing.T, ts *testSite) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	err := os.CopyFS(dir, os.DirFS(ts.dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func isContentPath(file string) bool {

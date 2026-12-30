@@ -49,11 +49,43 @@ whole site's, or only those of the files the edit is about.
 | `engine` | Loads, plans, saves, undoes. The tables are in `engine/schema.sql`. |
 | `sitefiles` | The `Store` interface through which the engine reaches a site's files. |
 | `sitefiles/localdir` | A `Store` for a folder on this computer. |
+| `siteurls` | The `Source` interface through which the engine asks for addresses. |
+| `siteurls/localhugo` | A `Source` that runs the Hugo on this computer. |
 | `hugoconf` | Reads the taxonomies, languages and content folders from the Hugo config. |
 | `frontmatter` | Edits one key of YAML, TOML or JSON front matter and leaves the rest alone. |
 
 `localdir` keeps its record of a save in progress in `.javert/` in the site's
 folder, which it makes at the first save and which Git ignores.
+
+## Terms and their addresses
+
+A term is a tag, a category, or an entry in any other taxonomy of the site. As
+in Hugo, each language has its own taxonomies and terms: the tag "Go" in
+English and in German are two rows in `terms`, and editing one leaves the other
+alone. A new row in `terms` needs a `language`.
+
+`terms.slug` is what tells terms apart. It is not the address: "C#" has the slug
+`c#`, but its page is at `/tags/c/`, and so is that of "C". `terms.url` holds the
+address, as Hugo gives it. The view `v_terms` counts in `same_url` how many
+other terms have the same one. The engine keeps such terms apart, but Hugo
+publishes only one of their pages.
+
+Only Hugo knows the addresses, so the engine asks it, and only when told to:
+
+```go
+site, err := engine.Open(ctx, engine.Options{
+	Store:    store,
+	Database: "/path/to/site.db",
+	URLs:     localhugo.Source{Dir: "/path/to/site"},
+})
+// ...
+err = site.LoadURLs(ctx)
+```
+
+They are unknown (NULL) before that, again after every `Load` and `Save`, and
+when Hugo cannot be asked. `site.urls_error` then says why; it is empty when
+Hugo has answered. A term that is still NULL then has no page that Hugo
+publishes or lists. Asking writes nothing to the site.
 
 ## Archived pages
 
@@ -94,7 +126,12 @@ or something only it has, such as its taxonomies or sections.
 ## Not supported
 
 - Adding, deleting or renaming pages and terms. The database refuses it.
-- Working out the pages' URLs. The permalink settings are only stored.
+- The addresses of pages other than terms. The permalink settings are only
+  stored.
+- A content folder shared by several languages. Its files are loaded in one of
+  them, with a warning in `site.warnings`.
+- Opening a database made by another version. `Open` refuses it and leaves it as
+  it is. Deleting it has it made again, but its undo history is then lost.
 - Org mode front matter, content folders outside the site's root, content and
   taxonomies that come from a theme, and pages made by content adapters.
 - Merging text line by line. If a page's text changed on both sides, that is a
