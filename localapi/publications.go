@@ -9,6 +9,7 @@ import (
 
 	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/publish"
+	"github.com/newclarity/javert/sitecheck"
 	"github.com/newclarity/javert/sitefiles"
 )
 
@@ -18,6 +19,7 @@ const buildWait = 30 * time.Minute
 type publicationRequest struct {
 	ConfirmRemoved    []string `json:"confirm_removed"`
 	ConfirmCommits    []string `json:"confirm_commits"`
+	ConfirmProblems   []string `json:"confirm_problems"`
 	ConfirmIncomplete bool     `json:"confirm_incomplete"`
 }
 
@@ -38,11 +40,15 @@ type publicationReply struct {
 	Branch  *string         `json:"branch"`
 	Commit  *string         `json:"commit"`
 	// Pushed is whether the branch has the commit, or null if that is unknown.
-	Pushed   *bool         `json:"pushed"`
-	Live     bool          `json:"live"`
-	LeftOut  []leftOutItem `json:"left_out"`
-	Started  time.Time     `json:"started"`
-	Finished *time.Time    `json:"finished"`
+	Pushed    *bool             `json:"pushed"`
+	Live      bool              `json:"live"`
+	LiveCheck publish.LiveCheck `json:"live_check"`
+	LeftOut   []leftOutItem     `json:"left_out"`
+	Problems  []reportedProblem `json:"problems"`
+	// ProblemsTotal can be more than are listed.
+	ProblemsTotal int        `json:"problems_total"`
+	Started       time.Time  `json:"started"`
+	Finished      *time.Time `json:"finished"`
 }
 
 // known returns nil for the zero value.
@@ -56,12 +62,39 @@ func known[T comparable](value T) (p *T) {
 
 func newPublicationReply(site *openSite, p publish.Publication) (r publicationReply) {
 	r = publicationReply{ID: p.ID, State: p.State, Step: p.Step, Reason: known(p.Reason), Message: site.scrub.clean(p.Message),
-		Output: site.scrub.cleanLines(p.Output), Branch: known(p.Branch), Commit: known(p.Commit), Pushed: p.Pushed, Live: p.Live,
-		LeftOut: []leftOutItem{}, Started: p.Started, Finished: known(p.Finished)}
+		Output: site.scrub.cleanLines(p.Output), Branch: known(p.Branch), Commit: known(p.Commit), Pushed: p.Pushed, Live: p.Live, LiveCheck: p.LiveCheck,
+		LeftOut: []leftOutItem{}, Problems: []reportedProblem{}, ProblemsTotal: p.ProblemCount, Started: p.Started, Finished: known(p.Finished)}
 	for _, l := range p.LeftOut {
 		r.LeftOut = append(r.LeftOut, leftOutItem(l))
 	}
+	for _, problem := range p.Problems {
+		r.Problems = append(r.Problems, reportedProblem{newProblemItem(problem), problem.New})
+	}
 	return r
+}
+
+// problemItem is something wrong with a site.
+type problemItem struct {
+	Check   string  `json:"check"`
+	Path    *string `json:"path"`
+	URL     *string `json:"url"`
+	Message string  `json:"message"`
+}
+
+func newProblemItem(p sitecheck.Problem) problemItem {
+	return problemItem{Check: p.Check, Path: known(p.Path), URL: known(p.URL), Message: p.Message}
+}
+
+// reportedProblem needs no answer.
+type reportedProblem struct {
+	problemItem
+	New bool `json:"new"`
+}
+
+// questionedProblem is one that the user has to agree to.
+type questionedProblem struct {
+	ID string `json:"id"`
+	problemItem
 }
 
 // lostPages is what a problem calls the list. It is written with a space because
@@ -85,7 +118,7 @@ type commitItem struct {
 }
 
 func newQuestionProblem(site *openSite, q *publish.Question) (p *Problem) {
-	pages, commits := []lostPageItem{}, []commitItem{}
+	pages, commits, problems := []lostPageItem{}, []commitItem{}, []questionedProblem{}
 	for _, page := range q.Pages {
 		item := lostPageItem{Path: page.Path, URL: known(page.URL), Title: known(page.Title), Reason: page.Reason, Published: "yes"}
 		if !page.Certain {
@@ -96,8 +129,11 @@ func newQuestionProblem(site *openSite, q *publish.Question) (p *Problem) {
 	for _, c := range q.Commits {
 		commits = append(commits, commitItem(c))
 	}
+	for _, problem := range q.Problems {
+		problems = append(problems, questionedProblem{problem.ID, newProblemItem(problem)})
+	}
 	return newProblem(CodeNeedsConfirmation, "Nothing was committed or published. Send the lists back to go on.", q).
-		with(lostPages, pages).with("commits", commits).with("incomplete", known(site.scrub.clean(q.Incomplete)))
+		with(lostPages, pages).with("commits", commits).with("problems", problems).with("incomplete", known(site.scrub.clean(q.Incomplete)))
 }
 
 // startPublication builds the site, and then publishes it in the background,
@@ -128,7 +164,7 @@ func (s *Service) startPublication(c *call) (result any, err error) {
 	if err != nil {
 		goto end
 	}
-	p, err = site.publisher.Start(c.Context(), publish.Confirmation{Removed: in.ConfirmRemoved, Commits: in.ConfirmCommits, Incomplete: in.ConfirmIncomplete})
+	p, err = site.publisher.Start(c.Context(), publish.Confirmation{Removed: in.ConfirmRemoved, Commits: in.ConfirmCommits, Problems: in.ConfirmProblems, Incomplete: in.ConfirmIncomplete})
 	switch {
 	case errors.As(err, &question):
 		err = newQuestionProblem(site, question)

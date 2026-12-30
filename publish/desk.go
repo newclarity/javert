@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+
+	"github.com/newclarity/javert/sitecheck"
 )
 
 // State is how far along a publication is.
@@ -43,19 +45,35 @@ type Publication struct {
 	// Pushed is whether that branch has the commit, or nil if that is unknown.
 	Pushed *bool
 	// Live is whether Javert has seen the published pages online.
-	Live     bool
-	LeftOut  []LeftOut
-	Started  time.Time
-	Finished time.Time
+	Live      bool
+	LiveCheck LiveCheck
+	LeftOut   []LeftOut
+	// Problems are those that the user need not agree to: advice, and what was
+	// wrong before. New ones come first. ProblemCount is how many there are.
+	Problems     []sitecheck.Problem
+	ProblemCount int
+	Started      time.Time
+	Finished     time.Time
+}
+
+// maxProblems is how many problems a publication lists.
+const maxProblems = 100
+
+func (p *Publication) report(problems []sitecheck.Problem) {
+	p.Problems, p.ProblemCount = problems[:min(maxProblems, len(problems))], len(problems)
 }
 
 // Desk publishes one site, once at a time.
 type Desk struct {
-	site  Site
-	log   *slog.Logger
+	site Site
+	log  *slog.Logger
+	// waits are the times between looks at the live site.
+	waits []time.Duration
 	life  context.Context
 	end   context.CancelFunc
 	tasks sync.WaitGroup
+	// looking is for the looks at the live site.
+	looking sync.WaitGroup
 
 	mu sync.Mutex
 	// list has the last publications, the newest last.
@@ -70,7 +88,7 @@ type filed struct {
 // NewDesk returns a Desk for a site.
 func NewDesk(site Site, log *slog.Logger) *Desk {
 	life, end := context.WithCancel(context.Background())
-	return &Desk{site: site, log: log, life: life, end: end}
+	return &Desk{site: site, log: log, waits: liveWaits, life: life, end: end}
 }
 
 // Start builds the site and compares it with what is online, which takes as
@@ -117,15 +135,24 @@ func (d *Desk) Start(ctx context.Context, agreed Confirmation) (p Publication, e
 		err = errors.Join(&j.question, d.release(j, lock))
 		goto end
 	}
-	d.set(e, func(p *Publication) { p.Branch, p.LeftOut = j.deploy, j.leftOut })
+	d.set(e, func(p *Publication) { p.Branch, p.LeftOut = j.deploy, j.leftOut; p.report(j.problems) })
 	p = d.of(e)
 	d.tasks.Go(func() {
 		message, err := j.finish(d.life, func(step Step) { d.set(e, func(p *Publication) { p.Step = step }) })
 		d.finish(e, j, message, err)
 		d.warn(d.release(j, lock))
+		if err == nil && d.looks(j) {
+			// The site can be published again meanwhile.
+			d.looking.Go(func() { d.watch(e, j.expected) })
+		}
 	})
 end:
 	return p, err
+}
+
+// looks reports whether the live site can tell how a publication went.
+func (d *Desk) looks(j *job) bool {
+	return d.site.Browser != nil && len(j.expected) > 0 && j.pushed != nil && *j.pushed
 }
 
 // begin makes sure that nobody else publishes the site.
@@ -133,7 +160,7 @@ func (d *Desk) begin() (e *filed, j *job, lock *flock.Flock, err error) {
 	var free bool
 
 	j = &job{site: d.site, log: &output{}}
-	e = &filed{Publication: Publication{State: Running, Step: StepBuild, Started: time.Now().UTC().Truncate(time.Second)}, output: j.log}
+	e = &filed{Publication: Publication{State: Running, Step: StepBuild, LiveCheck: LiveNone, Started: time.Now().UTC().Truncate(time.Second)}, output: j.log}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	i := slices.IndexFunc(d.list, func(e *filed) bool { return e.State == Running })
@@ -196,6 +223,10 @@ func (d *Desk) finish(e *filed, j *job, message string, err error) {
 	d.set(e, func(p *Publication) {
 		p.State, p.Message, p.Finished = Done, message, time.Now().UTC().Truncate(time.Second)
 		p.Branch, p.Commit, p.Pushed, p.LeftOut = j.deploy, j.commit, j.pushed, j.leftOut
+		p.report(j.problems)
+		if err == nil && d.looks(j) {
+			p.LiveCheck = LiveWaiting
+		}
 		switch {
 		case err == nil:
 		case d.life.Err() != nil:
@@ -244,4 +275,5 @@ func (d *Desk) Wait() { d.tasks.Wait() }
 func (d *Desk) Close() {
 	d.end()
 	d.tasks.Wait()
+	d.looking.Wait()
 }

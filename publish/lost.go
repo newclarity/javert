@@ -11,10 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mikeschinkel/go-dt"
-
 	"github.com/newclarity/javert/engine"
-	"github.com/newclarity/javert/hugoconf"
+	"github.com/newclarity/javert/sitecheck"
 	"github.com/newclarity/javert/siteurls"
 	"github.com/newclarity/javert/siteurls/localhugo"
 )
@@ -37,34 +35,27 @@ const (
 	Moved   = "moved"
 )
 
-// lostFrom compares the site as it is on the deploy branch with the one that
-// was built. changed are the site's files that are not the same in both.
-func lostFrom(ctx context.Context, hugo localhugo.Source, live, now dt.DirPath, public, base string, changed []string) (lost []LostPage, err error) {
-	var before, after []siteurls.Page
-	var at map[string]siteurls.Page
+// comparison is a site as it is on the deploy branch, and as it was built now.
+type comparison struct {
+	before, after []siteurls.Page
+	// changed are the site's files that are not the same in both.
+	changed []string
+	// public is what Hugo made now, and base the path of the site's base URL.
+	public, base string
+	// redirects knows the rules that the host applies.
+	redirects *sitecheck.Site
+}
 
-	changed = slices.DeleteFunc(changed, func(file string) bool { return !hugoconf.IsContent(file) })
-	if len(changed) == 0 {
-		goto end
-	}
-	hugo.Dir = live
-	before, err = hugo.Pages(ctx)
-	if err != nil {
-		goto end
-	}
-	hugo.Dir = now
-	after, err = hugo.Pages(ctx)
-	if err != nil {
-		goto end
-	}
-	at = map[string]siteurls.Page{}
-	for _, p := range after {
+// lost returns the pages that would disappear.
+func (c comparison) lost() (lost []LostPage) {
+	at := map[string]siteurls.Page{}
+	for _, p := range c.after {
 		if p.File != "" {
 			at[p.Language+" "+p.File] = p
 		}
 	}
-	for _, p := range before {
-		if p.File == "" || p.URL == "" || p.Unbuilt != siteurls.Built || !slices.Contains(changed, p.File) || answers(public, base, p) {
+	for _, p := range c.before {
+		if p.File == "" || p.URL == "" || p.Unbuilt != siteurls.Built || !slices.Contains(c.changed, p.File) || answers(c.public, c.base, p) || c.redirects.Has(plain(p.URL)) {
 			continue
 		}
 		l := LostPage{Path: p.File, URL: p.URL, Title: p.Title, Reason: Deleted, Certain: true}
@@ -78,8 +69,16 @@ func lostFrom(ctx context.Context, hugo localhugo.Source, live, now dt.DirPath, 
 		lost = append(lost, l)
 	}
 	sortLost(lost)
-end:
-	return lost, err
+	return lost
+}
+
+// plain returns a URL without escapes.
+func plain(escaped string) string {
+	name, err := url.PathUnescape(escaped)
+	if err != nil {
+		name = escaped
+	}
+	return name
 }
 
 func sortLost(lost []LostPage) {

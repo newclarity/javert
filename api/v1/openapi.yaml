@@ -787,8 +787,8 @@ paths:
         is not an error of this request; the publication's `state` is `failed` then. If
         the client goes away before the reply, nothing is committed or published.
 
-        If pages would disappear, or commits that Javert did not make would go online
-        too, the reply is a 409 with `needs_confirmation`, and nothing has happened. Show
+        If pages would disappear, commits that Javert did not make would go online too,
+        or the changes cause problems such as broken links, the reply is a 409 with `needs_confirmation`, and nothing has happened. Show
         the lists to the user, and send them back. If they have changed meanwhile, there
         is another 409.
       requestBody:
@@ -807,6 +807,10 @@ paths:
                   type: array
                   items: {type: string}
                   description: The `id` of every commit in the last 409.
+                confirm_problems:
+                  type: array
+                  items: {type: string}
+                  description: The `id` of every problem in the last 409.
                 confirm_incomplete: {type: boolean, description: "True if the last 409 had `incomplete`, and the user goes on all the same."}
             example: {confirm_removed: [content/ice/cream.md], confirm_commits: []}
       responses:
@@ -826,7 +830,10 @@ paths:
                 commit: null
                 pushed: null
                 live: false
+                live_check: none
                 left_out: []
+                problems: []
+                problems_total: 0
                 started: "2026-01-02T03:04:05Z"
                 finished: null
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -855,6 +862,12 @@ paths:
                             type: array
                             description: Commits that Javert did not make and that would go online too, the newest first.
                             items: {$ref: "#/components/schemas/OtherCommit"}
+                          problems:
+                            type: array
+                            description: |
+                              What the changes make wrong. Javert can be mistaken, for example about
+                              redirects that the host makes, so the user can go on all the same.
+                            items: {$ref: "#/components/schemas/NewProblem"}
                           incomplete:
                             type: [string, "null"]
                             description: Why there may be more such pages than those listed.
@@ -870,6 +883,8 @@ paths:
                     - {path: content/ice/cream.md, url: /ice/cream/, title: Cream, reason: deleted, published: "yes"}
                   commits:
                     - {id: 7324988efda26dea942165856894e542802f1b96, author: Ann, date: "2026-01-02T03:04:05Z", subject: Change the footer}
+                  problems:
+                    - {id: 213d1a6b901143f3, check: links, path: content/ice/cone.md, url: /ice/cone/, message: "It links to /ice/cream/, and nothing is there."}
                   incomplete: null
         "413": {$ref: "#/components/responses/TooLarge"}
         "421": {$ref: "#/components/responses/WrongHost"}
@@ -906,7 +921,11 @@ paths:
                 commit: 7324988efda26dea942165856894e542802f1b96
                 pushed: true
                 live: false
+                live_check: waiting
                 left_out: []
+                problems:
+                  - {check: links, path: content/old.md, url: /old/, message: "It links to /older/, and nothing is there.", new: false}
+                problems_total: 1
                 started: "2026-01-02T03:04:05Z"
                 finished: "2026-01-02T03:04:09Z"
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -2512,7 +2531,7 @@ components:
           description: The one that the preview at `url` shows. Load the preview again when it changes.
     Publication:
       type: object
-      required: [id, state, step, reason, message, output, branch, commit, pushed, live, left_out, started, finished]
+      required: [id, state, step, reason, message, output, branch, commit, pushed, live, live_check, left_out, problems, problems_total, started, finished]
       properties:
         id: {type: string}
         state: {type: string, enum: [running, done, failed]}
@@ -2548,7 +2567,17 @@ components:
             Whether the branch has the commit. Null while it runs, and if Javert cannot
             tell. It can be false though the state is `done`, if the site's own deploy
             command succeeded without publishing the changes.
-        live: {type: boolean, description: Whether Javert has seen the published pages on the live site. So far it never looks.}
+        live: {type: boolean, description: Whether Javert has seen the changes on the live site.}
+        live_check:
+          type: string
+          enum: [none, waiting, seen, unconfirmed]
+          description: |
+            After a push, Javert looks at a few of the changed pages on the live site for
+            about ten minutes. That goes on while `state` is `done` already.
+            - `none`: it does not look, or not yet.
+            - `waiting`: it has not seen the changes so far. Ask again now and then.
+            - `seen`: `live` is true.
+            - `unconfirmed`: it stopped looking. That need not mean that anything is wrong.
         left_out:
           type: array
           description: Files that Javert changed and that were not published.
@@ -2558,8 +2587,45 @@ components:
             properties:
               path: {type: string}
               reason: {type: string, description: "Why, for the user."}
+        problems:
+          type: array
+          description: |
+            Problems that need no answer: advice, and what was wrong before. New ones come
+            first, and there are at most 100.
+          items: {$ref: "#/components/schemas/OldProblem"}
+        problems_total: {type: integer, minimum: 0, description: How many such problems there are.}
         started: {type: string, format: date-time}
         finished: {type: [string, "null"], format: date-time}
+    SiteProblem:
+      type: object
+      required: [check, path, url, message]
+      properties:
+        check:
+          type: string
+          description: |
+            What was checked. There can be more of these later.
+            - `links`: a page links to an address of the site with nothing at it.
+            - `lost_urls`: something is online now and would be gone.
+            - `future`: Hugo leaves a page out because of its date.
+            - `feeds`: a feed or sitemap cannot be read, or would be gone.
+            - `template`: a template left something broken in a page.
+        path: {type: [string, "null"], description: A content file to look at.}
+        url: {type: [string, "null"], description: The page or file.}
+        message: {type: string, description: "What is wrong, for the user."}
+    NewProblem:
+      allOf:
+        - $ref: "#/components/schemas/SiteProblem"
+        - type: object
+          required: [id]
+          properties:
+            id: {type: string, description: The same whenever the same thing is wrong.}
+    OldProblem:
+      allOf:
+        - $ref: "#/components/schemas/SiteProblem"
+        - type: object
+          required: [new]
+          properties:
+            new: {type: boolean, description: Whether the changes cause it.}
     LostPage:
       type: object
       required: [path, url, title, reason, published]

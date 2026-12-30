@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -25,8 +27,8 @@ import (
 	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/engine"
+	"github.com/newclarity/javert/sitecheck"
 	"github.com/newclarity/javert/sitefiles"
-	"github.com/newclarity/javert/siteurls"
 	"github.com/newclarity/javert/siteurls/localhugo"
 )
 
@@ -57,6 +59,8 @@ type Confirmation struct {
 	// Removed are the paths of pages that may disappear, and Commits the ids of
 	// commits by others that may go online too.
 	Removed, Commits []string
+	// Problems are the ids of problems that the user publishes all the same.
+	Problems []string
 	// Incomplete is true if the user knows that there may be more such pages.
 	Incomplete bool
 }
@@ -66,13 +70,16 @@ type Confirmation struct {
 type Question struct {
 	Pages   []LostPage
 	Commits []Commit
+	// Problems are those that the changes cause.
+	Problems []sitecheck.Problem
 	// Incomplete is why there may be more pages than those, or "".
 	Incomplete string
 }
 
 // Error implements error.
 func (q *Question) Error() string {
-	return fmt.Sprintf("this has to be confirmed first: %d pages would disappear, and %d commits by others would be published too", len(q.Pages), len(q.Commits))
+	return fmt.Sprintf("this has to be confirmed first: %d pages would disappear, %d commits by others would be published too, and there are %d new problems",
+		len(q.Pages), len(q.Commits), len(q.Problems))
 }
 
 // answered reports whether the user has agreed to exactly this.
@@ -81,14 +88,17 @@ func (q *Question) answered(c Confirmation) bool {
 		want, got = slices.Compact(slices.Sorted(slices.Values(want))), slices.Compact(slices.Sorted(slices.Values(got)))
 		return len(want) == 0 || slices.Equal(want, got)
 	}
-	var paths, ids []string
+	var paths, ids, problems []string
 	for _, p := range q.Pages {
 		paths = append(paths, p.Path)
 	}
 	for _, c := range q.Commits {
 		ids = append(ids, c.ID)
 	}
-	return same(paths, c.Removed) && same(ids, c.Commits) && (q.Incomplete == "" || c.Incomplete)
+	for _, p := range q.Problems {
+		problems = append(problems, p.ID)
+	}
+	return same(paths, c.Removed) && same(ids, c.Commits) && same(problems, c.Problems) && (q.Incomplete == "" || c.Incomplete)
 }
 
 // Site is one that can be published.
@@ -104,6 +114,8 @@ type Site struct {
 	Published func(ctx context.Context) (engine.Publications, error)
 	// Alone calls do while nobody saves anything in the site.
 	Alone func(ctx context.Context, do func() error) error
+	// Browser looks whether the changes are online. If it is nil, nobody looks.
+	Browser *http.Client
 	// Hugo and Git are the programs to run, by default those in the PATH.
 	Hugo, Git dt.Filepath
 }
@@ -130,6 +142,12 @@ type job struct {
 	tree       string
 	leftOut    []LeftOut
 	question   Question
+	// problems are those that the user need not agree to.
+	problems []sitecheck.Problem
+	// expected is how to tell that the changes are online.
+	expected []sign
+	// config is what Hugo says about the site.
+	config siteConfig
 	// byHistory is true if question.Pages comes from the site's history.
 	byHistory bool
 	// commit is what is published.
@@ -400,8 +418,6 @@ func (j *job) hugo(ctx context.Context, dir dt.DirPath, more ...string) *exec.Cm
 // build builds the site as it would be published, in full.
 func (j *job) build(ctx context.Context) (err error) {
 	var data []byte
-	var c siteConfig
-	var env []string
 	var cmd *exec.Cmd
 
 	src := j.folder("src")
@@ -410,24 +426,35 @@ func (j *job) build(ctx context.Context) (err error) {
 	cmd.Args = append(cmd.Args, "config", "--format", "json", "--environment", "production")
 	data, err = cmd.Output()
 	if err == nil {
-		err = json.Unmarshal(data, &c)
+		err = json.Unmarshal(data, &j.config)
 	}
 	if err != nil {
 		// The build says what is wrong with the config.
-		c = siteConfig{}
+		j.config = siteConfig{}
 	}
-	if c.GitInfo && j.repo != nil {
-		env = []string{"GIT_DIR=" + j.repo.dir, "GIT_WORK_TREE=" + j.path("src")}
-	}
+	j.base = basePath(j.config.BaseURL)
 	j.log.line("Building the site")
-	cmd = j.hugo(ctx, src, env...)
-	cmd.Args = append(cmd.Args, "--destination", j.path("public"), "--environment", "production", "--noBuildLock")
-	cmd.Stdout, cmd.Stderr = j.log, j.log
+	err = j.buildTree(ctx, "src", "public", j.log)
+	if err != nil {
+		err = refuse(BuildFailed, "Hugo could not build the site, so nothing was published. The output says why", err)
+	}
+	return err
+}
+
+// buildTree builds one of the exported trees into a folder beside it.
+func (j *job) buildTree(ctx context.Context, tree, public string, log io.Writer) (err error) {
+	var env []string
+
+	if j.config.GitInfo && j.repo != nil {
+		env = []string{"GIT_DIR=" + j.repo.dir, "GIT_WORK_TREE=" + j.path(tree)}
+	}
+	cmd := j.hugo(ctx, j.folder(tree), env...)
+	cmd.Args = append(cmd.Args, "--destination", j.path(public), "--environment", "production", "--noBuildLock")
+	cmd.Stdout, cmd.Stderr = log, log
 	err = cmd.Run()
 	if err != nil {
-		err = refuse(BuildFailed, "Hugo could not build the site, so nothing was published. The output says why", NewErr(ErrBuild, errors.Join(ctx.Err(), err)))
+		err = NewErr(ErrBuild, errors.Join(ctx.Err(), err))
 	}
-	j.base = basePath(c.BaseURL)
 	return err
 }
 
@@ -442,45 +469,82 @@ func basePath(base string) (dir string) {
 
 // ask finds out what the user has to agree to.
 func (j *job) ask(ctx context.Context) (err error) {
-	var differ, inSite []string
+	var differ []string
+	var c = comparison{public: j.path("public"), base: j.base}
+	var known bool
 
 	hugo := localhugo.Source{Hugo: j.site.Hugo, Dir: j.folder("src")}
-	if j.remoted == "" {
-		err = j.askHistory(ctx, hugo)
-		goto end
-	}
-	differ, err = j.repo.differing(ctx, j.remoted, j.tree)
+	c.after, err = hugo.Pages(ctx)
 	if err != nil {
 		goto end
 	}
-	for _, name := range differ {
-		file, ok := j.repo.inSite(name)
-		if ok {
-			inSite = append(inSite, file)
-		}
-	}
-	if len(inSite) > 0 {
-		_, err = j.repo.tree(ctx, j.remoted, nil, j.path("live-index"))
+	if j.remoted != "" {
+		j.question.Commits, err = j.repo.others(ctx, j.remoted, j.head)
 		if err != nil {
 			goto end
 		}
-		err = j.repo.export(ctx, j.path("live-index"), j.path("live"))
+		differ, err = j.repo.differing(ctx, j.remoted, j.tree)
 		if err != nil {
 			goto end
 		}
-		j.question.Pages, err = lostFrom(ctx, hugo, j.folder("live"), j.folder("src"), j.path("public"), j.base, inSite)
-		if errors.Is(err, siteurls.ErrUnknown) && ctx.Err() == nil {
-			j.log.line("Hugo cannot read the site as it was published last, so the pages that were ever published are compared instead")
-			err = j.askHistory(ctx, hugo)
+		for _, name := range differ {
+			file, ok := j.repo.inSite(name)
+			if ok {
+				c.changed = append(c.changed, file)
+			}
 		}
+		known, err = j.readLive(ctx, &c)
 		if err != nil {
 			goto end
 		}
 	}
-	j.question.Commits, err = j.repo.others(ctx, j.remoted, j.head)
+	err = j.check(&c, known)
+	if err != nil {
+		goto end
+	}
+	if known {
+		j.expected = j.signs(&c)
+		j.question.Pages = c.lost()
+	} else {
+		err = j.askHistory(ctx, hugo)
+	}
+	j.sortProblems()
 end:
 	return err
 }
+
+// readLive builds the site as it is on the deploy branch. known is false if
+// Hugo cannot do that any more, which must not keep the user from publishing
+// something better.
+func (j *job) readLive(ctx context.Context, c *comparison) (known bool, err error) {
+	if len(c.changed) == 0 {
+		// It is the site that was built.
+		c.before, known = c.after, true
+		goto end
+	}
+	_, err = j.repo.tree(ctx, j.remoted, nil, j.path("live-index"))
+	if err != nil {
+		goto end
+	}
+	err = j.repo.export(ctx, j.path("live-index"), j.path("live"))
+	if err != nil {
+		goto end
+	}
+	err = j.buildTree(ctx, "live", liveFolder, io.Discard)
+	if err == nil {
+		c.before, err = localhugo.Source{Hugo: j.site.Hugo, Dir: j.folder("live")}.Pages(ctx)
+	}
+	known = err == nil
+	if err != nil && ctx.Err() == nil {
+		j.log.line("Hugo cannot build the site as it was published last, so new problems cannot be told from old ones, and the pages that were ever published are compared instead")
+		err = nil
+	}
+end:
+	return known, err
+}
+
+// liveFolder is what Hugo makes of the site as it was published last.
+const liveFolder = "live-public"
 
 // askHistory goes by the pages that were ever published.
 func (j *job) askHistory(ctx context.Context, hugo localhugo.Source) (err error) {

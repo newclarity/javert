@@ -1,6 +1,7 @@
 package javert
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -73,6 +74,12 @@ func (w *workspace) publish(args Args) (err error) {
 	for _, l := range p.LeftOut {
 		args.Writer.Printf("Left out: %s, because %s.\n", l.Path, l.Reason)
 	}
+	if p.ProblemCount > 0 {
+		args.Writer.Printf("\n%d problems that need no answer:\n", p.ProblemCount)
+	}
+	for _, problem := range p.Problems {
+		args.Writer.Printf("  %s: %s\n", cmp.Or(problem.Path, problem.URL), problem.Message)
+	}
 	if p.State == publish.Failure {
 		err = NewErr(ErrNotPublished, "reason", p.Message)
 		goto end
@@ -119,6 +126,13 @@ func show(args Args, q *publish.Question) (agreed publish.Confirmation) {
 	for _, c := range q.Commits {
 		w.Printf("  %.10s %s, %s: %s\n", c.ID, c.Date.Format(time.DateOnly), c.Author, c.Subject)
 		agreed.Commits = append(agreed.Commits, c.ID)
+	}
+	if len(q.Problems) > 0 {
+		w.Printf("\nThe changes cause these problems:\n")
+	}
+	for _, p := range q.Problems {
+		w.Printf("  %s: %s\n", cmp.Or(p.Path, p.URL), p.Message)
+		agreed.Problems = append(agreed.Problems, p.ID)
 	}
 	return agreed
 }

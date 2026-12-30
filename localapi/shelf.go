@@ -3,9 +3,11 @@ package localapi
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mikeschinkel/go-dt"
 
@@ -28,6 +30,9 @@ const publishDir = dt.PathSegment("publish")
 func PublishFolder(state dt.DirPath, site string) dt.DirPath {
 	return dt.DirPathJoin(dt.DirPathJoin(state, publishDir), dt.PathSegment(site))
 }
+
+// liveWait is how long a page of a live site is waited for.
+const liveWait = 20 * time.Second
 
 // maxHugos is how many sites may have Hugo working at once.
 const maxHugos = 2
@@ -125,6 +130,7 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		Changed:   site.changed,
 		Published: site.published,
 		Alone:     site.alone,
+		Browser:   &http.Client{Timeout: liveWait},
 	}, s.log)
 	s.tasks.Go(func() {
 		// The site keeps the error, and has logged it.

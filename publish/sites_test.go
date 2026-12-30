@@ -149,6 +149,16 @@ func publishSite(t *testing.T, site testsites.Site) {
 	if err != nil || page.Kind == "page" && !strings.Contains(string(text), "Published by a command.") {
 		t.Errorf("the page is not in the test folder: %v", err)
 	}
+	counts := map[string]int{}
+	d.mu.Lock()
+	for _, e := range d.list {
+		counts[e.ID] = e.ProblemCount
+		for _, p := range e.Problems {
+			counts[p.Check]++
+		}
+	}
+	d.mu.Unlock()
+	t.Logf("problems that were there before, for both: %v", counts)
 	t.Logf("%d pages: published in %v, and by a command in %v", len(pages), pushed.Round(time.Millisecond), time.Since(started).Round(time.Millisecond))
 	if left := repo.Git("status", "--porcelain"); left != "" {
 		t.Errorf("left in the site: %s", left)

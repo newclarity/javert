@@ -17,6 +17,7 @@ import (
 
 	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/internal/testgit"
+	"github.com/newclarity/javert/sitecheck"
 	"github.com/newclarity/javert/sitefiles"
 )
 
@@ -587,4 +588,63 @@ func TestCutOff(t *testing.T) {
 		t.Error("something was committed or published")
 	}
 	f.succeeds(Confirmation{})
+}
+
+func problemsOf(problems []sitecheck.Problem) (lines []string) {
+	for _, p := range problems {
+		lines = append(lines, strings.TrimSpace(p.Check+" "+p.Path+" "+p.URL))
+	}
+	return lines
+}
+
+func TestAsksAboutNewProblems(t *testing.T) {
+	f := newFixture(t, "", map[string]string{
+		"content/old.md":       "[dead](/never/)\n",
+		"layouts/home.html":    "home",
+		"layouts/home.rss.xml": "<rss>{{ site.Params.extra | safeHTML }}</rss>",
+		"content/later.md":     "---\ntitle: Later\ndate: 2999-01-01\n---\n",
+	})
+	f.save("content/a.md", "---\ntitle: A\n---\n[b](/sub/b/) [dead](/sub/nowhere/)\n")
+	f.save("content/soon.md", "---\ntitle: Soon\ndate: 2999-01-01\n---\n")
+	f.save("content/later.md", "---\ntitle: Later 2\ndate: 2999-01-01\n---\n")
+	f.save("content/b.md", "")
+	f.save("content/new.md", "---\ntitle: \"<no value>\"\n---\nText about templates.\n")
+	f.save("content/x/_index.md", "---\ntitle: X\n---\n")
+	q := f.asks(Confirmation{Removed: []string{"content/b.md"}})
+	want := []string{"future content/soon.md /sub/soon/", "links content/a.md /sub/a/", "links content/a.md /sub/a/"}
+	if got := problemsOf(q.Problems); !slices.Equal(got, want) || !slices.Equal(paths(q), []string{"content/b.md /sub/b/ B deleted true"}) {
+		t.Errorf("%q, %q", got, paths(q))
+	}
+	ids := []string{}
+	for _, p := range q.Problems {
+		ids = append(ids, p.ID)
+	}
+	// Another one comes before the user agrees.
+	f.save("content/c d.md", "---\ntitle: C\n---\n[dead](/sub/nothing/)\n")
+	q = f.asks(Confirmation{Removed: []string{"content/b.md"}, Problems: ids})
+	if len(q.Problems) != 4 {
+		t.Errorf("%q", problemsOf(q.Problems))
+	}
+	ids = nil
+	for _, p := range q.Problems {
+		ids = append(ids, p.ID)
+	}
+	f.succeeds(Confirmation{Removed: []string{"content/b.md"}, Problems: ids})
+	// They were there before now, and nobody is asked again.
+	f.save("content/a.md", "---\ntitle: A\n---\n[dead](/sub/nowhere/)\n")
+	p := f.succeeds(Confirmation{})
+	if got := problemsOf(p.Problems); p.ProblemCount != 2 || !slices.Equal(got, []string{"links content/a.md /sub/a/", "links content/c d.md /sub/c-d/"}) {
+		t.Errorf("%d, %q", p.ProblemCount, got)
+	}
+}
+
+func TestAsksAboutABrokenFeed(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.Write("layouts/home.rss.xml", "<rss><title>a & b</title></rss>")
+	f.Git("add", "layouts")
+	f.Git("commit", "-q", "-m", "Feed")
+	q := f.asks(Confirmation{})
+	if got := problemsOf(q.Problems); !slices.Equal(got, []string{"feeds  /sub/index.xml"}) || len(q.Commits) != 1 {
+		t.Errorf("%q", got)
+	}
 }
