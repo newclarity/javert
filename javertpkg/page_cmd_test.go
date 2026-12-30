@@ -325,6 +325,9 @@ func TestLegalRemovalAsks(t *testing.T) {
 		t.Error("the Git history changed")
 	}
 	text := c.ok("cannot be undone", "erase\n", append(slices.Clone(flags), "--erase-copy")...)
+	if !strings.Contains(text, "until you publish it again") {
+		t.Errorf("nothing says where else the page can be: %s", text)
+	}
 	if strings.Contains(text, "git push") || c.git.Git("rev-parse", "HEAD") != head {
 		t.Error("the Git history changed, though nobody asked for that")
 	}

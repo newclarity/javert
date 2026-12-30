@@ -107,6 +107,9 @@ func DeletePage(args Args, which string, r PageRemoval) error {
 			}
 			args.Writer.Printf("Erased Javert's own copy. The deletion cannot be undone.\n")
 		}
+		if r.EraseGit || r.EraseCopy {
+			args.Writer.Printf("%s", elsewhereText)
+		}
 	end:
 		return err
 	})
@@ -210,6 +213,14 @@ const eraseCopyText = `
 Erasing Javert's own copy: the page's text and files go from Javert's history
 for good, and so do all plans that were not carried out. The deletion can then
 NOT be undone. Who deleted the page, when and why stays.
+`
+
+const elsewhereText = `
+The page can still be in these places, which are up to you:
+- the published site, until you publish it again, and a "public" folder that
+  Hugo made on this computer
+- a preview that is open in the browser, until you stop "javert serve"
+- backups, such as those of Time Machine
 `
 
 const eraseGitText = `
