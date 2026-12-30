@@ -27,11 +27,31 @@ type workspace struct {
 	listed sitelist.Site
 	git    localgit.Source
 	store  *localdir.Store
+	// old reports whether there was a database already.
+	old bool
 }
 
 // openSite opens the site with a name, or the only one, as its files are now.
 // The service can have it open too.
 func openSite(args Args, name string) (w *workspace, err error) {
+	w, err = openUnloaded(args, name)
+	if err != nil {
+		goto end
+	}
+	if w.old {
+		err = w.Site.Load(args.Context, engine.Refuse)
+	}
+	if err != nil {
+		err = CombineErrs([]error{err, w.close()})
+		w = nil
+	}
+end:
+	return w, err
+}
+
+// openUnloaded opens a site with its database as it is. There may be edits in
+// it that are not saved.
+func openUnloaded(args Args, name string) (w *workspace, err error) {
 	var database dt.Filepath
 	var info fs.FileInfo
 	var folderList *sitelist.List
@@ -67,9 +87,7 @@ func openSite(args Args, name string) (w *workspace, err error) {
 	}
 	w.Site, err = engine.Open(args.Context, engine.Options{Store: w.store, Database: database, History: w.git,
 		URLs: localhugo.Source{Dir: w.listed.Folder}})
-	if err == nil && info.Size() > 0 {
-		err = w.Site.Load(args.Context, engine.Refuse)
-	}
+	w.old = err == nil && info.Size() > 0
 end:
 	if err != nil {
 		err = CombineErrs([]error{err, w.close()})
@@ -145,6 +163,26 @@ func withSite(args Args, site string, do func(w *workspace) error) (err error) {
 		goto end
 	}
 	err = do(w)
+	err = CombineErrs([]error{err, w.close()})
+end:
+	return err
+}
+
+// withUnloadedSite runs do on a site whose database may have edits that are not
+// saved. If it has none, it is brought up to date with the files first.
+func withUnloadedSite(args Args, site string, do func(w *workspace) error) (err error) {
+	var w *workspace
+
+	w, err = openUnloaded(args, site)
+	if err != nil {
+		goto end
+	}
+	if w.old {
+		err = w.Site.Load(args.Context, engine.Refuse)
+	}
+	if err == nil || errors.Is(err, engine.ErrUnsavedEdits) {
+		err = do(w)
+	}
 	err = CombineErrs([]error{err, w.close()})
 end:
 	return err

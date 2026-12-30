@@ -17,7 +17,7 @@ type PageCmd struct {
 func NewPageCmd() cliutil.Command {
 	return &PageCmd{cliutil.NewCmdBase(cliutil.CmdArgs{
 		Name:        "page",
-		Usage:       "page <list|show|create|edit|archive|unarchive|delete|file>",
+		Usage:       "page <list|show|create|edit|archive|unarchive|delete|file|bulk-edit>",
 		Description: "Read and change the pages of a site",
 		Order:       4,
 	})}

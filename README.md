@@ -51,6 +51,37 @@ explained and has to be agreed to by itself:
   on this computer only. Javert never pushes; it prints the commands that are left
   to run.
 
+## Changing terms and many pages at once
+
+```
+javert term rename tags/golang --to Go
+javert term merge tags/golang tags/go-lang --into tags/go
+javert term split tags/web-php --into Web --into PHP
+javert term remove tags/misc
+javert term move categories --to topics
+javert page bulk-edit --with-term tags/go --set rating=5 --archive
+javert change list
+javert change undo 7
+```
+
+A term is written as `taxonomy/name`, with the name that readers see or its slug.
+Each command first shows every file that it would change, and asks. With `--yes`
+it does not ask. With `--plan-only`, or if there is nobody to answer, it changes
+nothing, and says how to make the change within a day. If anything in the site
+changed by then, it refuses.
+
+The old address of a term leads to the new one, by an entry in `aliases`, and
+links to it in the text of pages are changed. Code is left alone, and so are links
+in shortcodes, which are listed. An alias is never written if another page is at
+that address, as with "C" and "C#". `--no-redirects` leaves nothing at the old
+address.
+
+What you change in a site's database with SQL is saved by `javert change
+save-sql`. Another `label` in the table `terms` renames the term.
+
+Javert knows only what Hugo itself uses. If a site also keeps names of terms in
+files of its own, such as in `data/`, change those yourself.
+
 [api/v1/openapi.yaml](api/v1/openapi.yaml) describes the requests; the service
 also gives it at `/api/v1/openapi.yaml`. [docs/api.md](docs/api.md) describes how
 a client finds the service and pairs with it.
@@ -123,6 +154,7 @@ and permissions back, and the page its id.
 | `hugoconf` | Reads the taxonomies, languages and content folders from the Hugo config. |
 | `frontmatter` | Edits one key of YAML, TOML or JSON front matter and leaves the rest alone. |
 | `sitequery` | Lists and shows pages, terms and types from a site's database. |
+| `pagelinks` | Changes the links in a page's text from one address to another. |
 | `pageedit` | Creates, changes and deletes pages and their files, by the same rules for the service and the commands. |
 | `localapi` | The service. |
 | `webui` | The GUI's pages, as built from `web/gui`. |
