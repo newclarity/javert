@@ -97,4 +97,12 @@ any other.
 Such a pairing is kept in memory only. It ends when the service stops, or when
 the pairing that asked for the code is removed.
 
-There are no such pages yet.
+The service has one such page, Javert's GUI, at `/`:
+
+```
+http://127.0.0.1:47811/#code=3-NKC-32N-PCE&to=/sites/example.com/pages/18
+```
+
+`to` is optional, and is what the page shows first: the part of its own address
+after the `#`. The page takes the code out of the address before it uses it, and
+keeps its token in `sessionStorage`, for one tab.

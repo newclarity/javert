@@ -69,6 +69,7 @@ func (s *Service) routeList() []route {
 		{method: http.MethodGet, path: "/sites/{site}/pages/{id}/draft", answer: s.showDraft},
 		{method: http.MethodDelete, path: "/sites/{site}/pages/{id}/draft", answer: s.dropDraft},
 		{method: http.MethodGet, path: "/sites/{site}/types", answer: s.listTypes},
+		{method: http.MethodGet, path: "/sites/{site}/sections", answer: s.listSections},
 		{method: http.MethodGet, path: "/sites/{site}/taxonomies", answer: s.listTaxonomies},
 		{method: http.MethodGet, path: "/sites/{site}/terms", answer: s.listTerms, parameters: slices.Concat(windowParams,
 			[]string{paramTaxonomy, paramLanguage, paramWords})},
@@ -426,6 +427,13 @@ end:
 func (s *Service) listTypes(c *call) (any, error) {
 	return ask(s, c, func(q sitequery.Querier) (list itemList[sitequery.TypeCount], err error) {
 		list.Items, err = sitequery.Types(c.Context(), q)
+		return list, err
+	})
+}
+
+func (s *Service) listSections(c *call) (any, error) {
+	return ask(s, c, func(q sitequery.Querier) (list itemList[sitequery.SectionCount], err error) {
+		list.Items, err = sitequery.Sections(c.Context(), q)
 		return list, err
 	})
 }

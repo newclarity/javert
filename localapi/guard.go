@@ -68,7 +68,7 @@ type route struct {
 
 // newRoutes prepares the routes. A path that exists with another method gives
 // a 405, and any other path a 404.
-func (s *Service) newRoutes() (mux *http.ServeMux) {
+func (s *Service) newRoutes() (mux *http.ServeMux, err error) {
 	methods := map[string][]string{}
 	mux = http.NewServeMux()
 	for _, r := range s.routeList() {
@@ -84,7 +84,8 @@ func (s *Service) newRoutes() (mux *http.ServeMux) {
 	mux.Handle("/", s.handle(route{public: true, answer: func(*call) (any, error) {
 		return nil, newProblem(CodeNotFound, "The service has no such URL.", nil)
 	}}))
-	return mux
+	err = s.addPages(mux)
+	return mux, err
 }
 
 // ServeHTTP implements http.Handler. It checks what every request must have

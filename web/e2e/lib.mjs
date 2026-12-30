@@ -1,0 +1,206 @@
+// Runs Javert and Chrome for the tests in this folder. Everything is in a new
+// temporary folder: Javert's own files, copies of the sites, and the browser's
+// profile. The user's own are never touched.
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
+const CHROME = process.env.JAVERT_TEST_BROWSER ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Asks until the answer is truthy. */
+export async function until(what, ask, ms = 10000) {
+  let last;
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) {
+    try {
+      last = await ask();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw new Error(`waited too long for: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+}
+
+export function tempFolder() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'javert-e2e-')));
+  return { dir, remove: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) };
+}
+
+/** Copies of the test sites that were fetched, without their Git history. */
+export function copySites(to) {
+  const from = join(REPO, '.work/test-sites');
+  const names = existsSync(from) ? readdirSync(from).filter((n) => !n.startsWith('.')) : [];
+  return names.map((name) => {
+    const site = existsSync(join(from, name, 'content')) ? join(from, name) : join(from, name, 'site');
+    cpSync(site, join(to, name), { recursive: true, filter: (path) => !/\/(\.git|node_modules|public|resources)$/.test(path) });
+    return { name, dir: join(to, name) };
+  });
+}
+
+export function makeSite(dir, files) {
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  return dir;
+}
+
+/** A Javert with a state folder of its own. */
+export function javert(dir) {
+  const exe = join(dir, 'javert');
+  execFileSync('go', ['build', '-o', exe, './cmd/javert'], { cwd: REPO, stdio: 'inherit' });
+  const env = { ...process.env, JAVERT_STATE_DIR: join(dir, 'state') };
+  const log = join(dir, 'serve.log');
+  const run = (...args) => execFileSync(exe, args, { env, encoding: 'utf8' });
+  let child;
+  let gone;
+  const j = {
+    run,
+    port: 0,
+    log: () => readFileSync(log, 'utf8'),
+    code: () => run('pair').match(/Your code is {2}(\S+)/)[1],
+    async start() {
+      const from = existsSync(log) ? j.log().length : 0;
+      const out = openSync(log, 'a');
+      child = spawn(exe, ['serve'], { env, stdio: ['ignore', out, out] });
+      gone = new Promise((r) => child.on('exit', r));
+      const m = await until('javert to start', () => j.log().slice(from).match(/is running at http:\/\/127\.0\.0\.1:(\d+)/));
+      j.port = Number(m[1]);
+    },
+    async stop() {
+      if (child?.exitCode === null) {
+        child.kill('SIGINT');
+        await gone;
+      }
+    },
+    /** Sends a request as the extension with this origin would. */
+    async send(method, path, { token, body, origin = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' } = {}) {
+      const reply = await fetch(`http://127.0.0.1:${j.port}/api/v1${path}`, {
+        method,
+        headers: { Origin: origin, ...(token && { Authorization: `Bearer ${token}` }) },
+        body: body && JSON.stringify(body),
+      });
+      const text = await reply.text();
+      return { status: reply.status, body: text ? JSON.parse(text) : null };
+    },
+  };
+  return j;
+}
+
+/** Chrome with a new profile, driven over a pipe. */
+export async function chrome(dir, { headless = true } = {}) {
+  const profile = mkdtempSync(join(dir, 'profile-'));
+  const child = spawn(
+    CHROME,
+    ['--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, '--no-first-run',
+      '--no-default-browser-check', '--use-mock-keychain', '--window-size=1280,860', ...(headless ? ['--headless=new'] : []), 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
+  );
+  const gone = new Promise((r) => child.on('exit', r));
+  const waiting = new Map();
+  const listeners = [];
+  let id = 0;
+  let buffer = '';
+  child.stdio[3].on('error', () => {});
+  child.stdio[4].on('data', (data) => {
+    buffer += data;
+    for (let i; (i = buffer.indexOf('\0')) >= 0; ) {
+      const m = JSON.parse(buffer.slice(0, i));
+      buffer = buffer.slice(i + 1);
+      const w = waiting.get(m.id);
+      waiting.delete(m.id);
+      if (w) m.error ? w.no(new Error(m.error.message)) : w.ok(m.result);
+      else for (const l of listeners) l(m);
+    }
+  });
+  const send = (method, params = {}, sessionId) =>
+    new Promise((ok, no) => {
+      waiting.set(++id, { ok, no });
+      const n = id;
+      setTimeout(() => waiting.delete(n) && no(new Error(`${method} timed out`)), 30000).unref();
+      child.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
+    });
+  const targets = async () => (await send('Target.getTargets', { filter: [{}] })).targetInfos;
+
+  /** Takes hold of a tab, a popup or a service worker. */
+  const attach = async (targetId) => {
+    const { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const tab = {
+      targetId,
+      session: s,
+      problems: [],
+      send: (method, params) => send(method, params, s),
+      async run(expression) {
+        const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }, s);
+        if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+        return r.result.value;
+      },
+      until: (what, expression, ms) => until(what, () => tab.run(expression), ms),
+      see: (text, ms) => until(`"${text}" on the page`, () => tab.run(`document.body.innerText.includes(${JSON.stringify(text)})`), ms),
+      async type(text) {
+        for (const key of text) await send('Input.dispatchKeyEvent', { type: 'char', text: key }, s);
+      },
+      async screenshot(file) {
+        const { data } = await send('Page.captureScreenshot', { format: 'png' }, s);
+        writeFileSync(file, Buffer.from(data, 'base64'));
+      },
+      close: () => send('Target.closeTarget', { targetId }),
+    };
+    listeners.push((m) => {
+      if (m.sessionId !== s) return;
+      if (m.method === 'Runtime.exceptionThrown') tab.problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+      if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') tab.problems.push(`${m.params.entry.text} ${m.params.entry.url ?? ''}`);
+      if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') tab.problems.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+    });
+    await Promise.all([send('Runtime.enable', {}, s), send('Log.enable', {}, s).catch(() => {})]);
+    return tab;
+  };
+  return {
+    send,
+    targets,
+    attach,
+    version: async () => (await send('Browser.getVersion')).product,
+    async open(url, { width = 1280, height = 860 } = {}) {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+      const tab = await attach(targetId);
+      await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
+      await tab.send('Page.enable');
+      await tab.send('Page.navigate', { url });
+      return tab;
+    },
+    /** Waits for a tab or worker whose URL matches. */
+    find: async (type, pattern) => attach((await until(`${type} ${pattern}`, async () => (await targets()).find((t) => t.type === type && pattern.test(t.url)))).targetId),
+    /** Answers the questions that a tab asks with confirm(). Returns how to stop. */
+    onDialog(tab, answer) {
+      const listener = (m) => {
+        if (m.method === 'Page.javascriptDialogOpening' && m.sessionId === tab.session) void tab.send('Page.handleJavaScriptDialog', { accept: answer(m.params) });
+      };
+      listeners.push(listener);
+      return () => listeners.splice(listeners.indexOf(listener), 1);
+    },
+    loadExtension: async (path) => (await send('Extensions.loadUnpacked', { path })).id,
+    async close() {
+      send('Browser.close').catch(() => {});
+      if ((await Promise.race([gone, sleep(8000).then(() => 'late')])) === 'late') {
+        child.kill('SIGKILL');
+        await gone;
+      }
+    },
+  };
+}
+
+/** Prints and counts what was checked. */
+export function checks() {
+  let failed = 0;
+  return {
+    check(what, ok, more = '') {
+      if (!ok) failed++;
+      console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${more === '' ? '' : `: ${typeof more === 'string' ? more : JSON.stringify(more)}`}`);
+    },
+    failed: () => failed,
+  };
+}

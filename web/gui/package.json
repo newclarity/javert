@@ -1,0 +1,1 @@
+{"name":"@javert/gui","private":true,"type":"module","dependencies":{"@javert/shared":"*","preact":"^11.3.0"}}

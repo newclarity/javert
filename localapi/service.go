@@ -118,7 +118,9 @@ func Start(args Args) (s *Service, err error) {
 		s.PID, s.Started = os.Getpid(), time.Now().UTC().Truncate(time.Second)
 		s.desk = pairing.NewDesk(s.folder, s.Origin())
 		s.shelf = newShelf(sitelist.NewList(s.folder), s.folder.Dir(), s.log)
-		s.routes = s.newRoutes()
+		s.routes, err = s.newRoutes()
+	}
+	if err == nil {
 		err = s.publish()
 	}
 	if err == nil {

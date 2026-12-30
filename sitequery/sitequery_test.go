@@ -280,6 +280,20 @@ func TestTermsAndCounts(t *testing.T) {
 	if err != nil || !slices.Equal(types, []TypeCount{{"ice", 2, 1}, {"page", 1, 0}, {"recipe", 1, 0}}) {
 		t.Errorf("types %+v, %v", types, err)
 	}
+	sections, err := Sections(t.Context(), q)
+	if err != nil || len(sections) == 0 || !slices.IsSortedFunc(sections, func(a, b SectionCount) int { return strings.Compare(a.Section, b.Section) }) {
+		t.Errorf("sections %+v, %v", sections, err)
+	}
+	for _, s := range sections {
+		yes, no := true, false
+		for archived, want := range map[*bool]int{&yes: s.ArchivedPages, &no: s.CurrentPages} {
+			f := PageFilter{Section: s.Section, Kind: "page", Archived: archived}
+			list, err := Pages(t.Context(), q, f, Window{Sort: "title", Limit: 100})
+			if s.Section != "" && (err != nil || list.Total != want) {
+				t.Errorf("section %+v has %d pages, %v", s, list.Total, err)
+			}
+		}
+	}
 	site, err := Site(t.Context(), q)
 	if err != nil || site.Title != "Two" || len(site.Languages) != 2 || !site.Languages[0].Default || len(site.Problems) != 1 ||
 		len(site.Taxonomies) != 4 || site.Revision == "" || site.URLsError == "" || site.Warnings == nil {

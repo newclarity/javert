@@ -495,7 +495,7 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 		if r := p.waitFor(site, ready); r.json["revision"] == nil {
 			t.Errorf("%s is ready, but not whole: %s", site, r.text)
 		}
-		for _, path := range []string{"/taxonomies", "/types", "/pages", "/terms"} {
+		for _, path := range []string{"/taxonomies", "/types", "/sections", "/pages", "/terms"} {
 			for _, item := range p.do("GET", "/sites/"+site+path).items() {
 				if id, ok := item.(object)["id"].(float64); ok {
 					p.do("GET", "/sites/"+site+path+"/"+strconv.Itoa(int(id)))

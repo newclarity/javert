@@ -219,3 +219,20 @@ func Types(ctx context.Context, q Querier) ([]TypeCount, error) {
 	}, `SELECT `+typeColumn+` AS type, sum(NOT p.archived), sum(p.archived)
 		FROM pages p WHERE p.kind = ? GROUP BY 1 ORDER BY 1`, engine.KindPage)
 }
+
+// SectionCount is a section and how many pages it has.
+type SectionCount struct {
+	// Section is the first folder, or "" for pages at the top.
+	Section       string `json:"section"`
+	CurrentPages  int    `json:"current_pages"`
+	ArchivedPages int    `json:"archived_pages"`
+}
+
+// Sections lists the sections that have regular pages, and counts only those.
+func Sections(ctx context.Context, q Querier) ([]SectionCount, error) {
+	return all(ctx, q, func(scan scanFunc) (s SectionCount, err error) {
+		err = scan(&s.Section, &s.CurrentPages, &s.ArchivedPages)
+		return s, err
+	}, `SELECT p.section, sum(NOT p.archived), sum(p.archived)
+		FROM pages p WHERE p.kind = ? GROUP BY 1 ORDER BY 1`, engine.KindPage)
+}

@@ -405,7 +405,7 @@ func TestEveryRequestIsGuarded(t *testing.T) {
 
 func TestWrongURLsAndMethods(t *testing.T) {
 	p := newClient(t)
-	for _, path := range []string{"/", "/api/v1", "/api/v1/", "/api/v1/nothing", "/api/v2/sites", "/sites"} {
+	for _, path := range []string{"/index.html", "/nothing.js", "/api/v1", "/api/v1/", "/api/v1/nothing", "/api/v2/sites", "/sites"} {
 		p.want(p.send("GET", path, "", "Authorization", "Bearer "+p.token), 404, CodeNotFound)
 	}
 	for _, path := range []string{"/api/v1//sites", "/api/v1/sites/../sites", "/api/v1/sites/"} {

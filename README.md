@@ -7,8 +7,9 @@ So far there are two parts:
 - The engine, a Go library. It loads the content of any Hugo site into a SQLite
   database, where it can be searched and edited with SQL, and writes the edits
   back to the site's files.
-- The service, for a browser extension to talk to. It can read a site, and create,
-  change and delete its pages and their files. There is no extension yet.
+- The service, for the GUI and a browser extension to talk to. It can read a site,
+  and create, change and delete its pages and their files.
+- The GUI, in the browser: pages that the service itself serves.
 
 ## Running the service
 
@@ -95,6 +96,7 @@ and permissions back, and the page its id.
 | `sitequery` | Lists and shows pages, terms and types from a site's database. |
 | `pageedit` | Creates, changes and deletes pages and their files, by the same rules for the service and the commands. |
 | `localapi` | The service. |
+| `webui` | The GUI's pages, as built from `web/gui`. |
 | `pairing` | Codes, tokens and proofs, by which an extension and the service trust each other. |
 | `sitelist` | The list of the user's sites. |
 | `userstate` | The folder of Javert's own files. |
@@ -211,6 +213,24 @@ what the client prints for each site with the engine and with Hugo.
 
 One test, in `sitespecific_test.go`, fails if the code names one of those sites
 or something only it has, such as its taxonomies or sections.
+
+## The GUI and the extension
+
+They are in `web`, in TypeScript with Preact: `web/gui`, `web/extension`, and what
+they share in `web/shared`. The built GUI is in Git, in `webui/dist`, so building
+Javert needs only Go. After a change in `web/gui`, build it with Node and commit
+the result too:
+
+```
+just gui
+just test-gui
+```
+
+The second uses the GUI in a real Chrome, with a temporary profile, on copies of
+the test sites. It touches neither your browser's profile nor `~/.config/javert`.
+
+The GUI asks the service's own description, `openapi.yaml`, which requests there
+are. What this version of the service cannot do yet, the GUI says so.
 
 ## Not supported
 

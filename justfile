@@ -37,3 +37,19 @@ fetch-test-sites:
 # Try random front matter edits for a while, looking for one that goes wrong
 fuzz time="60s":
     go test ./frontmatter -run '^$' -fuzz FuzzSet -fuzztime {{time}}
+
+# Build the pages that the service shows, after a change in web/gui
+gui: web-packages
+    cd web && npm run check && npm test && npm run build:gui
+
+# Use the GUI in a real Chrome, on temporary copies of the test sites
+test-gui shots="":
+    node web/e2e/gui.mjs {{shots}}
+
+# Build the browser extension, into web/extension/.output
+extension: web-packages
+    cd web && npm run build:extension
+
+[private]
+web-packages:
+    cd web && npm ci --no-audit --no-fund

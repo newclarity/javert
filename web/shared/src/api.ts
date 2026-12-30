@@ -1,0 +1,98 @@
+// Sends requests to Javert's service.
+
+export const BASE_PATH = '/api/v1';
+
+/** What went wrong with a request. */
+export class ApiError extends Error {
+  constructor(
+    /** The HTTP status, or 0 if there was no reply. */
+    readonly status: number,
+    /** The problem's code, or `unreachable` if there was no reply. */
+    readonly code: string,
+    message: string,
+    readonly detail = '',
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export type Query = Record<string, string | number | boolean | undefined>;
+
+export interface RequestOptions {
+  query?: Query;
+  body?: unknown;
+  /** Sent as If-Match: the version that an edit started from. */
+  ifMatch?: string;
+  signal?: AbortSignal;
+}
+
+export interface Reply<T> {
+  data: T;
+  etag: string | null;
+}
+
+/** Turns an error reply into an ApiError. The body may be anything. */
+export async function problemOf(reply: Response): Promise<ApiError> {
+  let body: unknown;
+  try {
+    body = await reply.json();
+  } catch {
+    body = null;
+  }
+  const p = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+  const text = (name: string) => (typeof p[name] === 'string' ? (p[name] as string) : '');
+  return new ApiError(
+    reply.status,
+    text('code') || 'unknown',
+    text('title') || `Javert replied with the status ${reply.status}`,
+    text('detail'),
+    typeof p.details === 'object' && p.details !== null ? (p.details as Record<string, unknown>) : {},
+  );
+}
+
+/** One service, and the token for it. The token only ever goes in a header. */
+export class Api {
+  constructor(
+    readonly origin: string,
+    public token: string | null = null,
+  ) {}
+
+  async send<T>(method: string, path: string, options: RequestOptions = {}): Promise<Reply<T>> {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(options.query ?? {})) {
+      if (value !== undefined && value !== '') query.set(name, String(value));
+    }
+    const headers: Record<string, string> = {};
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (options.ifMatch) headers['If-Match'] = options.ifMatch;
+    let reply: Response;
+    try {
+      reply = await fetch(this.origin + BASE_PATH + path + (query.size ? `?${query}` : ''), {
+        method,
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: options.signal,
+        credentials: 'omit',
+        redirect: 'error',
+      });
+    } catch (e) {
+      if (options.signal?.aborted) throw e;
+      throw new ApiError(0, 'unreachable', 'Javert does not answer', 'Is `javert serve` still running?');
+    }
+    if (!reply.ok) throw await problemOf(reply);
+    const text = await reply.text();
+    return { data: (text ? JSON.parse(text) : null) as T, etag: reply.headers.get('ETag') };
+  }
+
+  async get<T>(path: string, query?: Query, signal?: AbortSignal): Promise<T> {
+    return (await this.send<T>('GET', path, { query, signal })).data;
+  }
+}
+
+/** The path of a site's requests. */
+export function sitePath(site: string, rest = ''): string {
+  return `/sites/${encodeURIComponent(site)}${rest}`;
+}

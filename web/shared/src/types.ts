@@ -1,0 +1,107 @@
+// What the service's replies hold. api/v1/openapi.yaml describes them; only
+// what the programs here use is repeated.
+
+export interface List<T> {
+  items: T[];
+}
+
+/** One part of a list; total counts all parts. */
+export interface Part<T> extends List<T> {
+  total: number;
+}
+
+export type State = 'loading' | 'ready' | 'failed';
+
+export interface SiteSummary {
+  name: string;
+  state: State;
+  title: string | null;
+  base_url: string | null;
+}
+
+export interface Taxonomy {
+  language: string;
+  name: string;
+  singular: string;
+  terms: number;
+}
+
+/** The optional members are there once the site is ready. */
+export interface Site {
+  name: string;
+  state: State;
+  load_error: string;
+  unsaved_edits: boolean;
+  title?: string;
+  base_url?: string;
+  languages?: { name: string; default: boolean }[];
+  taxonomies?: Taxonomy[];
+  revision?: string;
+  warnings?: string[];
+  problems?: { path: string; message: string }[];
+  urls_error?: string;
+}
+
+export interface Page {
+  id: number;
+  path: string;
+  language: string;
+  kind: string;
+  section: string;
+  type: string;
+  slug: string;
+  title: string | null;
+  date: string | null;
+  lastmod: string | null;
+  description: string | null;
+  draft: boolean;
+  archived: boolean;
+}
+
+export interface PageTerm {
+  id: number;
+  slug: string;
+  name: string;
+  label: string;
+}
+
+export interface PageDetail extends Page {
+  format: string;
+  version: string;
+  fields: Record<string, unknown>;
+  terms: Record<string, PageTerm[]>;
+  body: string;
+}
+
+export interface Term {
+  id: number;
+  language: string;
+  taxonomy: string;
+  slug: string;
+  name: string;
+  url: string | null;
+  same_url: number;
+  current_pages: number;
+  archived_pages: number;
+}
+
+/** How many pages have something, such as a type. */
+export interface Counted {
+  current_pages: number;
+  archived_pages: number;
+}
+
+export interface TypeCount extends Counted {
+  type: string;
+}
+
+export interface SectionCount extends Counted {
+  section: string;
+}
+
+/** What a code is traded for. It is given only once. */
+export interface Granted {
+  id: string;
+  token: string;
+  secret: string;
+}

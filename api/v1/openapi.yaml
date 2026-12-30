@@ -237,8 +237,7 @@ paths:
       tags: [Pairing]
       summary: Get a code for one of the service's own pages
       description: |
-        It has no body. `docs/api.md` says how the code is used. There are no such
-        pages yet.
+        It has no body. `docs/api.md` says how the code is used.
       responses:
         "201":
           description: The code. It works for one minute, and only from the service's own origin.
@@ -491,6 +490,37 @@ paths:
               example:
                 items:
                   - {type: ice, current_pages: 28, archived_pages: 4}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/sections:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listSections
+      tags: [Pages]
+      summary: List the sections that have regular pages
+      description: Only pages of kind `page` count.
+      responses:
+        "200":
+          description: All sections.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SectionCount"}
+              example:
+                items:
+                  - {section: ice, current_pages: 28, archived_pages: 4}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
@@ -1534,6 +1564,13 @@ components:
       required: [type, current_pages, archived_pages]
       properties:
         type: {type: string}
+        current_pages: {type: integer, minimum: 0, description: Those that are not archived.}
+        archived_pages: {type: integer, minimum: 0}
+    SectionCount:
+      type: object
+      required: [section, current_pages, archived_pages]
+      properties:
+        section: {type: string, description: The first folder of the pages; empty for those at the top.}
         current_pages: {type: integer, minimum: 0, description: Those that are not archived.}
         archived_pages: {type: integer, minimum: 0}
     Kind:
