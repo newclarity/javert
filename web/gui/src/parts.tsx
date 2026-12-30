@@ -1,5 +1,5 @@
 // Small things that several pages use.
-import { ApiError } from '@javert/shared/api';
+import { ApiError, hugoErrorOf } from '@javert/shared/api';
 import type { ComponentChildren } from 'preact';
 import { explain } from './words';
 
@@ -13,10 +13,17 @@ export function Problem({ error, again, children }: { error: unknown; again?: ()
     <div class="problem" role="alert">
       <strong>{title}.</strong>
       <span>{more}</span>
+      <HugoError error={error} />
       {children}
       {again && <button type="button" onClick={again}>Try again</button>}
     </div>
   );
+}
+
+/** Shows what Hugo said was wrong, if that is what error is about. */
+export function HugoError({ error }: { error: unknown }) {
+  const said = hugoErrorOf(error);
+  return said ? <pre class="theirs">{said}</pre> : null;
 }
 
 export function NotYet({ what }: { what: string }) {

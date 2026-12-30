@@ -1,6 +1,6 @@
 // "Edit this page": finds which of the user's sites a page belongs to, and
 // what makes it.
-import { ApiError, sitePath, type Api } from '@javert/shared/api';
+import { ApiError, hugoErrorOf, sitePath, type Api } from '@javert/shared/api';
 import type { List, SiteSummary, Source } from '@javert/shared/types';
 
 /** Hugo is asked for the URLs after each load and save. That takes seconds. */
@@ -38,10 +38,18 @@ export function placeOf({ site, source }: Found, url: string): string {
   return `${base}/at?${new URLSearchParams({ url })}`;
 }
 
-async function ask(api: Api, site: string, url: string): Promise<Found | 'later' | null> {
+/** A site whose URLs Hugo cannot say. */
+interface Broken {
+  site: string;
+  hugoError: string;
+}
+
+async function ask(api: Api, site: string, url: string): Promise<Found | Broken | 'later' | null> {
   try {
     return { site, source: await api.get<Source>(sitePath(site, '/source'), { url }) };
   } catch (e) {
+    const hugoError = hugoErrorOf(e);
+    if (hugoError) return { site, hugoError };
     if (e instanceof ApiError && e.status === 503) return 'later';
     if (e instanceof ApiError && (e.status === 404 || e.status === 422)) return null;
     throw e;
@@ -53,10 +61,15 @@ export async function find(api: Api, url: string): Promise<Found[]> {
   const { items } = await api.get<List<SiteSummary>>('/sites');
   let names = items.filter((s) => s.state !== 'failed').map((s) => s.name);
   const found: Found[] = [];
+  const broken: Broken[] = [];
   for (let i = 0; i < TRIES && names.length > 0; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, TRY_EVERY));
     const answers = await Promise.all(names.map((site) => ask(api, site, url)));
-    found.push(...answers.filter((a) => a !== null && a !== 'later'));
+    for (const answer of answers) {
+      if (answer === null || answer === 'later') continue;
+      if ('hugoError' in answer) broken.push(answer);
+      else found.push(answer);
+    }
     // A site that has the page settles it.
     if (best(found).some((f) => f.source.source === 'page')) break;
     names = names.filter((_, i) => answers[i] === 'later');
@@ -64,7 +77,12 @@ export async function find(api: Api, url: string): Promise<Found[]> {
   const mine = best(found);
   if (mine.length > 0) return mine;
   if (names.length > 0) {
-    throw new ApiError(0, 'urls_unknown', 'Hugo has not said yet which pages there are', `Try again in a moment. The page Site in Javert says why, if it takes longer (${names.join(', ')}).`);
+    throw new ApiError(0, 'urls_unknown', 'Hugo has not said yet which pages there are', `Try again in a moment (${names.join(', ')}).`);
+  }
+  if (broken.length > 0) {
+    const all = broken.map((b) => `${b.site}:\n${b.hugoError}`).join('\n\n');
+    throw new ApiError(0, 'urls_unknown', 'Hugo cannot say which pages there are',
+      `Repair what is wrong, read the site’s files again on its Site page in Javert, and then try again.\n\n${all}`);
   }
   throw new ApiError(0, 'no_site', 'This page is not on any of your sites', 'Javert goes by the base URL in the site’s Hugo config. Other addresses of a site go under live_urls in its javert.yaml.');
 }

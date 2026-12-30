@@ -18,6 +18,12 @@ export class ApiError extends Error {
   }
 }
 
+/** What Hugo said was wrong, if that is why its addresses are unknown. It can have several lines. */
+export function hugoErrorOf(error: unknown): string {
+  const said = error instanceof ApiError && error.code === 'urls_unknown' ? error.details.hugo_error : null;
+  return typeof said === 'string' ? said : '';
+}
+
 export type Query = Record<string, string | number | boolean | undefined>;
 
 export interface RequestOptions {

@@ -1,7 +1,7 @@
 // What the extension opens for a page that has no text of its own to edit: it
 // says why, and shows what there is instead.
-import { useEffect } from 'preact/hooks';
-import { ApiError, sitePath } from '@javert/shared/api';
+import { useEffect, useState } from 'preact/hooks';
+import { ApiError, hugoErrorOf, sitePath } from '@javert/shared/api';
 import type { HugoPage, List, Page, Part, SectionCount, Site, Source } from '@javert/shared/types';
 import { useLoad } from './hooks';
 import { count, taxonomyLabel } from './labels';
@@ -11,17 +11,37 @@ import { api } from './session';
 
 const LIMIT = 25;
 const AGAIN_AFTER = 1000;
+const TRIES = 10;
 
 export function At({ site, address }: { site: Site; address: string }) {
   const found = useLoad((signal) => api.get<Source>(sitePath(site.name, '/source'), { url: address }, signal), [site.name, site.revision, address]);
+  const [tries, setTries] = useState(0);
+  const [failed, setFailed] = useState<unknown>(null);
   // Hugo is asked for the URLs after each load, which takes a few seconds.
-  const early = found.error instanceof ApiError && found.error.code === 'urls_unknown';
+  const unknown = found.error instanceof ApiError && found.error.code === 'urls_unknown';
+  const said = hugoErrorOf(found.error);
+  const early = unknown && !said && tries < TRIES;
   useEffect(() => {
     if (!early || found.loading) return;
-    const timer = setTimeout(found.again, AGAIN_AFTER);
+    const timer = setTimeout(() => {
+      setTries(tries + 1);
+      found.again();
+    }, AGAIN_AFTER);
     return () => clearTimeout(timer);
   }, [early, found.loading]);
-  if (early) return <main aria-busy="true">Hugo is working out which pages there are…{site.urls_error && <pre>{site.urls_error}</pre>}</main>;
+  const again = async () => {
+    setFailed(null);
+    try {
+      // What Hugo said stays until the files are read again, as after a repair.
+      if (said) await api.send('POST', sitePath(site.name, '/load'));
+      setTries(0);
+      found.again();
+    } catch (e) {
+      setFailed(e);
+    }
+  };
+  if (early) return <main aria-busy="true">Hugo is working out which pages there are…</main>;
+  if (unknown) return <main><Problem error={failed ?? found.error} again={() => void again()} /></main>;
   if (!found.data) return <main><Problem error={found.error} again={found.again} /></main>;
   const { source, pages } = found.data;
   const page = pages[0];

@@ -275,7 +275,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
             Your text is still here.
           </Moved>
         )}
-        {code === 'urls_unknown' && <NoAddress site={site} reload={reload} busy={saving} again={() => sendAgain(attempt.current!.redirect)} />}
+        {code === 'urls_unknown' && <NoAddress error={error} busy={saving} again={() => sendAgain(attempt.current!.redirect)} />}
         {down && (
           <div class="problem" role="alert">
             <strong>This would take the page offline, so it was not saved.</strong>

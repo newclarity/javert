@@ -228,10 +228,38 @@ try {
   execFileSync('/usr/bin/sqlite3', [join(temp.dir, 'state', database), '.timeout 5000', "UPDATE changes SET saved_at = '2025-06-01T00:00:00Z'"]);
   await undo();
   await tab.see('Hugo could not give the addresses');
+  check('an undo shows Hugo’s error too', (await tab.run('document.querySelector(".problem pre").textContent')).includes('page.html'));
   rmSync(broken);
   await press('Try again');
   await tab.see('Nothing is changed yet');
   check('an undo can be tried again once Hugo can build the site', true);
+
+  // "Edit this page" of a site that Hugo cannot build.
+  writeFileSync(broken, '{{ if }}');
+  await api('POST', '/sites/made/load');
+  await tab.run('location.hash = "#/sites/made/at?url=https%3A%2F%2Fmade.test%2Ftags%2Ffresh%2F"');
+  await tab.see('Hugo could not give the addresses');
+  check('looking for a page shows Hugo’s error', (await tab.run('document.querySelector(".problem pre").textContent')).includes('page.html'));
+  await shot('at-unknown');
+  rmSync(broken);
+  await press('Try again');
+  await tab.see('1 post you can edit');
+  check('and finds it once that is repaired', true);
+  // MADE UP: Hugo has not been asked for long, and then an error with lines and marks.
+  const more = await browser.open(`http://127.0.0.1:${j.port}/#${new URLSearchParams({ code: (await api('POST', '/pairing-codes')).body.code, to: '/sites/made/pages' })}`);
+  await more.see('Search titles');
+  let said = null;
+  let asked = 0;
+  await more.intercept('*/made/source*', () => { asked++; return { status: 503, headers: { 'Content-Type': 'application/problem+json' }, body: JSON.stringify({ status: 503, code: 'urls_unknown', title: 'x', details: { hugo_error: said } }) }; });
+  await more.run('location.hash = "#/sites/made/at?url=https%3A%2F%2Fmade.test%2Fx%2F"');
+  await more.see('Hugo is working out');
+  await more.see('Try again in a moment');
+  check('made up: it asks some times by itself, and then offers to try again', asked === 11, asked);
+  said = 'ERROR one\n  <b>two</b>';
+  await more.run('[...document.querySelectorAll("button")].find((b) => b.innerText === "Try again").click()');
+  await more.see('ERROR one');
+  check('made up: Hugo’s error is plain text, with its lines', (await more.run('document.querySelector(".problem pre").innerText')) === said && !(await more.run('!!document.querySelector(".problem b")')));
+  await more.close();
 
   // Copies of the test sites: another year for the newest post that has a date.
   for (const s of others) {

@@ -1,5 +1,5 @@
 // Says in words for the user what went wrong with a request.
-import { ApiError } from '@javert/shared/api';
+import { ApiError, hugoErrorOf } from '@javert/shared/api';
 import { movedOf, type PageChanges } from '@javert/shared/writes';
 
 const WORDS: Record<string, string> = {
@@ -52,6 +52,10 @@ export function explain(error: unknown): Explained {
       title: `The site has no taxonomy called “${name}” yet`,
       more: `Add it under “taxonomies” in the site’s Hugo config, with its singular, such as “${name.replace(/s$/, '')}: ${name}”. Then read the site’s files again. Javert does not change the config.`,
     };
+  }
+  if (error.code === 'urls_unknown') {
+    // What the service adds is about its requests.
+    return { title: WORDS.urls_unknown!, more: hugoErrorOf(error) ? 'Once what is wrong is repaired, try again.' : ADVICE.urls_unknown! };
   }
   const moved = movedOf(error);
   if (moved) {

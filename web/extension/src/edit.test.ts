@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
+import { ApiError, type Api } from '@javert/shared/api';
 import type { HugoPage, Source } from '@javert/shared/types';
-import { best, canAsk, placeOf } from './edit';
+import { best, canAsk, find, placeOf } from './edit';
 
 const page = (id: number | null): HugoPage => ({ language: 'en', kind: 'page', url: '/a/', made_from: 'file', file: 'content/a.md', unbuilt: '', page_id: id, term_id: null });
 const found = (site: string, source: Source['source'], ...pages: HugoPage[]) => ({ site, source: { source, pages } });
@@ -21,4 +22,23 @@ test('opens the editor, or the page that says why not', () => {
 
 test('asks only about web pages', () => {
   expect(['https://a.test/', 'http://localhost:1/', 'chrome://newtab/', 'file:///a.html', 'about:blank', undefined].filter(canAsk)).toHaveLength(2);
+});
+
+test('says what Hugo said, unless another site has the page', async () => {
+  const asked: string[] = [];
+  const api = (sites: Record<string, Source | string>) =>
+    ({
+      get: async (path: string) => {
+        asked.push(path);
+        if (path === '/sites') return { items: Object.keys(sites).map((name) => ({ name, state: 'ready' })) };
+        const answer = sites[path.split('/')[2]!]!;
+        if (typeof answer === 'string') throw new ApiError(503, 'urls_unknown', '', '', { hugo_error: answer });
+        return answer;
+      },
+    }) as unknown as Api;
+  const other: Source = { source: 'other_site', pages: [] };
+  await expect(find(api({ a: other, b: 'ERROR one\nERROR two' }), 'https://x.test/')).rejects.toMatchObject({ code: 'urls_unknown', detail: expect.stringContaining('b:\nERROR one\nERROR two') });
+  // Asking again would not change it.
+  expect(asked).toHaveLength(3);
+  expect(await find(api({ a: { source: 'page', pages: [page(1)] }, b: 'ERROR' }), 'https://x.test/')).toHaveLength(1);
 });

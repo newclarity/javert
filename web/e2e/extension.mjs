@@ -1,7 +1,7 @@
 // Uses the built extension in a real Chrome with a new profile.
 //   node e2e/extension.mjs [folder for screenshots]
 // With JAVERT_TEST_WINDOW=1 the browser has a window, and the popup is tried too.
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { checks, chrome, javert, makeSite, PORTS, REPO, sleep, take, tempFolder, until } from './lib.mjs';
@@ -136,6 +136,24 @@ try {
   await e.tab.see('1 post you can edit');
   check('a preview that one site has does not ask', true);
   await e.tab.close();
+  // Hugo cannot build one of the sites.
+  const { token, id: pairing } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body;
+  const load = () => j.send('POST', '/sites/made/load', { token });
+  const urlsError = async () => (await j.send('GET', '/sites/made', { token })).body.urls_error;
+  const layout = join(temp.dir, 'made/layouts/page.html');
+  makeSite(join(temp.dir, 'made'), { 'layouts/page.html': '{{ if }}' });
+  await load();
+  await until('Hugo to fail', async () => /page.html/.test(await urlsError()));
+  e = await edit('https://made.test/one/');
+  check('if Hugo cannot build the site, it says what Hugo said', !e.tab && e.answer.failure?.code === 'urls_unknown' && e.answer.failure.detail.includes('page.html'), e.answer);
+  e = await edit('https://second.test/one/');
+  await e.tab.until('the editor', 'document.querySelector("[name=title]")?.value === "Another one"');
+  check('and pages of other sites still open', true);
+  await e.tab.close();
+  rmSync(layout);
+  await load();
+  await until('Hugo to work again', async () => (await urlsError()) === '');
+  await j.send('DELETE', `/pairings/${pairing}`, { token });
   await helper.close();
   // The extension's button itself, as a click on it would do.
   const live = await browser.open(`${preview}/tags/good/`);

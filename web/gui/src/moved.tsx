@@ -1,11 +1,11 @@
 // What the editor says about a page whose address changes.
 import { ApiError, sitePath } from '@javert/shared/api';
-import type { Page, Site } from '@javert/shared/types';
+import type { Page } from '@javert/shared/types';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
 import type { MovedPage, Redirect } from '@javert/shared/writes';
 import { useLoad } from './hooks';
 import { getAll } from './lists';
+import { HugoError } from './parts';
 import { linkTo } from './route';
 
 interface MovedProps {
@@ -41,29 +41,14 @@ export function Moved({ pages, title, action, children, busy, redirect, cancel }
   );
 }
 
-/** How many times to look for Hugo's error, once a second. */
-const LOOKS = 5;
-
 interface NoAddressProps {
-  site: Site;
-  reload: () => void;
+  error: unknown;
   busy: boolean;
   again: () => void;
 }
 
 /** Says that a page that is online was not saved, as nobody knows whether its address would change. */
-export function NoAddress({ site, reload, busy, again }: NoAddressProps) {
-  // The reply does not have Hugo's error. The site gets it once Hugo was asked
-  // again, which the service does by itself. Until then it has an older one.
-  const [looks, setLooks] = useState(0);
-  useEffect(() => {
-    if (looks >= LOOKS) return;
-    const timer = setTimeout(() => {
-      reload();
-      setLooks(looks + 1);
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [looks]);
+export function NoAddress({ error, busy, again }: NoAddressProps) {
   return (
     <div class="problem" role="alert">
       <strong>This page was not saved, as Hugo could not give its address.</strong>
@@ -71,7 +56,7 @@ export function NoAddress({ site, reload, busy, again }: NoAddressProps) {
         It is online, and its address could change. Your text is still here. Try again once Hugo can build the site. Only the command line can save this
         without knowing the address, with <code>javert page edit</code>.
       </span>
-      {site.urls_error && <pre class="theirs">{site.urls_error}</pre>}
+      <HugoError error={error} />
       <button type="button" disabled={busy} onClick={again}>Try again</button>
     </div>
   );

@@ -32,3 +32,8 @@ test('names the field that would take a page down, if one of them does', () => {
   expect(whyDown(refused, { body: 'x' })).toBe('');
   expect(whyDown(refusal('conflict'), { fields: { date: ahead } })).toBe('');
 });
+
+test('says when a repair is needed before trying again', () => {
+  expect(explain(refusal('urls_unknown', { hugo_error: 'ERROR' })).more).toContain('repaired');
+  expect(explain(refusal('urls_unknown', { hugo_error: null })).more).toBe('Try again in a moment.');
+});

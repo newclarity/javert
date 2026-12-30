@@ -27,5 +27,5 @@ button.main { background: var(--accent); color: var(--on-accent); border-color: 
 button.link { border: 0; background: none; color: var(--accent); padding: 0; justify-self: start; }
 .code { font: 1.5rem ui-monospace, monospace; letter-spacing: .05em; text-transform: uppercase; }
 ::placeholder { color: inherit; opacity: .4; }
-.problem { padding: .7rem 1rem; border-radius: 6px; background: var(--bad); }
+.problem { max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: .7rem 1rem; border-radius: 6px; background: var(--bad); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

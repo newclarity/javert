@@ -141,7 +141,7 @@ h3 { font-size: 1rem; }
 .notes .not-yet, .notes .problem { margin: 0; border-radius: 0; padding-inline: 1.25rem; }
 .notes .done { border-radius: 0; padding-inline: 1.25rem; }
 .moved { list-style: none; margin: 0; padding: 0; width: 100%; max-height: 14rem; overflow: auto; overflow-wrap: anywhere; }
-.theirs { max-height: 14rem; overflow: auto; }
+.theirs { max-height: 14rem; overflow: auto; margin: 0; width: 100%; }
 .preview { height: 100%; display: flex; flex-direction: column; gap: .5rem; }
 .preview pre { max-height: 10rem; overflow: auto; margin: .3rem 0 0; }
 .frames { position: relative; flex: 1; min-height: 16rem; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
