@@ -11,6 +11,7 @@ import (
 
 	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/sitefiles/localdir"
+	"github.com/newclarity/javert/sitehistory/localgit"
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/sitequery"
 	"github.com/newclarity/javert/siteurls/localhugo"
@@ -118,7 +119,8 @@ func (s *openSite) open() (err error) {
 	if err != nil {
 		goto end
 	}
-	site, err = engine.Open(s.life, engine.Options{Store: store, Database: database, URLs: localhugo.Source{Dir: s.listed.Folder}})
+	site, err = engine.Open(s.life, engine.Options{Store: store, Database: database, URLs: localhugo.Source{Dir: s.listed.Folder},
+		History: s.git()})
 	if err != nil {
 		goto end
 	}
@@ -184,9 +186,21 @@ func (s *openSite) status() (state State, failure error) {
 	return s.state, s.failure
 }
 
+// git returns what knows the Git repository of the site.
+func (s *openSite) git() localgit.Source {
+	return localgit.Source{Dir: s.listed.Folder}
+}
+
 // read calls do with the site's database as it is now. It never waits for a
 // load, except that a site is not ready before its first one.
-func (s *openSite) read(ctx context.Context, do func(q sitequery.Querier) error) (err error) {
+func (s *openSite) read(ctx context.Context, do func(q sitequery.Querier) error) error {
+	return s.use(func(site *engine.Site) error {
+		return sitequery.Snapshot(ctx, site.DB(), do)
+	})
+}
+
+// use is like read, for what needs the engine. do must change nothing.
+func (s *openSite) use(do func(site *engine.Site) error) (err error) {
 	var site *engine.Site
 	var state State
 
@@ -202,7 +216,7 @@ func (s *openSite) read(ctx context.Context, do func(q sitequery.Querier) error)
 		err = notReady(state)
 		goto end
 	}
-	err = sitequery.Snapshot(ctx, site.DB(), do)
+	err = do(site)
 end:
 	return err
 }
@@ -254,9 +268,12 @@ end:
 // problems, and leaves others as they are.
 func (s *openSite) asProblem(err error) error {
 	var p *Problem
+	var refused *engine.RefusedError
 
 	switch {
 	case err == nil, errors.As(err, &p):
+	case errors.As(err, &refused):
+		err = refusedProblem(refused)
 	case errors.Is(err, engine.ErrUnsavedEdits):
 		p = newProblem(CodeUnsavedEdits, "They are kept, and nothing was read or saved.", err)
 		for _, kv := range engine.ErrMeta(err) {
@@ -269,7 +286,7 @@ func (s *openSite) asProblem(err error) error {
 		err = newProblem(CodeNotFound, "No site has that name.", err)
 	case errors.Is(err, engine.ErrSavedNotLoaded):
 		// The files are changed, so this must not look like a refusal.
-	case errors.Is(err, engine.ErrLoading):
+	case errors.Is(err, engine.ErrLoading), errors.Is(err, engine.ErrInvalidSettings):
 		err = newProblem(CodeSiteUnreadable, s.scrub.clean(err.Error()), err)
 	}
 	return err

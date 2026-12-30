@@ -1,8 +1,8 @@
 # Talking to Javert's service
 
 `javert serve` runs a service on this computer. A browser extension, or another
-program of the user's, pairs with it once and can then ask it about the user's
-Hugo sites.
+program of the user's, pairs with it once and can then read the user's Hugo
+sites, and change their pages.
 
 [openapi.yaml](../api/v1/openapi.yaml) describes every request, its replies and
 errors, and the rules that all requests follow, in OpenAPI 3.1. The service gives

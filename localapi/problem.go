@@ -1,6 +1,7 @@
 package localapi
 
 import (
+	"errors"
 	"net/http"
 )
 
@@ -9,19 +10,28 @@ const problemBase = "https://javert.app/problems/"
 
 // Codes of problems. A client can rely on them; the texts can change.
 const (
-	CodeBadRequest       = "bad_request"
-	CodeUnknownParameter = "unknown_parameter"
-	CodeUnauthorized     = "unauthorized"
-	CodeOriginRefused    = "origin_refused"
-	CodePairingRefused   = "pairing_refused"
-	CodeNotFound         = "not_found"
-	CodeMethodNotAllowed = "method_not_allowed"
-	CodeUnsavedEdits     = "unsaved_edits"
-	CodeTooLarge         = "too_large"
-	CodeWrongHost        = "wrong_host"
-	CodeSiteUnreadable   = "site_unreadable"
-	CodeInternal         = "internal"
-	CodeSiteNotReady     = "site_not_ready"
+	CodeBadRequest         = "bad_request"
+	CodeUnknownParameter   = "unknown_parameter"
+	CodeUnauthorized       = "unauthorized"
+	CodeOriginRefused      = "origin_refused"
+	CodePairingRefused     = "pairing_refused"
+	CodeNotFound           = "not_found"
+	CodeMethodNotAllowed   = "method_not_allowed"
+	CodeUnsavedEdits       = "unsaved_edits"
+	CodeTooLarge           = "too_large"
+	CodeVersionMissing     = "version_missing"
+	CodePageChanged        = "page_changed"
+	CodeFileChanged        = "file_changed"
+	CodeConflict           = "conflict"
+	CodeAlreadyExists      = "already_exists"
+	CodeWasPublished       = "was_published"
+	CodePublicationUnknown = "publication_unknown"
+	CodeNotDeletable       = "not_deletable"
+	CodeNoFolder           = "no_folder"
+	CodeWrongHost          = "wrong_host"
+	CodeSiteUnreadable     = "site_unreadable"
+	CodeInternal           = "internal"
+	CodeSiteNotReady       = "site_not_ready"
 )
 
 // Problem is an error reply, as in RFC 9457, with two members of our own.
@@ -46,19 +56,28 @@ type problemKind struct {
 }
 
 var problemKinds = map[string]problemKind{
-	CodeBadRequest:       {http.StatusBadRequest, "The request is not valid"},
-	CodeUnknownParameter: {http.StatusBadRequest, "The request has a parameter that does not exist here"},
-	CodeUnauthorized:     {http.StatusUnauthorized, "The request needs the token of a pairing"},
-	CodeOriginRefused:    {http.StatusForbidden, "The request may not come from there"},
-	CodePairingRefused:   {http.StatusForbidden, "The code cannot be used"},
-	CodeNotFound:         {http.StatusNotFound, "There is no such thing"},
-	CodeMethodNotAllowed: {http.StatusMethodNotAllowed, "That cannot be done with this URL"},
-	CodeUnsavedEdits:     {http.StatusConflict, "The site has edits that are not saved"},
-	CodeTooLarge:         {http.StatusRequestEntityTooLarge, "The request is too large"},
-	CodeWrongHost:        {http.StatusMisdirectedRequest, "The request is for another host"},
-	CodeSiteUnreadable:   {http.StatusUnprocessableEntity, "The site cannot be read"},
-	CodeInternal:         {http.StatusInternalServerError, "Something went wrong in Javert"},
-	CodeSiteNotReady:     {http.StatusServiceUnavailable, "The site is not loaded"},
+	CodeBadRequest:         {http.StatusBadRequest, "The request is not valid"},
+	CodeUnknownParameter:   {http.StatusBadRequest, "The request has a parameter that does not exist here"},
+	CodeUnauthorized:       {http.StatusUnauthorized, "The request needs the token of a pairing"},
+	CodeOriginRefused:      {http.StatusForbidden, "The request may not come from there"},
+	CodePairingRefused:     {http.StatusForbidden, "The code cannot be used"},
+	CodeNotFound:           {http.StatusNotFound, "There is no such thing"},
+	CodeMethodNotAllowed:   {http.StatusMethodNotAllowed, "That cannot be done with this URL"},
+	CodeUnsavedEdits:       {http.StatusConflict, "The site has edits that are not saved"},
+	CodeVersionMissing:     {http.StatusPreconditionRequired, "The request does not say which version it is about"},
+	CodePageChanged:        {http.StatusPreconditionFailed, "The page changed meanwhile"},
+	CodeFileChanged:        {http.StatusPreconditionFailed, "The file changed meanwhile"},
+	CodeConflict:           {http.StatusConflict, "The change does not fit what is in the site's files"},
+	CodeAlreadyExists:      {http.StatusConflict, "There is one of that name already"},
+	CodeWasPublished:       {http.StatusConflict, "The page was published too long ago to take it down"},
+	CodePublicationUnknown: {http.StatusConflict, "It is not certain whether the page was published"},
+	CodeNotDeletable:       {http.StatusConflict, "This kind of page cannot be deleted"},
+	CodeNoFolder:           {http.StatusConflict, "The page has no folder for files"},
+	CodeTooLarge:           {http.StatusRequestEntityTooLarge, "The request is too large"},
+	CodeWrongHost:          {http.StatusMisdirectedRequest, "The request is for another host"},
+	CodeSiteUnreadable:     {http.StatusUnprocessableEntity, "The site cannot be read"},
+	CodeInternal:           {http.StatusInternalServerError, "Something went wrong in Javert"},
+	CodeSiteNotReady:       {http.StatusServiceUnavailable, "The site is not loaded"},
 }
 
 // newProblem returns the problem with this code. The cause only goes in the
@@ -92,4 +111,10 @@ func (p *Problem) Error() (text string) {
 // Unwrap returns the cause.
 func (p *Problem) Unwrap() error {
 	return p.cause
+}
+
+// because adds something that went wrong to the cause.
+func (p *Problem) because(err error) *Problem {
+	p.cause = errors.Join(p.cause, err)
+	return p
 }

@@ -7,8 +7,8 @@ So far there are two parts:
 - The engine, a Go library. It loads the content of any Hugo site into a SQLite
   database, where it can be searched and edited with SQL, and writes the edits
   back to the site's files.
-- The service, for a browser extension to talk to. So far it can only read. There
-  is no extension yet.
+- The service, for a browser extension to talk to. It can read a site, and create,
+  change and delete its pages and their files. There is no extension yet.
 
 ## Running the service
 

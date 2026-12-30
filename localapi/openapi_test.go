@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	apiv1 "github.com/newclarity/javert/api/v1"
+	"github.com/newclarity/javert/internal/testgit"
 )
 
 // object is a part of api/v1/openapi.yaml, or of a reply.
@@ -322,7 +323,7 @@ func (d document) checkReply(r reply, sent string) (wrong []string) {
 			return append(wrong, "the type "+r.Header.Get("Content-Type")+" is not described")
 		}
 		value := any(r.json)
-		if r.Header.Get("Content-Type") == yamlType {
+		if slices.Contains([]string{yamlType, bytesType}, r.Header.Get("Content-Type")) {
 			value = r.text
 		}
 		wrong = append(wrong, d.check("the reply", schema, value)...)
@@ -330,10 +331,14 @@ func (d document) checkReply(r reply, sent string) (wrong []string) {
 			wrong = append(wrong, d.checkDetails(schema, any(r.json))...)
 		}
 	}
-	if r.StatusCode < 300 && (sent != "" || o.object["requestBody"] != nil) {
+	request := d.at(o.object, "requestBody")
+	if schema := d.at(request, "content", bytesType, "schema"); schema != nil {
+		return append(wrong, d.check("the request", schema, sent)...)
+	}
+	if r.StatusCode < 300 && (sent != "" || request["required"] == true) {
 		var body any
 		err := json.Unmarshal([]byte(sent), &body)
-		schema := d.at(o.object, "requestBody", "content", jsonType, "schema")
+		schema := d.at(request, "content", jsonType, "schema")
 		if err != nil || schema == nil {
 			return append(wrong, "the body that was sent is not described")
 		}
@@ -466,7 +471,7 @@ func TestDocumentPortsAndExamples(t *testing.T) {
 func TestEveryReplyIsDescribed(t *testing.T) {
 	d := openDocument(t)
 	s := startService(t, newTestFolder(t))
-	s.addSite("ice", map[string]string{
+	ice := s.addSite("ice", map[string]string{
 		"hugo.yaml":                       "baseURL: https://ice.test/\ntitle: Ice\ntaxonomies: {flavour: flavours, mood: moods}\n",
 		"content/ice/cream.md":            "---\ntitle: Cream\ndate: 2023-10-11T22:58:57Z\nlastmod: 2024-01-02\ndescription: Cold\nflavours: [Mint]\nrating: 5\nnested: {a: [1, null]}\n---\nText.\n",
 		"content/bare.md":                 "No front matter.\n",
@@ -498,6 +503,16 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 			}
 		}
 	}
+	testgit.New(t, ice).Commit(time.Hour)
+	page := p.with("POST", "/sites/ice/pages", `{"section": "ice", "fields": {"title": "New", "date": "2024-05-06"}, "terms": {"moods": ["Calm"]}}`)
+	path := strings.TrimPrefix(page.Header.Get("Location"), basePath)
+	page = p.with("PATCH", path, `{"fields": {"rating": 3}, "terms": {"flavours": ["Mint"]}, "archived": true, "body": "Text."}`, "If-Match", page.Header.Get("ETag"))
+	added := p.with("PUT", path+"/files/a%2Fb.bin", "\x00\xff", "If-None-Match", "*")
+	p.with("PUT", path+"/files/a%2Fb.bin", "new", "If-Match", added.Header.Get("ETag"))
+	p.do("GET", path+"/files")
+	file := p.do("GET", path+"/files/a%2Fb.bin")
+	p.with("DELETE", path+"/files/a%2Fb.bin", "", "If-Match", file.Header.Get("ETag"))
+	p.with("DELETE", path, "", "If-Match", page.Header.Get("ETag"))
 	if r := p.do("POST", "/sites/ice/load"); len(r.json["problems"].([]any)) != 1 {
 		t.Errorf("the broken file is not in %s", r.text)
 	}

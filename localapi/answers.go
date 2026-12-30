@@ -11,6 +11,7 @@ import (
 
 	apiv1 "github.com/newclarity/javert/api/v1"
 	"github.com/newclarity/javert/engine"
+	"github.com/newclarity/javert/pageedit"
 	"github.com/newclarity/javert/pairing"
 	"github.com/newclarity/javert/sitequery"
 )
@@ -56,7 +57,14 @@ func (s *Service) routeList() []route {
 		{method: http.MethodPost, path: "/sites/{site}/load", answer: s.loadSite},
 		{method: http.MethodGet, path: "/sites/{site}/pages", answer: s.listPages, parameters: slices.Concat(windowParams,
 			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramWords})},
+		{method: http.MethodPost, path: "/sites/{site}/pages", answer: s.createPage, maxBody: maxPageBody},
 		{method: http.MethodGet, path: "/sites/{site}/pages/{id}", answer: s.showPage},
+		{method: http.MethodPatch, path: "/sites/{site}/pages/{id}", answer: s.changePage, maxBody: maxPageBody},
+		{method: http.MethodDelete, path: "/sites/{site}/pages/{id}", answer: s.deletePage},
+		{method: http.MethodGet, path: "/sites/{site}/pages/{id}/files", answer: s.listFiles, parameters: []string{paramLimit, paramOffset}},
+		{method: http.MethodGet, path: "/sites/{site}/pages/{id}/files/{name}", answer: s.getFile},
+		{method: http.MethodPut, path: "/sites/{site}/pages/{id}/files/{name}", answer: s.putFile, maxBody: pageedit.MaxFile},
+		{method: http.MethodDelete, path: "/sites/{site}/pages/{id}/files/{name}", answer: s.removeFile},
 		{method: http.MethodGet, path: "/sites/{site}/types", answer: s.listTypes},
 		{method: http.MethodGet, path: "/sites/{site}/taxonomies", answer: s.listTaxonomies},
 		{method: http.MethodGet, path: "/sites/{site}/terms", answer: s.listTerms, parameters: slices.Concat(windowParams,
@@ -394,26 +402,6 @@ func (s *Service) listTerms(c *call) (result any, err error) {
 	result, err = ask(s, c, func(q sitequery.Querier) (sitequery.TermList, error) {
 		return sitequery.Terms(c.Context(), q, filter, window)
 	})
-end:
-	return result, err
-}
-
-func (s *Service) showPage(c *call) (result any, err error) {
-	var id int64
-	var page sitequery.PageDetail
-
-	id, err = pathID(c)
-	if err != nil {
-		goto end
-	}
-	page, err = ask(s, c, func(q sitequery.Querier) (sitequery.PageDetail, error) {
-		return sitequery.PageByID(c.Context(), q, id)
-	})
-	if err != nil {
-		goto end
-	}
-	c.reply.Header().Set("ETag", `"`+page.Version+`"`)
-	result = page
 end:
 	return result, err
 }

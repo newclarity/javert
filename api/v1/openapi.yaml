@@ -2,12 +2,11 @@ openapi: 3.1.1
 info:
   title: Javert's local service
   version: "1"
-  summary: Lets a paired program on this computer ask about the user's Hugo sites.
+  summary: Lets a paired program on this computer read and change the user's Hugo sites.
   description: |
     `javert serve` runs this service on the user's own computer. A browser
     extension, or another program of the user's, pairs with it once and can then
-    ask it about the user's Hugo sites. So far everything about a site can only be
-    read.
+    read the user's Hugo sites, and change their pages.
 
     `docs/api.md`, in Javert's source, describes what this document cannot: how a
     client finds the port, the steps of pairing, and how to check the service's
@@ -24,8 +23,13 @@ info:
       leave it out of some, but if it is there it must be the right one. Anything
       else gets a 403.
     - An unknown parameter, one that is there twice, and an empty one get a 400.
-    - Bodies are JSON, at most 16 KiB, and may not have members that are not
-      described here.
+    - Bodies are JSON and may not have members that are not described here. Only
+      the files of a page are sent as they are. A body can have at most 16 KiB, or
+      10 MiB with a page in it, or 50 MiB for a file.
+    - Whoever changes a page or a file says which version they saw, with its
+      `ETag` in an `If-Match` header. Without one, the reply is a 428. If it
+      changed since, even in an editor outside Javert, it is a 412 with the
+      version there is now, and nothing is saved.
 
     ## What holds for every reply
 
@@ -45,8 +49,14 @@ info:
     - A later version may add members to a reply, so a client should ignore those it
       does not know.
 
-    412 (the page changed meanwhile) and 428 (the version is missing) are reserved
-    for requests that save.
+    ## Taking down a page
+
+    Deleting a page breaks its URL, and so does making it a draft. A client may do
+    either only if the page was never published, or was first published a short
+    while ago: 4 hours, unless the site says otherwise. Published means that a
+    version which is not a draft is in the site's Git history or in Javert's own.
+    Otherwise the reply is a 409, with the code `was_published`, or
+    `publication_unknown` if nobody can tell. Such a page can be archived instead.
 servers:
   - url: http://127.0.0.1:{port}/api/v1
     description: The first of these ports that was free when the service started.
@@ -65,6 +75,8 @@ tags:
     description: The Hugo sites that the user added.
   - name: Pages
     description: The content files of a site.
+  - name: Files
+    description: The files that belong to a page, such as its pictures.
   - name: Terms
     description: The taxonomies of a site, and the terms in them.
 
@@ -475,6 +487,82 @@ paths:
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
         "503": {$ref: "#/components/responses/SiteNotReady"}
+    post:
+      operationId: createPage
+      tags: [Pages]
+      summary: Create a page
+      description: |
+        The page is a draft unless `fields` has another `draft`. Its name is made of
+        `section`, `slug` and `language`, or else `path` gives the whole of it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NewPage"}
+            example: {section: ice, fields: {title: Cream}, terms: {flavours: [mint]}, body: "Text.\n"}
+      responses:
+        "201":
+          description: The page.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+            Location:
+              description: The page's URL in this service.
+              required: true
+              schema: {type: string, pattern: "^/api/v1/sites/[^/]+/pages/[0-9]+$"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SavedPage"}
+              example:
+                id: 18
+                path: content/ice/cream/index.md
+                language: en
+                kind: page
+                section: ice
+                type: ice
+                slug: cream
+                title: Cream
+                date: null
+                lastmod: null
+                description: null
+                draft: true
+                archived: false
+                format: yaml
+                version: 78769855eb35
+                fields: {title: Cream, draft: true}
+                terms: {flavours: [{id: 1, slug: mint, name: Fresh Mint, label: mint}]}
+                body: |
+                  Text.
+                take_down:
+                  delete: {allowed: true, code: null, until: null}
+                  make_draft: {allowed: true, code: null, until: null}
+                change: 7
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `already_exists`: there is a page of that name, perhaps as another file with
+            the same URL.
+            `conflict`: a file got in the way meanwhile.
+            `unsaved_edits`: the database has edits that are not in the files yet.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [already_exists, conflict, unsaved_edits]}
+                      details:
+                        properties:
+                          path: {type: string, description: The file that is there.}
+                          files: {type: integer, minimum: 0, description: How many files have edits.}
+                          conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
 
   /sites/{site}/pages/{id}:
     parameters:
@@ -488,18 +576,15 @@ paths:
       operationId: getPage
       tags: [Pages]
       summary: Get one content file, whole
-      description: The URL of a page is not given, as Javert does not know it.
+      description: The URL of a page is not given.
       responses:
         "200":
           description: The page.
           headers:
-            ETag:
-              description: The page's `version`, in quotes.
-              required: true
-              schema: {type: string, pattern: '^"[^"]+"$'}
+            ETag: {$ref: "#/components/headers/ETag"}
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/PageDetail"}
+              schema: {$ref: "#/components/schemas/PageReply"}
               example:
                 id: 18
                 path: content/ice/cream.md
@@ -523,11 +608,315 @@ paths:
                   moods: []
                 body: |
                   Text.
+                take_down:
+                  delete: {allowed: false, code: was_published, until: null}
+                  make_draft: {allowed: false, code: was_published, until: null}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
         "404": {$ref: "#/components/responses/NotFound"}
         "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    patch:
+      operationId: changePage
+      tags: [Pages]
+      summary: Change parts of a page
+      description: |
+        Only what is sent changes, and only its lines in the file. The rest of the
+        file stays as it is.
+      parameters:
+        - $ref: "#/components/parameters/ifMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PageChange"}
+            example: {fields: {title: Ice Cream, rating: null}, terms: {flavours: [mint, Lime]}, archived: true}
+      responses:
+        "200":
+          description: The page after the change.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SavedPage"}
+              example:
+                id: 18
+                path: content/ice/cream/index.md
+                language: en
+                kind: page
+                section: ice
+                type: ice
+                slug: cream
+                title: Cream
+                date: null
+                lastmod: null
+                description: null
+                draft: true
+                archived: false
+                format: yaml
+                version: 78769855eb35
+                fields: {title: Cream, draft: true}
+                terms: {flavours: [{id: 1, slug: mint, name: Fresh Mint, label: mint}]}
+                body: |
+                  Text.
+                take_down:
+                  delete: {allowed: true, code: null, until: null}
+                  make_draft: {allowed: true, code: null, until: null}
+                change: 7
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `was_published`, `publication_unknown`: the page may not become a draft.
+            `conflict`: the front matter cannot be changed without changing more.
+            `unsaved_edits`: the database has edits that are not in the files yet.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [was_published, publication_unknown, conflict, unsaved_edits]}
+                      details:
+                        properties:
+                          refused_pages:
+                            type: array
+                            description: The pages that have to stay.
+                            items: {$ref: "#/components/schemas/RefusedPage"}
+                          grace_seconds: {type: integer, minimum: 0, description: How long after its publication a page can be taken down.}
+                          files: {type: integer, minimum: 0, description: How many files have edits.}
+                          conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
+        "412": {$ref: "#/components/responses/PageChanged"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "428": {$ref: "#/components/responses/VersionMissing"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    delete:
+      operationId: deletePage
+      tags: [Pages]
+      summary: Delete a page
+      description: |
+        It deletes the page's file and the files in the page's own folder. If the
+        folder has the page in another language too, only the one file is deleted.
+        Undoing the change brings all of it back. The body can be left out.
+      parameters:
+        - $ref: "#/components/parameters/ifMatch"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {type: string, description: Why. It is kept in the history.}
+            example: {reason: It was a test.}
+      responses:
+        "200": {$ref: "#/components/responses/Changed"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `was_published`, `publication_unknown`: the page may not be deleted.
+            `not_deletable`: it is not a regular page, but that of a section, a term and
+            so on, or a file of another page.
+            `conflict`: a file in the folder changed meanwhile.
+            `unsaved_edits`: the database has edits that are not in the files yet.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [was_published, publication_unknown, not_deletable, conflict, unsaved_edits]}
+                      details:
+                        properties:
+                          refused_pages:
+                            type: array
+                            description: The pages that have to stay.
+                            items: {$ref: "#/components/schemas/RefusedPage"}
+                          grace_seconds: {type: integer, minimum: 0, description: How long after its publication a page can be taken down.}
+                          files: {type: integer, minimum: 0, description: How many files have edits.}
+                          conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
+        "412": {$ref: "#/components/responses/PageChanged"}
+        "413":
+          description: The body, or the page's folder, is too large. The history keeps what is deleted, up to 256 MiB.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [too_large]}
+                      details:
+                        properties:
+                          limit: {type: integer, description: The limit in bytes.}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "428": {$ref: "#/components/responses/VersionMissing"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/pages/{id}/files:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the page.
+        schema: {$ref: "#/components/schemas/Id"}
+    get:
+      operationId: listFiles
+      tags: [Files]
+      summary: List the files that belong to a page
+      description: |
+        These are the files in the page's own folder, and in folders below it, except
+        the page itself and its translations. A page that is a single file has none.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: One part of the list, by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, items]
+                properties:
+                  total: {$ref: "#/components/schemas/Total"}
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/File"}
+              example:
+                total: 1
+                items:
+                  - {name: pictures/cone.png, size: 20480, content_type: image/png, etag: '"5ed2ae1b83c9"'}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/pages/{id}/files/{name}:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the page.
+        schema: {$ref: "#/components/schemas/Id"}
+      - name: name
+        in: path
+        required: true
+        description: |
+          The file's path from the page's folder. A slash in it is written `%2F`. Names
+          that lead out of the folder, go through a link or start with a dot are refused,
+          and so are those of a page, such as `index.md`.
+        schema: {type: string}
+    get:
+      operationId: getFile
+      tags: [Files]
+      summary: Get a file
+      description: |
+        It always comes as plain bytes, with a policy that lets nothing in it run. The
+        list of files has its type.
+      responses:
+        "200":
+          description: What is in the file.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+            Content-Security-Policy: {required: true, schema: {type: string, enum: ["default-src 'none'; sandbox"]}}
+            Content-Disposition: {required: true, schema: {type: string, enum: [attachment]}}
+          content:
+            application/octet-stream:
+              schema: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/FileRefused"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    put:
+      operationId: putFile
+      tags: [Files]
+      summary: Add or replace a file
+      description: |
+        To replace a file, send its own `ETag` in `If-Match`. To add one, send
+        `If-None-Match: *` instead.
+      parameters:
+        - name: If-Match
+          in: header
+          description: The `ETag` of the file to replace.
+          schema: {type: string, pattern: '^"[^"]+"$'}
+        - name: If-None-Match
+          in: header
+          description: Says that there must be no such file yet.
+          schema: {type: string, enum: ["*"]}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string}
+      responses:
+        "200":
+          description: The file was replaced.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SavedFile"}
+              example: {name: cone.png, size: 20480, content_type: image/png, etag: '"5ed2ae1b83c9"', change: 8}
+        "201":
+          description: The file was added.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SavedFile"}
+              example: {name: cone.png, size: 20480, content_type: image/png, etag: '"5ed2ae1b83c9"', change: 8}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/FileRefused"}
+        "412": {$ref: "#/components/responses/FileChanged"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "428": {$ref: "#/components/responses/VersionMissing"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    delete:
+      operationId: deleteFile
+      tags: [Files]
+      summary: Delete a file
+      parameters:
+        - $ref: "#/components/parameters/ifMatch"
+      responses:
+        "200": {$ref: "#/components/responses/Changed"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/FileRefused"}
+        "412": {$ref: "#/components/responses/FileChanged"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "428": {$ref: "#/components/responses/VersionMissing"}
         "500": {$ref: "#/components/responses/Internal"}
         "503": {$ref: "#/components/responses/SiteNotReady"}
 
@@ -636,7 +1025,19 @@ components:
       scheme: bearer
       description: The token of a pairing, from `POST /pairings`.
 
+  headers:
+    ETag:
+      description: The version, in quotes, to send back in `If-Match`.
+      required: true
+      schema: {type: string, pattern: '^"[^"]+"$'}
+
   parameters:
+    ifMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The `ETag` of the version that the change is based on.
+      schema: {type: string, pattern: '^"[^"]+"$'}
     site:
       name: site
       in: path
@@ -696,6 +1097,8 @@ components:
                     properties:
                       parameter: {type: string, description: The parameter that is wrong.}
                       member: {type: string, description: The member of the body that is wrong.}
+                      key: {type: string, description: The front matter key or taxonomy that is wrong.}
+                      header: {type: string, description: The header that is wrong.}
                       allowed:
                         type: array
                         items: {type: string}
@@ -737,6 +1140,78 @@ components:
               - $ref: "#/components/schemas/Problem"
               - properties:
                   code: {enum: [not_found]}
+    Changed:
+      description: It was done.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [change]
+            properties:
+              change: {$ref: "#/components/schemas/ChangeId"}
+          example: {change: 9}
+    PageChanged:
+      description: The page is not as it was in the version that was sent. Nothing was saved.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [page_changed]}
+                  details:
+                    properties:
+                      current_etag: {type: [string, "null"], description: That of the version there is now. Null if it is gone.}
+    FileChanged:
+      description: |
+        `file_changed`: the file is not as it was in the version that was sent. Nothing
+        was saved.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [file_changed]}
+                  details:
+                    properties:
+                      current_etag: {type: [string, "null"], description: That of the version there is now. Null if it is gone.}
+    VersionMissing:
+      description: The request does not say which version it is about.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [version_missing]}
+    FileRefused:
+      description: |
+        `no_folder`: the page is a single file, without a folder for other files.
+        `already_exists`: there is a file of that name, so it cannot be a new one.
+        `conflict`: the file changed just now.
+        `unsaved_edits`: the database has edits that are not in the files yet.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [no_folder, already_exists, conflict, unsaved_edits]}
+                  details:
+                    properties:
+                      current_etag: {type: [string, "null"], description: That of the file there is.}
+                      files: {type: integer, minimum: 0, description: How many files have edits.}
+                      conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
+    SiteUnreadable:
+      description: The site's files cannot be loaded; `detail` says why.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [site_unreadable]}
     TooLarge:
       description: The body is over the limit.
       content:
@@ -811,6 +1286,15 @@ components:
         - method_not_allowed
         - unsaved_edits
         - too_large
+        - version_missing
+        - page_changed
+        - file_changed
+        - conflict
+        - already_exists
+        - was_published
+        - publication_unknown
+        - not_deletable
+        - no_folder
         - wrong_host
         - site_unreadable
         - internal
@@ -998,6 +1482,107 @@ components:
                 type: array
                 items: {$ref: "#/components/schemas/PageTerm"}
             body: {type: string, description: The text after the front matter.}
+    ChangeId:
+      type: [integer, "null"]
+      format: int64
+      description: The change in the history, to undo it with. Null if there was nothing to change.
+    PageReply:
+      allOf:
+        - $ref: "#/components/schemas/PageDetail"
+        - type: object
+          required: [take_down]
+          properties:
+            take_down:
+              type: object
+              required: [delete, make_draft]
+              description: |
+                What a client may do to the page now. It is only advice, as the answer can
+                change; a request that changes the page checks again.
+              properties:
+                delete: {$ref: "#/components/schemas/Allowance"}
+                make_draft: {$ref: "#/components/schemas/Allowance"}
+    SavedPage:
+      allOf:
+        - $ref: "#/components/schemas/PageReply"
+        - type: object
+          required: [change]
+          properties:
+            change: {$ref: "#/components/schemas/ChangeId"}
+    Allowance:
+      type: object
+      required: [allowed, code, until]
+      properties:
+        allowed: {type: boolean}
+        code:
+          type: [string, "null"]
+          enum: [was_published, publication_unknown, not_deletable, null]
+          description: The code of the problem that the request would get.
+        until:
+          type: [string, "null"]
+          format: date-time
+          description: When it stops being allowed, for a page that was published a short while ago.
+    RefusedPage:
+      type: object
+      required: [path, code, first_published]
+      properties:
+        path: {type: string}
+        code: {type: string, enum: [was_published, publication_unknown]}
+        first_published:
+          type: [string, "null"]
+          format: date-time
+          description: When the page was first published, as far as Javert can see.
+    Terms:
+      type: object
+      description: |
+        By taxonomy, all the terms that the page is to have there, as they are to be
+        written. A term that is new to the site is made.
+      additionalProperties:
+        type: array
+        items: {type: string}
+    NewPage:
+      type: object
+      additionalProperties: false
+      properties:
+        section: {type: string, description: "The folder it goes in, such as `a` or `a/b`. Left out, it is the top."}
+        slug: {type: string, description: "The name of its folder or file. Left out, it is made from the title."}
+        language: {type: string, description: "One of the site's. Left out, it is the main one."}
+        single_file: {type: boolean, default: false, description: Makes the page one file instead of a folder with room for its files.}
+        path: {type: string, description: "The whole path of the file, in place of the four above."}
+        format: {type: string, enum: [yaml, toml, json], default: yaml, description: The language of the front matter.}
+        fields:
+          type: object
+          additionalProperties: true
+          description: The front matter, in order, except the terms and `archived`.
+        terms: {$ref: "#/components/schemas/Terms"}
+        archived: {type: boolean, default: false}
+        body: {type: string, description: The text after the front matter.}
+    PageChange:
+      type: object
+      additionalProperties: false
+      description: At least one member is needed.
+      properties:
+        fields:
+          type: object
+          additionalProperties: true
+          description: Front matter keys to set, except the terms and `archived`. Null removes a key.
+        terms: {$ref: "#/components/schemas/Terms"}
+        archived: {type: boolean}
+        body: {type: string, description: All of the text after the front matter.}
+    File:
+      type: object
+      required: [name, size, content_type, etag]
+      properties:
+        name: {type: string, description: The path from the page's folder.}
+        size: {type: integer, minimum: 0, description: In bytes.}
+        content_type: {type: string, description: Going by the name.}
+        etag: {type: string, pattern: '^"[^"]+"$'}
+    SavedFile:
+      allOf:
+        - $ref: "#/components/schemas/File"
+        - type: object
+          required: [change]
+          properties:
+            change: {$ref: "#/components/schemas/ChangeId"}
     PageTerm:
       type: object
       required: [id, slug, name, label]

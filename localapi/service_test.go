@@ -192,7 +192,7 @@ func (s *testService) send(method, path, body string, headers ...string) (r repl
 	if r.Header.Get("Cache-Control") != "no-store" || r.Header.Get("X-Content-Type-Options") != "nosniff" {
 		s.t.Errorf("%s has the headers %v", what, r.Header)
 	}
-	if len(data) > 0 && r.Header.Get("Content-Type") != yamlType {
+	if len(data) > 0 && strings.HasSuffix(r.Header.Get("Content-Type"), "json") {
 		err = json.Unmarshal(data, &r.json)
 		if err != nil {
 			s.t.Errorf("%s: %v in %s", what, err, data)
@@ -412,7 +412,7 @@ func TestWrongURLsAndMethods(t *testing.T) {
 		p.want(p.send("GET", path, "", "Authorization", "Bearer "+p.token), 404, CodeNotFound)
 	}
 	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
-		r := p.do(method, "/sites/ice/pages")
+		r := p.do(method, "/sites/ice/terms")
 		p.want(r, 405, CodeMethodNotAllowed)
 		if r.Header.Get("Allow") != "GET" {
 			t.Errorf("Allow is %q", r.Header.Get("Allow"))

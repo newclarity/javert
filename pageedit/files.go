@@ -2,6 +2,7 @@ package pageedit
 
 import (
 	"context"
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -168,6 +169,11 @@ func (e Editor) now(ctx context.Context, page sitequery.PageDetail, name string)
 			err = NewErr(ErrExists, "name", other)
 			goto end
 		}
+	}
+	// It is not in the list, but there can be a link.
+	_, err = e.Store.Mode(ctx, inFolder(page, name))
+	if errors.Is(err, sitefiles.ErrNotFound) {
+		err = nil
 	}
 end:
 	return c, err

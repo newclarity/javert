@@ -121,7 +121,7 @@ end:
 	return data, err
 }
 
-// Mode implements sitefiles.Store.
+// Mode implements sitefiles.Store. Like a save, it refuses links.
 func (s *Store) Mode(ctx context.Context, file sitefiles.Path) (mode fs.FileMode, err error) {
 	var info fs.FileInfo
 
@@ -129,28 +129,25 @@ func (s *Store) Mode(ctx context.Context, file sitefiles.Path) (mode fs.FileMode
 		err = NewErr(sitefiles.ErrInvalidPath, "path", file)
 		goto end
 	}
-	info, err = s.root.Stat(string(file))
-	if errors.Is(err, fs.ErrNotExist) {
+	info, err = s.regular(file)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		err = NewErr(sitefiles.ErrNotFound, "path", file)
-		goto end
-	}
-	if err != nil {
+	case errors.Is(err, ErrNotRegular):
+	case err != nil:
 		err = NewErr(sitefiles.ErrReading, "path", file, err)
-		goto end
+	default:
+		mode = info.Mode().Perm()
 	}
-	mode = info.Mode().Perm()
 end:
 	return mode, err
 }
 
-// content returns what a file holds now, and its permissions. It refuses
-// links and folders, which a save would replace with a plain file.
-func (s *Store) content(file sitefiles.Path) (c sitefiles.Content, mode fs.FileMode, err error) {
-	var info fs.FileInfo
-
-	mode = fileMode
-	// A link in the site's root can be how its content folder got there. Any
-	// other could lead a change to files that it is not about.
+// regular looks at a file. It refuses links and folders, which a save would
+// replace with a plain file, and files that are only there through a link to
+// another folder, which could lead a change to files that it is not about. A
+// link in the site's root can be how its content folder got there.
+func (s *Store) regular(file sitefiles.Path) (info fs.FileInfo, err error) {
 	for _, dir := range parents(file) {
 		if path.Dir(dir) == "." {
 			continue
@@ -162,15 +159,24 @@ func (s *Store) content(file sitefiles.Path) (c sitefiles.Content, mode fs.FileM
 		}
 	}
 	info, err = s.root.Lstat(string(file))
+	if err == nil && !info.Mode().IsRegular() {
+		err = NewErr(ErrNotRegular, "path", file)
+	}
+end:
+	return info, err
+}
+
+// content returns what a file holds now, and its permissions.
+func (s *Store) content(file sitefiles.Path) (c sitefiles.Content, mode fs.FileMode, err error) {
+	var info fs.FileInfo
+
+	mode = fileMode
+	info, err = s.regular(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 		goto end
 	}
 	if err != nil {
-		goto end
-	}
-	if !info.Mode().IsRegular() {
-		err = NewErr(ErrNotRegular, "path", file)
 		goto end
 	}
 	mode = info.Mode().Perm()

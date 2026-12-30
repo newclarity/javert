@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"path"
 	"slices"
@@ -86,6 +87,9 @@ func (e Editor) removal(ctx context.Context, page sitequery.PageDetail) (edits [
 	}
 	for _, file := range files {
 		data, err = e.Store.Read(ctx, file)
+		if errors.Is(err, sitefiles.ErrNotFound) {
+			err = NewErr(engine.ErrStale, "path", file, err)
+		}
 		if err != nil {
 			goto end
 		}

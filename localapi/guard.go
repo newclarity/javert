@@ -1,6 +1,7 @@
 package localapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,18 +11,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/newclarity/javert/pageedit"
 	"github.com/newclarity/javert/pairing"
 )
 
 const (
 	basePath = "/api/v1"
 
-	// maxBody is plenty for every request there is.
+	// maxBody is plenty for a request without the text of a page.
 	maxBody = 16 << 10
+	// maxPageBody is for a request with one.
+	maxPageBody = 10 << 20
 
 	jsonType    = "application/json"
 	problemType = "application/problem+json"
 	yamlType    = "application/yaml"
+	bytesType   = "application/octet-stream"
 )
 
 // originHeader is the HTTP header in which a browser says who asks. It is
@@ -56,7 +61,9 @@ type route struct {
 	public bool
 	// parameters are the ones allowed in the query.
 	parameters []string
-	answer     answer
+	// maxBody is how large the body may be, if not maxBody.
+	maxBody int64
+	answer  answer
 }
 
 // newRoutes prepares the routes. A path that exists with another method gives
@@ -106,7 +113,7 @@ func (s *Service) handle(route route) http.Handler {
 
 		started := time.Now()
 		c := &call{Request: r, reply: w, code: http.StatusOK}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		r.Body = http.MaxBytesReader(w, r.Body, cmp.Or(route.maxBody, maxBody))
 		if !route.public {
 			c.by, err = s.authorize(r)
 		}
@@ -208,6 +215,10 @@ func (c *call) decode(v any) (err error) {
 	}
 	if errors.As(err, &tooLarge) {
 		err = newProblem(CodeTooLarge, "", nil).with("limit", tooLarge.Limit)
+		goto end
+	}
+	if errors.Is(err, pageedit.ErrInvalidField) {
+		err = editProblem(err)
 		goto end
 	}
 	// The cause could quote a code or a token, so it is not even logged.
