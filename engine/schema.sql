@@ -16,7 +16,7 @@ CREATE TABLE site (
   title      TEXT    NOT NULL DEFAULT '',
   base_url   TEXT    NOT NULL DEFAULT '',
   permalinks TEXT    NOT NULL DEFAULT '', -- the Hugo config's permalinks section as JSON
-  urls_error TEXT    NOT NULL DEFAULT '', -- why terms.url is unknown; '' = Hugo was asked
+  urls_error TEXT    NOT NULL DEFAULT '', -- why terms.url and hugo_pages are unknown; '' = Hugo was asked
   warnings   TEXT    NOT NULL DEFAULT '[]'
 );
 
@@ -85,6 +85,24 @@ CREATE TABLE page_terms (
   PRIMARY KEY (page_id, term_id)
 );
 CREATE INDEX page_terms_term ON page_terms(term_id);
+
+-- Every page that Hugo has, with or without a content file. It is empty while
+-- site.urls_error says why it is unknown. A row in pages that is not here,
+-- such as a resource, is not a page to Hugo.
+CREATE TABLE hugo_pages (
+  id         INTEGER PRIMARY KEY, -- of this row only; it changes
+  language   TEXT NOT NULL,
+  kind       TEXT NOT NULL, -- home, section, taxonomy, term or page
+  url        TEXT,          -- as a path; NULL = the page has none. Pages can share one
+  made_from  TEXT NOT NULL, -- file, generated (by a content adapter) or automatic (by Hugo itself)
+  file       TEXT,          -- the content file, from the site's root; NULL = none, or outside the site
+  unbuilt    TEXT NOT NULL, -- why Hugo leaves it out of the site: draft, future, expired, never or link; '' = it does not
+  page_id    INTEGER REFERENCES pages(id) ON DELETE CASCADE, -- the page of that file
+  term_id    INTEGER REFERENCES terms(id) ON DELETE CASCADE  -- for the page of a term
+);
+CREATE INDEX hugo_pages_url ON hugo_pages(url);
+CREATE INDEX hugo_pages_page ON hugo_pages(page_id);
+CREATE INDEX hugo_pages_term ON hugo_pages(term_id);
 
 -- Other files that the site's settings ask for, whole.
 CREATE TABLE data_files (
@@ -202,6 +220,13 @@ CREATE TRIGGER data_files_no_insert BEFORE INSERT ON data_files WHEN (SELECT loa
 BEGIN SELECT RAISE(ABORT, 'files cannot be added here yet'); END;
 CREATE TRIGGER data_files_no_delete BEFORE DELETE ON data_files WHEN (SELECT loaded FROM site) = 1
 BEGIN SELECT RAISE(ABORT, 'files cannot be deleted here yet'); END;
+
+CREATE TRIGGER hugo_pages_no_insert BEFORE INSERT ON hugo_pages WHEN (SELECT loaded FROM site) = 1
+BEGIN SELECT RAISE(ABORT, 'hugo_pages comes from Hugo and cannot be changed'); END;
+CREATE TRIGGER hugo_pages_no_update BEFORE UPDATE ON hugo_pages WHEN (SELECT loaded FROM site) = 1
+BEGIN SELECT RAISE(ABORT, 'hugo_pages comes from Hugo and cannot be changed'); END;
+CREATE TRIGGER hugo_pages_no_delete BEFORE DELETE ON hugo_pages WHEN (SELECT loaded FROM site) = 1
+BEGIN SELECT RAISE(ABORT, 'hugo_pages comes from Hugo and cannot be changed'); END;
 
 CREATE VIEW v_pages AS
 SELECT p.id, p.path, p.language, p.kind, p.section, p.slug,

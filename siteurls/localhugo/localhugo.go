@@ -26,7 +26,7 @@ import (
 var module embed.FS
 
 // listName is what the module calls its page, layout and output format.
-const listName = "javertterms"
+const listName = "javertpages"
 
 // Source is a siteurls.Source.
 type Source struct {
@@ -40,20 +40,46 @@ type Source struct {
 
 var _ siteurls.Source = Source{}
 
-// Terms asks Hugo for every term of the site.
-func (s Source) Terms(ctx context.Context) (terms []siteurls.Term, err error) {
-	var temp, overlay string
-	var data []byte
+// Pages asks Hugo for every page of the site. A page that a content adapter
+// makes with `list: never` is missing, because Hugo tells nobody about it.
+func (s Source) Pages(ctx context.Context) (pages []siteurls.Page, err error) {
+	var temp string
 
 	temp, err = os.MkdirTemp("", "javert-hugo-")
 	if err != nil {
 		goto end
 	}
+	pages, err = s.ask(ctx, temp)
+end:
+	if temp != "" {
+		err = errors.Join(err, os.RemoveAll(temp))
+	}
+	if err != nil {
+		pages = nil
+		err = NewErr(siteurls.ErrUnknown, "site", s.Dir, err)
+	}
+	return pages, err
+}
+
+// ask has Hugo list the pages, with everything it writes in the folder temp.
+func (s Source) ask(ctx context.Context, temp string) (pages []siteurls.Page, err error) {
+	var overlay string
+	var data []byte
+	var site config
+
 	err = os.CopyFS(temp, module)
 	if err != nil {
 		goto end
 	}
-	overlay, err = s.writeOverlay(ctx, temp)
+	site, err = s.readConfig(ctx)
+	if err != nil {
+		goto end
+	}
+	err = s.writeListPage(ctx, temp)
+	if err != nil {
+		goto end
+	}
+	overlay, err = writeOverlay(temp, site)
 	if err != nil {
 		goto end
 	}
@@ -67,34 +93,27 @@ func (s Source) Terms(ctx context.Context) (terms []siteurls.Term, err error) {
 	if err != nil {
 		goto end
 	}
-	err = json.Unmarshal(data, &terms)
+	pages, err = s.readPages(data, site)
 end:
-	if temp != "" {
-		err = errors.Join(err, os.RemoveAll(temp))
-	}
-	if err != nil {
-		terms = nil
-		err = NewErr(siteurls.ErrUnknown, "site", s.Dir, err)
-	}
-	return terms, err
+	return pages, err
 }
 
-// config holds the settings of the site that the overlay adds to. A list in a
-// later config file replaces the one before it.
+// config holds the settings of the site that the overlay adds to, and those
+// that say which pages are built. A list in a later config file replaces the
+// one before it.
 type config struct {
-	Theme  any `json:"theme"`
-	Module struct {
+	BuildDrafts  bool `json:"builddrafts"`
+	BuildFuture  bool `json:"buildfuture"`
+	BuildExpired bool `json:"buildexpired"`
+	Theme        any  `json:"theme"`
+	Module       struct {
 		Imports      []any `json:"imports"`
 		Replacements any   `json:"replacements"`
 	} `json:"module"`
 }
 
-// writeOverlay writes the config file that adds the module and keeps the
-// build out of the site's folder.
-func (s Source) writeOverlay(ctx context.Context, temp string) (file string, err error) {
+func (s Source) readConfig(ctx context.Context) (site config, err error) {
 	var data []byte
-	var site config
-	var replacements []string
 
 	if len(s.rootConfig()) == 0 && !isDir(filepath.Join(string(s.Dir), hugoconf.ConfigDir)) {
 		// Hugo would build an empty site.
@@ -106,9 +125,43 @@ func (s Source) writeOverlay(ctx context.Context, temp string) (file string, err
 		goto end
 	}
 	err = json.Unmarshal(data, &site)
+end:
+	return site, err
+}
+
+// writeListPage writes the page that the list is on, with the names of the
+// content files for the layout to look up.
+func (s Source) writeListPage(ctx context.Context, temp string) (err error) {
+	var names []string
+	var data []byte
+	var dir = filepath.Join(temp, "module", "content")
+
+	names, err = s.contentNames(ctx)
 	if err != nil {
 		goto end
 	}
+	data, err = json.Marshal(map[string]any{
+		"title": "Javert's list of pages", "layout": listName, "outputs": []string{listName},
+		"build": map[string]any{"list": "never"}, "names": names,
+	})
+	if err != nil {
+		goto end
+	}
+	err = os.MkdirAll(dir, 0o700)
+	if err != nil {
+		goto end
+	}
+	err = os.WriteFile(filepath.Join(dir, listName+".md"), data, 0o600)
+end:
+	return err
+}
+
+// writeOverlay writes the config file that adds the module and keeps the
+// build out of the site's folder.
+func writeOverlay(temp string, site config) (file string, err error) {
+	var data []byte
+	var replacements []string
+
 	replacements = append(texts(site.Module.Replacements), listName+" -> "+filepath.Join(temp, "module"))
 	data, err = json.Marshal(map[string]any{
 		"module": map[string]any{
@@ -121,7 +174,9 @@ func (s Source) writeOverlay(ctx context.Context, temp string) (file string, err
 		"segments":       map[string]any{listName: map[string]any{"includes": []any{map[string]any{"output": listName}}}},
 		"renderSegments": []string{listName},
 		"resourceDir":    filepath.Join(temp, "resources"),
-		"build":          map[string]any{"buildStats": map[string]any{"enable": false}},
+		// The list has a JSON object per line, which Hugo cannot minify.
+		"minify": map[string]any{"minifyOutput": false},
+		"build":  map[string]any{"buildStats": map[string]any{"enable": false}},
 	})
 	if err != nil {
 		goto end

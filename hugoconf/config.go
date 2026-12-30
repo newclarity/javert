@@ -32,6 +32,15 @@ const (
 // ConfigDir is the folder at the root of a site for config in several files.
 const ConfigDir = "config"
 
+// contentExts are the extensions of the files Hugo reads as content.
+var contentExts = []string{".md", ".markdown", ".mdown", ".html", ".htm", ".adoc", ".asciidoc",
+	".ad", ".rst", ".pandoc", ".pdc", ".org"}
+
+// IsContent reports whether Hugo reads a file as content, going by its name.
+func IsContent(file string) bool {
+	return slices.Contains(contentExts, strings.ToLower(path.Ext(file)))
+}
+
 // Hugo's own taxonomies, for a site whose config names none.
 var defaultTaxonomies = map[string]any{"category": "categories", "tag": "tags"}
 

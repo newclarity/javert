@@ -264,9 +264,9 @@ func TestOnlyALanguagesOwnTaxonomiesHoldTerms(t *testing.T) {
 }
 
 // fakeSource answers in Hugo's place.
-type fakeSource func() ([]siteurls.Term, error)
+type fakeSource func() ([]siteurls.Page, error)
 
-func (f fakeSource) Terms(context.Context) ([]siteurls.Term, error) {
+func (f fakeSource) Pages(context.Context) ([]siteurls.Page, error) {
 	return f()
 }
 
@@ -277,6 +277,9 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 		t.Helper()
 		if got := ts.text(known); got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+		if got := ts.text(`SELECT count(*) FROM hugo_pages`); (got == "0") != (want == "none") {
+			t.Errorf("%s: %s pages", name, got)
 		}
 		if got := ts.text(`SELECT urls_error FROM site`); !strings.Contains(got, reason) || (reason == "") != (got == "") {
 			t.Errorf("%s: the reason is %q, want %q", name, got, reason)
@@ -289,14 +292,27 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 	}
 	check("no source", "none", "without a way to ask Hugo")
 
-	answer := []siteurls.Term{{Language: "fr", Taxonomy: "Flavours", Text: "Mint", URL: "/fr/m/"},
-		{Language: "en", Taxonomy: "flavours", Text: "not loaded", URL: "/x/"}, {Language: "en", Taxonomy: "moods", Text: "Happy"}}
-	ts.urls = fakeSource(func() ([]siteurls.Term, error) { return answer, nil })
+	answer := []siteurls.Page{
+		{Language: "fr", Kind: KindTerm, Taxonomy: "Flavours", Term: "Mint", URL: "/fr/m/", MadeFrom: siteurls.Automatic},
+		{Language: "en", Kind: KindTerm, Taxonomy: "flavours", Term: "not loaded", URL: "/x/", MadeFrom: siteurls.Automatic},
+		{Language: "en", Kind: KindTerm, Taxonomy: "moods", Term: "Happy", MadeFrom: siteurls.Automatic, Unbuilt: siteurls.NeverRendered},
+		{Language: "en", Kind: KindPage, URL: "/ice/cream/", MadeFrom: siteurls.FromFile, File: cream},
+	}
+	ts.urls = fakeSource(func() ([]siteurls.Page, error) { return answer, nil })
 	err = ts.LoadURLs(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	check("known", "frmint/fr/m/", "")
+	got := strings.Join(ts.rows(`SELECT concat_ws(' ', language, kind, coalesce(url, '-'), made_from, unbuilt,
+		(SELECT path FROM pages WHERE id = page_id), (SELECT slug FROM terms WHERE id = term_id)) FROM hugo_pages`), ", ")
+	if got != "en page /ice/cream/ file  "+cream+", en term - automatic never happy, en term /x/ automatic , fr term /fr/m/ automatic  mint" {
+		t.Errorf("pages: %s", got)
+	}
+	_, err = ts.DB().ExecContext(t.Context(), `UPDATE hugo_pages SET url = '/mine/'`)
+	if err == nil {
+		t.Error("an edit of hugo_pages was accepted")
+	}
 	plan, err := ts.Plan(t.Context())
 	if err != nil || !plan.Empty() {
 		t.Errorf("the URLs count as edits: %+v, %v", plan, err)
@@ -315,7 +331,7 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts.urls = fakeSource(func() ([]siteurls.Term, error) { return nil, fmt.Errorf("%w: it is out", siteurls.ErrUnknown) })
+	ts.urls = fakeSource(func() ([]siteurls.Page, error) { return nil, fmt.Errorf("%w: it is out", siteurls.ErrUnknown) })
 	err = ts.LoadURLs(t.Context())
 	if !errors.Is(err, siteurls.ErrUnknown) {
 		t.Errorf("failure: %v", err)
@@ -323,7 +339,7 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 	check("after a failure", "none", "it is out")
 
 	// A save while Hugo is busy: its answer may be about the old files.
-	ts.urls = fakeSource(func() ([]siteurls.Term, error) {
+	ts.urls = fakeSource(func() ([]siteurls.Page, error) {
 		ts.mustSave(setField, cream, "rating", "2")
 		return answer, nil
 	})

@@ -14,6 +14,7 @@ import (
 
 	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/sitefiles/localdir"
+	"github.com/newclarity/javert/siteurls"
 )
 
 var files = map[string]string{
@@ -32,6 +33,11 @@ var files = map[string]string{
 // open loads the site above.
 func open(t *testing.T) (q Querier) {
 	t.Helper()
+	return openSite(t).DB()
+}
+
+func openSite(t *testing.T) *engine.Site {
+	t.Helper()
 	dir := t.TempDir()
 	for name, text := range files {
 		err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
@@ -46,7 +52,7 @@ func open(t *testing.T) (q Querier) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	site, err := engine.Open(t.Context(), engine.Options{Store: store, Database: dt.Filepath(filepath.Join(t.TempDir(), "site.db"))})
+	site, err := engine.Open(t.Context(), engine.Options{Store: store, Database: dt.Filepath(filepath.Join(t.TempDir(), "site.db")), URLs: answer{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +62,72 @@ func open(t *testing.T) (q Querier) {
 			t.Error(err)
 		}
 	})
-	return site.DB()
+	return site
+}
+
+// answer is what Hugo would say, in part.
+type answer struct{}
+
+func (answer) Pages(context.Context) ([]siteurls.Page, error) {
+	return []siteurls.Page{
+		{Language: "en", Kind: "page", URL: "/ice/cream/", MadeFrom: siteurls.FromFile, File: "content/ice/cream.md"},
+		{Language: "en", Kind: "page", URL: "/made/", MadeFrom: siteurls.Generated},
+		{Language: "en", Kind: "home", URL: "/", MadeFrom: siteurls.Automatic},
+		{Language: "en", Kind: "term", URL: "/flavours/zest/", MadeFrom: siteurls.Automatic, Taxonomy: "flavours", Term: "Zest"},
+		{Language: "en", Kind: "page", URL: "/flavours/zest/", MadeFrom: siteurls.FromFile, File: "content/ice/quote.md", Unbuilt: siteurls.Draft},
+		{Language: "en", Kind: "page", MadeFrom: siteurls.FromFile, File: "content/plain.md", Unbuilt: siteurls.NeverRendered},
+	}, nil
+}
+
+func TestHugoPages(t *testing.T) {
+	site := openSite(t)
+	q := site.DB()
+	_, err := HugoPagesAt(t.Context(), q, "/")
+	if !errors.Is(err, ErrURLsUnknown) || !strings.Contains(err.Error(), "not been asked") {
+		t.Errorf("before asking Hugo: %v", err)
+	}
+	err = site.LoadURLs(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	describe := func(pages []HugoPage, err error) (lines []string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range pages {
+			line := string(p.MadeFrom) + " " + p.Kind + " " + string(p.Unbuilt)
+			if p.PageID != nil {
+				detail, err := PageByID(t.Context(), q, *p.PageID)
+				if err != nil || p.File == nil || *p.File != detail.Path {
+					t.Errorf("%+v is %s, %v", p, detail.Path, err)
+				}
+				line += " " + detail.Path
+			}
+			if p.TermID != nil {
+				detail, err := TermByID(t.Context(), q, *p.TermID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				line += " " + detail.Slug
+			}
+			lines = append(lines, line)
+		}
+		return lines
+	}
+	want(t, "a file", describe(HugoPagesAt(t.Context(), q, "/ice/cream/")), "file page  content/ice/cream.md")
+	want(t, "generated", describe(HugoPagesAt(t.Context(), q, "/made/")), "generated page ")
+	want(t, "automatic", describe(HugoPagesAt(t.Context(), q, "/")), "automatic home ")
+	want(t, "two at one URL", describe(HugoPagesAt(t.Context(), q, "/flavours/zest/")), "file page draft content/ice/quote.md", "automatic term  zest")
+	want(t, "no such URL", describe(HugoPagesAt(t.Context(), q, "/nothing/")))
+	pages, err := HugoPagesAt(t.Context(), q, "/ice/cream/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	of, err := HugoPagesOf(t.Context(), q, *pages[0].PageID)
+	if err != nil || len(of) != 1 || of[0].URL == nil || *of[0].URL != "/ice/cream/" {
+		t.Errorf("by id: %+v, %v", of, err)
+	}
 }
 
 func pagesOf(t *testing.T, q Querier, f PageFilter, sort string) (paths []string) {

@@ -1,8 +1,0 @@
-{{- /* Every term of every language, with the address Hugo gives it. */ -}}
-{{- $terms := slice -}}
-{{- range hugo.Sites -}}
-  {{- range where .Pages "Kind" "term" -}}
-    {{- $terms = $terms | append (dict "language" .Language.Lang "taxonomy" .Data.Plural "text" .Data.Term "url" .RelPermalink) -}}
-  {{- end -}}
-{{- end -}}
-{{- $terms | jsonify -}}

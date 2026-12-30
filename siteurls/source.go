@@ -11,25 +11,70 @@ import (
 // Source never guesses.
 var ErrUnknown = errors.New("the site's addresses are unknown, because Hugo could not be asked")
 
-// Term is a taxonomy term that has a page of its own.
-type Term struct {
+// MadeFrom is what Hugo made a page from.
+type MadeFrom string
+
+const (
+	// FromFile means that the page has a content file.
+	FromFile MadeFrom = "file"
+	// Generated means that a content adapter made the page, for example from
+	// data files. Which entry of them it is about is not known.
+	Generated MadeFrom = "generated"
+	// Automatic means that Hugo made the page by itself, as it does for a
+	// section, a taxonomy, a term or the home page without a content file.
+	Automatic MadeFrom = "automatic"
+)
+
+// Unbuilt is why Hugo, with the site's own settings, leaves a page out of
+// the site. It is about the page itself: a term that only drafts have is not
+// built either.
+type Unbuilt string
+
+const (
+	// Built means that nothing keeps the page out.
+	Built   Unbuilt = ""
+	Draft   Unbuilt = "draft"
+	Future  Unbuilt = "future"
+	Expired Unbuilt = "expired"
+	// NeverRendered means `render: never`, which includes headless pages.
+	// Only these have no URL.
+	NeverRendered Unbuilt = "never"
+	// LinkOnly means `render: link`: there is a URL with nothing at it.
+	LinkOnly Unbuilt = "link"
+)
+
+// Page is a page that Hugo has for the site.
+type Page struct {
 	// Language is the site's name for it, in lowercase.
-	Language string `json:"language"`
-	// Taxonomy is the plural, in any case.
-	Taxonomy string `json:"taxonomy"`
-	// Text is the term as one of its pages writes it, or as its content
-	// folder is named.
-	Text string `json:"text"`
-	// URL is the path of the term's page, starting at the host and escaped as
-	// in a link. Terms can share one: C and C# are both at /tags/c/. It is ""
-	// if the page is not published.
-	URL string `json:"url"`
+	Language string
+	// Kind is home, section, taxonomy, term or page.
+	Kind string
+	// Title is as Hugo has it, which for a page without a content file is one
+	// that it made up.
+	Title string
+	// Home is where the page's language starts, as in /sub/fr/, whether or not
+	// there is a home page. An alias that starts with a slash is below it.
+	Home string
+	// URL is the path of the page, starting at the host and escaped as in a
+	// link. Pages can share one: the terms C and C# are both at /tags/c/. It
+	// is "" if the page has none.
+	URL      string
+	MadeFrom MadeFrom
+	// File is the content file, as a path from the site's root with slashes.
+	// It is "" if there is none, or if it is outside the site's folder, as in
+	// a module.
+	File    string
+	Unbuilt Unbuilt
+	// Taxonomy is the plural, in any case, and Term the term as one of its
+	// pages writes it, or as its content folder is named. They are set for a
+	// term only.
+	Taxonomy, Term string
 }
 
 // Source asks Hugo about one site.
 type Source interface {
-	// Terms returns the terms of the site's files as they are now, those of
+	// Pages returns the pages of the site's files as they are now, those of
 	// drafts, expired and future pages included. It returns ErrUnknown if it
 	// cannot find out.
-	Terms(ctx context.Context) ([]Term, error)
+	Pages(ctx context.Context) ([]Page, error)
 }

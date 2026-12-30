@@ -16,6 +16,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 
+	"github.com/newclarity/javert/hugoconf"
 	"github.com/newclarity/javert/internal/testsites"
 	"github.com/newclarity/javert/siteurls/localhugo"
 )
@@ -286,6 +287,13 @@ func addressesOfTerms(t *testing.T, ts *testSite, original map[string]string) {
 	if len(unknown) > 0 {
 		t.Errorf("no address for %q", unknown)
 	}
+	t.Logf("pages: %s", strings.Join(ts.rows(`SELECT made_from || ' ' || kind || ' ' || count(*) FROM hugo_pages GROUP BY made_from, kind`), ", "))
+	if lost := ts.rows(`SELECT file FROM hugo_pages WHERE file IS NOT NULL AND page_id IS NULL`); len(lost) > 0 {
+		t.Errorf("Hugo has pages of files that are not loaded: %d, such as %s", len(lost), lost[0])
+	}
+	if lost := ts.rows(`SELECT path FROM pages WHERE kind <> 'resource' AND id NOT IN (SELECT page_id FROM hugo_pages WHERE page_id IS NOT NULL)`); len(lost) > 0 {
+		t.Errorf("no page in Hugo for %d files, such as %s", len(lost), lost[0])
+	}
 	base, err := url.Parse(ts.text(`SELECT base_url FROM site`))
 	if err != nil {
 		t.Fatal(err)
@@ -297,12 +305,15 @@ func addressesOfTerms(t *testing.T, ts *testSite, original map[string]string) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	for _, address := range ts.rows(`SELECT DISTINCT url FROM terms WHERE url IS NOT NULL`) {
+	for _, address := range ts.rows(`SELECT DISTINCT url FROM hugo_pages WHERE url IS NOT NULL AND unbuilt <> 'link'`) {
 		file, err := url.PathUnescape(strings.TrimPrefix(address, strings.TrimSuffix(base.Path, "/")))
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = os.Stat(filepath.Join(public, file, "index.html"))
+		if strings.HasSuffix(file, "/") {
+			file += "index.html"
+		}
+		_, err = os.Stat(filepath.Join(public, file))
 		if err != nil {
 			t.Error(err)
 		}
@@ -321,5 +332,5 @@ func copyOf(t *testing.T, ts *testSite) (dir string) {
 }
 
 func isContentPath(file string) bool {
-	return slices.Contains(contentExts, strings.ToLower(filepath.Ext(file)))
+	return hugoconf.IsContent(file)
 }

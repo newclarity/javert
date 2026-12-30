@@ -35,7 +35,7 @@ var upgrades embed.FS
 
 const (
 	// schemaVersion changes whenever schema.sql does.
-	schemaVersion = 3
+	schemaVersion = 4
 	// oldestVersion is the oldest one that can be upgraded.
 	oldestVersion = 2
 )

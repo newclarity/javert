@@ -30,12 +30,8 @@ const (
 	branchName = "_index"
 )
 
-// contentExts are the extensions of the files Hugo reads as content.
-var contentExts = []string{".md", ".markdown", ".mdown", ".html", ".htm", ".adoc", ".asciidoc",
-	".ad", ".rst", ".pandoc", ".pdc", ".org"}
-
 func isContent(file sitefiles.Path) bool {
-	return slices.Contains(contentExts, strings.ToLower(path.Ext(string(file))))
+	return hugoconf.IsContent(string(file))
 }
 
 // isHTML reports whether a file is HTML, which Hugo copies as it is unless it

@@ -1,0 +1,20 @@
+{{- /* Every page of every language, a JSON object per line. The pages that no
+collection has, such as those with `list: never`, are looked up by the names of
+the content files; a page can be in the list twice. */ -}}
+{{- $names := .Params.names -}}
+{{- range hugo.Sites -}}
+  {{- $site := . -}}
+  {{- range .Pages }}{{ template "javertpage" . }}{{ end -}}
+  {{- range $names }}{{ with $site.GetPage . }}{{ template "javertpage" . }}{{ end }}{{ end -}}
+{{- end -}}
+{{- define "javertpage" -}}
+  {{- $build := or .Params.build .Params._build -}}
+  {{- $render := "" -}}
+  {{- if reflect.IsMap $build }}{{ $render = lower (string (or $build.render "")) }}{{ end -}}
+  {{- $home := printf "%s%s/" (strings.TrimSuffix "/" (urls.Parse .Site.BaseURL).Path) (cond hugo.IsMultihost "" .Site.LanguagePrefix) -}}
+  {{- $page := dict "language" .Language.Lang "kind" .Kind "path" .Path "title" .Title "home" $home "url" .RelPermalink "render" $render "draft" .Draft
+    "future" (.PublishDate.After now) "expired" (and (not .ExpiryDate.IsZero) (.ExpiryDate.Before now)) -}}
+  {{- with .File }}{{ $page = merge $page (dict "file" .Filename) }}{{ end -}}
+  {{- if eq .Kind "term" }}{{ $page = merge $page (dict "taxonomy" .Data.Plural "term" .Data.Term) }}{{ end -}}
+  {{- $page | jsonify }}
+{{ end -}}

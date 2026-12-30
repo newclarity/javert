@@ -120,7 +120,7 @@ func (l *loader) begin(ctx context.Context) (err error) {
 	}
 	_, err = l.tx.ExecContext(ctx, `
 		INSERT INTO site (id) VALUES (1) ON CONFLICT DO UPDATE SET loaded = 0;
-		DELETE FROM page_terms; DELETE FROM fields; DELETE FROM terms; DELETE FROM pages; DELETE FROM files;
+		DELETE FROM hugo_pages; DELETE FROM page_terms; DELETE FROM fields; DELETE FROM terms; DELETE FROM pages; DELETE FROM files;
 		DELETE FROM taxonomies; DELETE FROM languages; DELETE FROM data_files; DELETE FROM problems;`)
 	if err != nil {
 		goto end
