@@ -15,7 +15,7 @@ test:
 
 # Test on copies of every site in testsites.txt; a missing one is a failure
 test-sites:
-    JAVERT_NEED_TEST_SITES=1 go test . ./engine -run 'Site' -count 1 -v
+    JAVERT_NEED_TEST_SITES=1 go test . ./engine ./test -run 'Site' -count 1 -v
 
 # Clone the sites in testsites.txt (and .work/testsites.txt) into .work/test-sites, or update them
 fetch-test-sites:

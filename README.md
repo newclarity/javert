@@ -2,9 +2,39 @@
 
 Tool for Empowering Bloggers who use Hugo
 
-So far this is a Go library, the engine. It loads the content of any Hugo site
-into a SQLite database, where it can be searched and edited with SQL, and
-writes the edits back to the site's files. There is no command or service yet.
+So far there are two parts:
+
+- The engine, a Go library. It loads the content of any Hugo site into a SQLite
+  database, where it can be searched and edited with SQL, and writes the edits
+  back to the site's files.
+- The service, for a browser extension to talk to. So far it can only read. There
+  is no extension yet.
+
+## Running the service
+
+```
+go build -o bin/ ./cmd/javert
+bin/javert site add ~/Sites/example.com
+bin/javert serve
+```
+
+Adding a site changes nothing in its folder. In another terminal, `javert pair`
+shows a one-time code that lets a browser extension in, and `javert pair list`
+and `javert pair remove` manage what was let in. `javert help` shows the rest.
+
+[docs/api.md](docs/api.md) describes the requests. `examples/pairclient` is a
+small client that acts as an extension would:
+
+```
+go run ./examples/pairclient --code 1-K7Q-F9M-2PX --site example.com
+```
+
+The service listens on this computer only. Javert keeps its own files, with a
+database for each site, in `~/.config/javert`, or in the folder that
+`--state-dir` or `JAVERT_STATE_DIR` names. `javert site remove` only takes a site
+off the list. Its database stays, as it may hold edits that were not saved.
+
+## The engine
 
 - The site's files are the truth. The database can be deleted and is made
   again from them. Only the undo history, and edits not saved yet, live in the
@@ -16,7 +46,7 @@ writes the edits back to the site's files. There is no command or service yet.
   changed the same thing, the save reports the conflict and writes nothing.
 - Every save records its author and can be undone.
 
-## Using it
+### Using it
 
 ```go
 store, err := localdir.Open("/path/to/site")
@@ -53,6 +83,12 @@ whole site's, or only those of the files the edit is about.
 | `siteurls/localhugo` | A `Source` that runs the Hugo on this computer. |
 | `hugoconf` | Reads the taxonomies, languages and content folders from the Hugo config. |
 | `frontmatter` | Edits one key of YAML, TOML or JSON front matter and leaves the rest alone. |
+| `sitequery` | Lists and shows pages, terms and types from a site's database. |
+| `localapi` | The service. |
+| `pairing` | Codes, tokens and proofs, by which an extension and the service trust each other. |
+| `sitelist` | The list of the user's sites. |
+| `userstate` | The folder of Javert's own files. |
+| `javertpkg` | The commands. `cmd/javert` only starts them. |
 
 `localdir` keeps its record of a save in progress in `.javert/` in the site's
 folder, which it makes at the first save and which Git ignores.
@@ -118,7 +154,8 @@ The first clones the real sites listed in `testsites.txt`, and the tests work
 on temporary copies of them. To add a site, add a line to that file, or to
 `.work/testsites.txt`, which Git ignores, if its repository is private. Or put
 the site's folder in `.work/test-sites/`. `just test-sites` tests only the sites
-and fails if one is missing.
+and fails if one is missing. The test in `test/` builds the programs and compares
+what the client prints for each site with the engine and with Hugo.
 
 One test, in `sitespecific_test.go`, fails if the code names one of those sites
 or something only it has, such as its taxonomies or sections.
@@ -136,4 +173,5 @@ or something only it has, such as its taxonomies or sections.
   taxonomies that come from a theme, and pages made by content adapters.
 - Merging text line by line. If a page's text changed on both sides, that is a
   conflict.
+- In the service, the types that a page gets from `cascade`.
 - Windows is untested.
