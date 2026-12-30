@@ -6,16 +6,11 @@
 // Remove a request here once api/v1/openapi.yaml has it.
 
 const REQUESTS = {
-  '/sites/{site}/plans': ['post'],
-  '/sites/{site}/plans/{id}': ['get'],
-  '/sites/{site}/changes': ['get', 'post'],
   '/sites/{site}/publications': ['post'],
   '/sites/{site}/publications/{id}': ['get'],
 };
 
 export function mockService() {
-  const plans = new Map();
-  const changes = [];
   const m = {
     /** What was asked, as { method, path, headers, body }. */
     asked: [],
@@ -24,8 +19,7 @@ export function mockService() {
     failNext: null,
     vanishing: [],
     commits: [],
-    changes,
-    plans,
+    incomplete: null,
   };
   let publication = null;
   let ids = 100;
@@ -36,33 +30,13 @@ export function mockService() {
     headers: { 'Content-Type': 'application/problem+json' },
     body: JSON.stringify({ type: `https://javert.app/problems/${code}`, title: `Mock: ${code}`, status, code, ...more }),
   });
-  const change = (message, count = 1) => {
-    changes.unshift({ id: ++ids, author: 'Mock', source: 'gui', message, time: new Date().toISOString(), files: count, undoes: null, undone: false });
-    return ids;
-  };
   const handlers = {
-    async 'POST /plans'(_, __, body) {
-      if (body.kind === 'move_terms' && body.to === 'missing') return problem(400, 'taxonomy_not_configured', { details: { taxonomy: 'missing' } });
-      const id = `plan${++ids}`;
-      const items = Array.from({ length: 120 }, (_, i) => ({ path: `content/news/p${i}.md`, action: 'changed', page: i + 1, text_changed: i === 0,
-        keys: [{ key: 'categories', before: ['Even'], after: ['Level'] }] }));
-      items[1] = { path: 'content/categories/level/_index.md', action: 'created', text_changed: false, keys: [{ key: 'title', after: 'Level' }] };
-      plans.set(id, { id, kind: body.kind, summary: `Mock plan: ${body.kind}`, created: new Date().toISOString(), expires: new Date(Date.now() + 864e5).toISOString(), change: null,
-        redirects: [{ from: '/categories/even/', to: '/categories/level/' }], warnings: [{ code: 'link', message: 'A link stays as it is', path: 'content/news/p7.md' }], items });
-      return planReply(id, 100, 0, 201);
-    },
-    'GET /plans/{id}': async (_, [id], __, ___, query) => (plans.has(id) ? planReply(id, Number(query.get('limit') ?? 100), Number(query.get('offset') ?? 0)) : problem(404, 'not_found')),
-    async 'POST /changes'(_, __, { plan }) {
-      const p = plans.get(plan);
-      if (!p) return problem(404, 'not_found');
-      p.change ??= change(p.summary, p.items.length);
-      return json(201, changes.find((c) => c.id === p.change));
-    },
-    'GET /changes': async (_, __, ___, ____, query) => json(200, { total: changes.length, items: changes.slice(Number(query.get('offset') ?? 0)).slice(0, Number(query.get('limit') ?? 50)) }),
-    async 'POST /publications'(_, __, { confirm_removed: confirmed = [], confirm_commits: commits = [] }) {
-      if (m.vanishing.map((p) => p.path).join() !== confirmed.join()) return problem(409, 'pages_would_disappear', { details: { pages: m.vanishing } });
-      if (m.commits.map((c) => c.id).join() !== commits.join()) return problem(409, 'other_commits', { details: { commits: m.commits } });
-      publication = { id: `pub${++ids}`, state: 'running', output: 'Building\n' };
+    async 'POST /publications'(_, __, { confirm_removed: confirmed = [], confirm_commits: commits = [], confirm_incomplete: incomplete }) {
+      if (m.vanishing.map((p) => p.path).join() !== confirmed.join() || m.commits.map((c) => c.id).join() !== commits.join() || (m.incomplete && !incomplete)) {
+        return problem(409, 'needs_confirmation', { details: { pages: m.vanishing, commits: m.commits, incomplete: m.incomplete } });
+      }
+      publication = { id: `pub${++ids}`, state: 'running', step: 'push', reason: null, message: '', output: 'Building\n', branch: 'main', commit: 'abc', pushed: null, live: false,
+        left_out: [{ path: 'notes.txt', reason: 'Javert did not change it' }], started: new Date().toISOString(), finished: null };
       return json(202, publication);
     },
     async 'GET /publications/{id}'() {
@@ -71,11 +45,6 @@ export function mockService() {
       return json(200, publication);
     },
   };
-  function planReply(id, limit, offset, status = 200) {
-    const { items, ...plan } = plans.get(id);
-    return json(status, { ...plan, files: { total: items.length, items: items.slice(offset, offset + limit) } });
-  }
-
   m.answer = async ({ method, url, headers, data }) => {
     const path = url.pathname.replace('/api/v1', '');
     if (path === '/openapi.yaml') {

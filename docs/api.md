@@ -171,3 +171,14 @@ the browser, that is another site. The extension changes only what is after the
 leaves its unsaved text with the extension under that ticket, by
 `runtime.sendMessage`, and gets the new address, where it picks the text up
 again. A browser that does not let a page do that shows a warning instead.
+
+## Finding the page that a browser shows
+
+`GET /sites/{site}/source?url=…` says which content file makes the page at an
+address, or why there is none to edit. The browser extension asks it of every site:
+
+- One that answers `other_site` does not have that address.
+- An address on this computer may be a preview, and counts as any site's. If several
+  sites have such a page, the extension asks the user which one it is.
+- A 503 with the code `urls_unknown` means that Hugo has not answered yet, as it is
+  asked again after each load and save. Ask again a moment later.

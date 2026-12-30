@@ -54,9 +54,13 @@ test-gui-saving shots="":
 test-gui-preview shots="":
     node web/e2e/preview.mjs {{shots}}
 
-# Use what changes a site in the GUI, with a mock of the requests that the service does not have yet
-test-gui-writes shots="":
-    node web/e2e/writes.mjs {{shots}}
+# Change topics, tags and many posts in the GUI, undo it, and compare all files
+test-gui-plans shots="":
+    node web/e2e/plans.mjs {{shots}}
+
+# Publish in the GUI, with a mock of the requests that the service does not have yet
+test-gui-publish shots="":
+    node web/e2e/publish.mjs {{shots}}
 
 # Build the browser extension, into web/extension/.output
 extension: web-packages

@@ -1,9 +1,9 @@
 // The requests that change a site, and their replies.
 //
-// Plans, changes and publications are not in api/v1/openapi.yaml yet.
-// What is here was agreed with those who build them, or is marked as assumed.
-// Once the document has them, it is right and this file has to follow. Nothing
-// outside this file, and the mock of the tests, knows the shapes.
+// Publications are not in api/v1/openapi.yaml yet. What is here was agreed with
+// those who build them. Once the document has them, it is right and this file
+// has to follow. Nothing outside this file, and the mock of the tests, knows
+// the shapes.
 import type { PageDetail, Part } from './types';
 import { ApiError, sitePath, type Api, type Reply } from './api';
 
@@ -61,9 +61,17 @@ export function isDone(draft: Draft, revision: number): boolean {
 export interface Publication {
   id: string;
   state: 'running' | 'done' | 'failed';
+  step: 'build' | 'commit' | 'check' | 'push' | 'deploy';
+  /** A code, or null if nothing went wrong. message says it in words. */
+  reason: string | null;
+  message: string;
   output: string;
-  /** Assumed. True only if the new pages can be seen: the host may still be building. */
-  live?: boolean;
+  /** Null if Javert cannot tell. */
+  pushed: boolean | null;
+  /** True only if Javert has seen the new pages on the live site. */
+  live: boolean;
+  /** Changed files that did not go out. */
+  left_out: { path: string; reason: string }[];
 }
 
 /** A live page that publishing would take away. */
@@ -71,45 +79,52 @@ export interface VanishingPage {
   path: string;
   url: string | null;
   title: string | null;
-  reason: 'deleted' | 'draft';
+  reason: 'deleted' | 'draft' | 'future' | 'expired' | 'never' | 'link' | 'moved';
   published: 'yes' | 'unknown';
 }
 
-/** Assumed. A commit that Javert did not make, and that would go live too. */
+/** A commit that Javert did not make, and that would go live too. */
 export interface OtherCommit {
   id: string;
   author: string;
-  message: string;
-}
-
-/** What the user said yes to. Each list must be just what the refusal listed. */
-export interface Confirmed {
-  confirm_removed?: string[];
-  /** Assumed. */
-  confirm_commits?: string[];
+  date: string;
+  subject: string;
 }
 
 /** What publishing would do that the user has to say yes to first. */
-export type Doubt = { kind: 'pages'; pages: VanishingPage[] } | { kind: 'commits'; commits: OtherCommit[] };
-
-/**
- * Reads what a refusal to publish asks the user, or returns null if there is
- * nothing to say yes to, such as when someone else has pushed newer changes.
- */
-export function doubtOf(error: unknown): Doubt | null {
-  if (!(error instanceof ApiError) || error.status !== 409) return null;
-  const { pages, commits } = error.details;
-  if (error.code === 'pages_would_disappear' && Array.isArray(pages)) return { kind: 'pages', pages };
-  // Assumed.
-  if (error.code === 'other_commits' && Array.isArray(commits)) return { kind: 'commits', commits };
-  return null;
+export interface Doubt {
+  pages: VanishingPage[];
+  commits: OtherCommit[];
+  /** Why Javert cannot see the whole history, or null. */
+  incomplete: string | null;
 }
 
-/** Adds a yes to what a doubt lists. */
-export function confirming(before: Confirmed, doubt: Doubt): Confirmed {
-  return doubt.kind === 'pages'
-    ? { ...before, confirm_removed: doubt.pages.map((p) => p.path) }
-    : { ...before, confirm_commits: doubt.commits.map((c) => c.id) };
+/** A yes to all of a doubt. Each list must be just what the refusal listed. */
+export interface Confirmed {
+  confirm_removed?: string[];
+  confirm_commits?: string[];
+  confirm_incomplete?: true;
+}
+
+/** Reads what a refusal to publish asks, or returns null if there is nothing to say yes to. */
+export function doubtOf(error: unknown): Doubt | null {
+  if (!(error instanceof ApiError) || error.code !== 'needs_confirmation') return null;
+  const { pages, commits, incomplete } = error.details as Partial<Doubt>;
+  return { pages: pages ?? [], commits: commits ?? [], incomplete: incomplete ?? null };
+}
+
+export function yesTo(doubt: Doubt): Confirmed {
+  return {
+    ...(doubt.pages.length > 0 && { confirm_removed: doubt.pages.map((p) => p.path) }),
+    ...(doubt.commits.length > 0 && { confirm_commits: doubt.commits.map((c) => c.id) }),
+    ...(doubt.incomplete !== null && { confirm_incomplete: true as const }),
+  };
+}
+
+/** Returns the id of the run that is in the way of another, or null. */
+export function runInTheWay(error: unknown): string | null {
+  const id = error instanceof ApiError && error.code === 'already_publishing' ? error.details.id : null;
+  return typeof id === 'string' ? id : null;
 }
 
 /** Whether something may be done to a page now. It is advice: the service checks again. */
@@ -168,7 +183,10 @@ export interface PlannedFile {
   term?: number;
   /** Whether the text below the front matter changes. */
   text_changed: boolean;
-  /** Assumed. The front matter keys that change. */
+  /**
+   * The front matter keys that change. A key that is added has no before, and one
+   * that is removed no after. Null is a value.
+   */
   keys: { key: string; before?: unknown; after?: unknown }[];
 }
 
@@ -187,13 +205,18 @@ export interface Plan {
 export interface Change {
   id: number;
   author: string;
-  source: string;
+  /** What it came through, if that was recorded. */
+  source: { kind: 'browser' | 'command line'; name: string } | null;
   message: string;
+  reason: string;
   time: string;
-  files: number;
+  /** The paths of all files that changed. */
+  files: string[];
   undoes: number | null;
-  /** Whether it was undone. */
+  /** Whether a later change took it back. */
   undone: boolean;
+  /** Whether some of it was erased for good, so that it cannot be undone. */
+  erased: boolean;
 }
 
 /** The changing requests of one site. */

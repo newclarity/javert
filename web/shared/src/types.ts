@@ -105,3 +105,20 @@ export interface Granted {
   token: string;
   secret: string;
 }
+
+/** What is known about the page at an address. api/v1/openapi.yaml says what each means. */
+export interface Source {
+  source: 'page' | 'list' | 'generated' | 'elsewhere' | 'file' | 'unknown' | 'other_site';
+  pages: HugoPage[];
+}
+
+export interface HugoPage {
+  language: string;
+  kind: string;
+  url: string | null;
+  made_from: 'file' | 'generated' | 'automatic';
+  file: string | null;
+  unbuilt: string;
+  page_id: number | null;
+  term_id: number | null;
+}

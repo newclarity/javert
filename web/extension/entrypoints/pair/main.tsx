@@ -2,22 +2,17 @@
 // closes, with what was typed in it, when the user goes to look at the code.
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { browserName } from '../../src/browser-name';
+import { thisBrowser } from '@javert/shared/browser-name';
 import { ask, type Failure, type Status } from '../../src/messages';
 import { Problem } from '../../src/parts';
 import '../../src/style.css';
-
-function usualName(): string {
-  const { userAgentData } = navigator as { userAgentData?: { brands?: { brand: string }[] } };
-  return browserName(navigator.userAgent, userAgentData?.brands);
-}
 
 function Pair() {
   const [status, setStatus] = useState<Status | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
-  const [name, setName] = useState(usualName);
+  const [name, setName] = useState(thisBrowser);
 
   const run = async (request: Parameters<typeof ask>[0]) => {
     setBusy(true);

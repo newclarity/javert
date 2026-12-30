@@ -103,8 +103,8 @@ export function Preview({ writes, id, edits, changes }: PreviewProps) {
 
 /**
  * Shows the preview. It is loaded again in the same frame, at the same address,
- * so the browser shows the old one until the new one is there. It starts at its
- * top again: a page may not scroll one of another origin, nor see where it is.
+ * so the browser shows the old one until the new one is there. The service has a
+ * script in it that keeps the reader's place, which this page cannot see.
  */
 function Frame({ url, revision }: { url: string; revision: number }) {
   const frame = useRef<HTMLIFrameElement>(null);

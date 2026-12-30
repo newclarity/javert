@@ -131,8 +131,9 @@ function Merge({ ticked, plan, busy }: FormProps) {
 }
 
 function Remove(props: FormProps) {
-  const { ticked, plan, busy } = props;
+  const { site, taxonomy, ticked, plan, busy } = props;
   const term = ticked[0]!;
+  const names = [...new Set(site.taxonomies?.map((t) => t.name))];
   const [to, setTo] = useState('');
   const others = useOthers(props);
   return (
@@ -140,7 +141,7 @@ function Remove(props: FormProps) {
       <label class="choice">
         <span>Take “{term.name}” off all its pages, and send visitors to</span>
         <select value={to} onChange={(e) => setTo(e.currentTarget.value)}>
-          <option value="">nowhere</option>
+          <option value="">the list of all {taxonomyLabel(taxonomy, names).toLowerCase()}</option>
           {others.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       </label>

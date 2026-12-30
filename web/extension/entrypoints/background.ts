@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { connect, isPaired, pair, unpair } from '../src/connection';
+import { find, placeOf } from '../src/edit';
 import { failureOf, type Answer, type Request, type Status } from '../src/messages';
 import { answerPage, openGUI, type PageRequest } from '../src/tabs';
 
@@ -25,6 +26,13 @@ async function handle(request: Request): Promise<Answer> {
       case 'open':
         await openGUI();
         return { ok: true, status: { paired: true, problem: null } };
+      case 'edit': {
+        const all = await find(await connect(), request.url);
+        const found = request.site === undefined ? all : all.filter((f) => f.site === request.site);
+        if (found.length > 1) return { ok: true, status: { paired: true, problem: null }, choices: found.map((f) => f.site) };
+        await openGUI(placeOf(found[0] ?? all[0]!, request.url));
+        return { ok: true, status: { paired: true, problem: null } };
+      }
       case 'unpair':
         await unpair();
         break;

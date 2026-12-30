@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { sitePath } from '@javert/shared/api';
 import type { List, Site, SiteSummary } from '@javert/shared/types';
+import { At } from './at';
 import { Editor } from './editor';
 import { useLoad } from './hooks';
 import { taxonomyLabel } from './labels';
@@ -121,6 +122,7 @@ function Shell() {
             if (section === 'about') return <About site={detail} reload={reload} />;
             if (section === 'new') return <NewPost site={detail} reload={reload} />;
             if (section === 'plans' && id) return <PlanPage key={id} site={detail} id={id} reload={reload} />;
+            if (section === 'at') return <At site={detail} address={route.query.get('url') ?? ''} />;
             if (section === 'history') return <History site={detail} query={route.query} />;
             if (id) return <Editor key={id} site={detail} id={Number(id)} reload={reload} />;
             return <Posts site={detail} query={route.query} />;
@@ -141,7 +143,7 @@ function SiteNav({ site, section }: { site: string; section: string }) {
     ['history', 'History'],
     ['about', 'Site'],
   ];
-  const at = section === 'new' ? 'pages' : section === 'plans' ? '' : section;
+  const at = section === 'new' ? 'pages' : section === 'plans' || section === 'at' ? '' : section;
   return (
     <nav aria-label="Site">
       {links.map(([part, label]) => (

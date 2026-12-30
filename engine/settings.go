@@ -28,6 +28,9 @@ type Settings struct {
 	// PublishGrace is how long after a page was first published it can still
 	// be deleted or made a draft, such as 4h or 30m.
 	PublishGrace *Duration `yaml:"publish_grace"`
+	// LiveURLs are where the site is, besides the base URL in the Hugo config,
+	// such as https://www.example.com/. A page there can be found by its URL.
+	LiveURLs []string `yaml:"live_urls"`
 	// Publish says how the site is published. A site that is deployed when a
 	// branch of its Git repository is pushed needs none of it.
 	Publish PublishSettings `yaml:"publish"`

@@ -12,6 +12,19 @@ const CHROME = process.env.JAVERT_TEST_BROWSER ?? '/Applications/Google Chrome.a
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** What was started here. It ends with this program, also if that is interrupted. */
+const children = new Set();
+const mine = (child) => {
+  children.add(child);
+  child.on('exit', () => children.delete(child));
+  return child;
+};
+process.on('exit', () => children.forEach((child) => child.kill('SIGINT')));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  // try.mjs has a better way to end.
+  process.on(signal, () => process.listenerCount(signal) === 1 && process.exit(1));
+}
+
 /** Asks until the answer is truthy. */
 export async function until(what, ask, ms = 45000) {
   let last;
@@ -67,7 +80,7 @@ export function javert(dir) {
     async start() {
       const from = existsSync(log) ? j.log().length : 0;
       const out = openSync(log, 'a');
-      child = spawn(exe, ['serve'], { env, stdio: ['ignore', out, out] });
+      child = mine(spawn(exe, ['serve'], { env, stdio: ['ignore', out, out] }));
       gone = new Promise((r) => child.on('exit', r));
       const m = await until('javert to start', () => j.log().slice(from).match(/is running at http:\/\/127\.0\.0\.1:(\d+)/));
       j.port = Number(m[1]);
@@ -115,12 +128,12 @@ export async function take(ports) {
 /** Chrome with a new profile, driven over a pipe. */
 export async function chrome(dir, { headless = true } = {}) {
   const profile = mkdtempSync(join(dir, 'profile-'));
-  const child = spawn(
+  const child = mine(spawn(
     CHROME,
     ['--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, '--no-first-run',
       '--no-default-browser-check', '--use-mock-keychain', '--window-size=1280,860', ...(headless ? ['--headless=new'] : []), 'about:blank'],
     { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
-  );
+  ));
   const gone = new Promise((r) => child.on('exit', r));
   const waiting = new Map();
   const listeners = [];
@@ -217,7 +230,10 @@ export async function chrome(dir, { headless = true } = {}) {
     /** Answers the questions that a tab asks with confirm(). Returns how to stop. */
     onDialog(tab, answer) {
       const listener = (m) => {
-        if (m.method === 'Page.javascriptDialogOpening' && m.sessionId === tab.session) void tab.send('Page.handleJavaScriptDialog', { accept: answer(m.params) });
+        if (m.method === 'Page.javascriptDialogOpening' && m.sessionId === tab.session) {
+          // It may have closed by itself, when its page went away.
+          tab.send('Page.handleJavaScriptDialog', { accept: answer(m.params) }).catch(() => {});
+        }
       };
       listeners.push(listener);
       return () => listeners.splice(listeners.indexOf(listener), 1);

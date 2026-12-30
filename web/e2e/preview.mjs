@@ -59,6 +59,14 @@ try {
   const took = Date.now() - started;
   check('what is typed shows up without being saved', !readFileSync(join(dir, 'content/news/one.md'), 'utf8').includes('Not saved'), `${took} ms after the first key, of which 500 ms are the pause`);
   if (shots) await tab.screenshot(join(shots, 'preview-real.png'));
+  // The reader is halfway down when the next one comes.
+  const half = await (await inside()).run('(scrollTo(0, document.documentElement.scrollHeight / 2), scrollY)');
+  await sleep(300);
+  await atStart('Once more. ');
+  await until('the text in the preview', async () => (await (await inside()).run('document.body.innerText')).includes('Once more.'));
+  await sleep(500);
+  const kept = await (await inside()).run('scrollY');
+  check('the preview stays where the reader was', half > 1000 && Math.abs(kept - half) < 100, `${half}, then ${kept}`);
   const puts = () => (j.log().match(/method=PUT path=\S+\/draft /g) ?? []).length;
   const before = puts();
   for (const c of 'typing') { await tab.type(c); await sleep(80); }

@@ -14,3 +14,9 @@ export function browserName(agent: string, brands: { brand: string }[] = []): st
   const system = /Mac OS X/.test(agent) ? 'macOS' : /Windows/.test(agent) ? 'Windows' : /Linux/.test(agent) ? 'Linux' : '';
   return system ? `${name} on ${system}` : name;
 }
+
+/** What to call the browser that this runs in. */
+export function thisBrowser(): string {
+  const { userAgentData } = navigator as { userAgentData?: { brands?: { brand: string }[] } };
+  return browserName(navigator.userAgent, userAgentData?.brands);
+}

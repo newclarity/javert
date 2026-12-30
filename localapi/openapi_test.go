@@ -545,6 +545,9 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	// There is a file that Hugo cannot read, so nothing is published.
 	publication := p.publish("{}")
 	p.do("GET", "/sites/ice/publications/"+publication.json["id"].(string))
+	// Hugo cannot read the other site, because of its broken file.
+	p.waitForURLs("empty")
+	p.do("GET", "/sites/empty/source?url=http://localhost/")
 	if r := p.do("POST", "/sites/ice/load"); len(r.json["problems"].([]any)) != 1 {
 		t.Errorf("the broken file is not in %s", r.text)
 	}

@@ -916,6 +916,63 @@ paths:
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
 
+  /sites/{site}/source:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: findSource
+      tags: [Pages]
+      summary: Find what is at an address
+      description: |
+        Says which content file makes the page that a browser shows, or why there is
+        none to edit. What is after a `?` or `#` in the address does not count, and it
+        does not matter whether it ends in a slash or in `index.html`. A later part of
+        a list, such as `/news/page/2/`, counts as the list.
+
+        The address has to be below the base URL in the Hugo config, or one of
+        `live_urls` in the site's `javert.yaml`. One on this computer may be a preview,
+        and counts as any site's.
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: The whole address, as the browser shows it.
+          schema: {type: string}
+      responses:
+        "200":
+          description: What is known about it.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Source"}
+              example:
+                source: page
+                pages:
+                  - {language: en, kind: page, url: /ice/cream/, made_from: file, file: content/ice/cream.md, unbuilt: "", page_id: 18, term_id: null}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503":
+          description: |
+            `site_not_ready`: the site was never loaded; its `load_error` says why, if it
+            failed.
+            `urls_unknown`: Hugo is asked for the URLs after each load and save, which
+            takes a few seconds for a large site. If it could not say, the site's
+            `urls_error` says why.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [site_not_ready, urls_unknown]}
+                      details:
+                        properties:
+                          state: {$ref: "#/components/schemas/State"}
+
   /sites/{site}/types:
     parameters:
       - $ref: "#/components/parameters/site"
@@ -2024,6 +2081,51 @@ components:
         type: {type: string}
         current_pages: {type: integer, minimum: 0, description: Those that are not archived.}
         archived_pages: {type: integer, minimum: 0}
+    Source:
+      type: object
+      required: [source, pages]
+      properties:
+        source:
+          type: string
+          enum: [page, list, generated, elsewhere, file, unknown, other_site]
+          description: |
+            - `page`: it has a content file, which can be edited as `page_id`;
+            - `list`: Hugo makes it by itself, as a list of a section, a taxonomy, a term
+              or the whole site;
+            - `generated`: a content adapter makes it, for example from data files;
+            - `elsewhere`: its content file is not one that Javert has, such as one that
+              comes from a theme, or that the site's settings leave out;
+            - `file`: it is something other than a page, such as a feed or an image;
+            - `unknown`: Hugo has no page there. A page that it does not list, or an old
+              address that leads elsewhere, is not known either;
+            - `other_site`: it is not an address of this site.
+        pages:
+          type: array
+          description: |
+            Those that `source` is about. There can be several, such as terms that are
+            spelled alike.
+          items: {$ref: "#/components/schemas/HugoPage"}
+    HugoPage:
+      type: object
+      required: [language, kind, url, made_from, file, unbuilt, page_id, term_id]
+      properties:
+        language: {type: string}
+        kind: {type: string, enum: [home, section, taxonomy, term, page]}
+        url: {type: [string, "null"], description: A path that starts at the host. Null if it has none.}
+        made_from: {type: string, enum: [file, generated, automatic]}
+        file: {type: [string, "null"], description: "The content file. Null if there is none, or if it is outside the site's folder."}
+        unbuilt:
+          type: string
+          enum: ["", draft, future, expired, never, link]
+          description: Why Hugo leaves the page out of the site; empty if it does not.
+        page_id:
+          type: [integer, "null"]
+          format: int64
+          description: The id of its content file, for `/pages/{id}`.
+        term_id:
+          type: [integer, "null"]
+          format: int64
+          description: The id of the term that it is the page of.
     SectionCount:
       type: object
       required: [section, current_pages, archived_pages]

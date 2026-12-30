@@ -137,7 +137,7 @@ function PlannedFiles({ site, plan }: { site: Site; plan: Plan }) {
               {f.text_changed && <div><span class="badge draft">text changes</span></div>}
               {f.keys.map((k) => (
                 <div key={k.key} class="key">
-                  <code>{k.key}</code> {k.before !== undefined && <del>{show(k.before)}</del>} {k.after !== undefined && <ins>{show(k.after)}</ins>}
+                  <code>{k.key}</code> {'before' in k && <del>{show(k.before)}</del>} {'after' in k && <ins>{show(k.after)}</ins>}
                 </div>
               ))}
             </td>
@@ -161,6 +161,7 @@ function FileName({ site, file, title }: { site: Site; file: PlannedFile; title:
 }
 
 function show(value: unknown): string {
+  if (value === null) return 'empty';
   if (Array.isArray(value)) return value.map(show).join(', ') || 'none';
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
@@ -202,10 +203,10 @@ function Changes({ site, query }: { site: Site; query: URLSearchParams }) {
             {list.data.items.map((c) => (
               <tr key={c.id}>
                 <td class="day">{new Date(c.time).toLocaleString()}</td>
-                <td>{c.message}{c.undone && <span class="badge">undone</span>}</td>
-                <td class="number">{c.files}</td>
-                <td>{c.author}<div class="quiet">{c.source}</div></td>
-                <td>{!c.undone && <button disabled={planner.busy} onClick={() => planner.plan({ kind: 'undo', change: c.id })}>Undo…</button>}</td>
+                <td>{c.message}{c.undone && <span class="badge">undone</span>}{c.reason && <div class="quiet">{c.reason}</div>}</td>
+                <td class="number" title={c.files.join('\n')}>{c.files.length}</td>
+                <td>{c.author}<div class="quiet">{c.source?.name || c.source?.kind}</div></td>
+                <td>{!c.undone && !c.erased && <button disabled={planner.busy} onClick={() => planner.plan({ kind: 'undo', change: c.id })}>Undo…</button>}</td>
               </tr>
             ))}
           </tbody>

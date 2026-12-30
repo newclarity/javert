@@ -54,5 +54,10 @@ export function explain(error: unknown): Explained {
     const list = refused.map((p) => p.path + (p.first_published ? `, published ${new Date(p.first_published).toLocaleString()}` : '')).join('; ');
     return { title: WORDS[error.code] ?? error.message, more: `${long}${ADVICE[error.code] ?? ''} (${list})` };
   }
+  const conflicting = error.details.conflicting as { path: string; key: string }[] | undefined;
+  if (conflicting?.length) {
+    const list = conflicting.map((c) => `${c.key.replace(/^\((.*)\)$/, 'the $1')} in ${c.path}`).join('; ');
+    return { title: 'What this would change was changed since', more: `It clashes with ${list}.` };
+  }
   return { title: WORDS[error.code] ?? error.message, more };
 }

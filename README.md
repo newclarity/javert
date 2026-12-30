@@ -158,6 +158,7 @@ and permissions back, and the page its id.
 | `pagelinks` | Changes the links in a page's text from one address to another. |
 | `pageedit` | Creates, changes and deletes pages and their files, by the same rules for the service and the commands. |
 | `localapi` | The service. |
+| `webaddress` | Reads the address that a browser shows: which page of the site it is. |
 | `webui` | The GUI's pages, as built from `web/gui`. |
 | `preview` | Shows pages with edits that are not saved, in a Hugo server that keeps running. |
 | `publish` | Builds a site, commits what Javert changed, and pushes it to where the site is deployed from. |
@@ -259,6 +260,10 @@ data_files:
 # How long after it was first published a page can still be deleted or made a
 # draft; 4h unless it says otherwise here
 publish_grace: 4h
+# Where the site is, besides the base URL in the Hugo config. "Edit this page" in
+# the browser extension works there too
+live_urls:
+  - https://www.example.com/
 ```
 
 ## Testing
@@ -304,9 +309,10 @@ It opens a Chrome window with an empty profile, on a copy of the site. The copy
 and the profile are deleted at the end.
 
 `just test-gui-saving` writes, saves and deletes posts, and `just test-gui-preview`
-previews them with Hugo. `just test-gui-writes` tests plans and publishing. The
-service does not have those requests yet, so `web/e2e/mock.mjs` stands in for
-them. Only that test uses it.
+previews them with Hugo. `just test-gui-plans` changes
+topics, tags and many posts at once, and undoes it all. `just test-gui-publish`
+tests publishing. The service does not have those requests yet, so
+`web/e2e/mock.mjs` stands in for them. Only that test uses it.
 
 If Javert is restarted on another port, choosing "Open Javert" in the extension
 takes the open tabs along, with the text in them that is not saved. The text goes

@@ -1,6 +1,7 @@
 // Signs the page in. It is opened with a one-time code after the # of its URL,
 // and trades that for a token. The token is kept for this tab only.
 import { Api, ApiError } from '@javert/shared/api';
+import { thisBrowser } from '@javert/shared/browser-name';
 import type { Granted } from '@javert/shared/types';
 
 const KEY = 'javert.token';
@@ -65,7 +66,7 @@ export async function signIn(code: string | null): Promise<void> {
     if (!api.token) tabs.postMessage({ need: true });
     return;
   }
-  const granted = (await api.send<Granted>('POST', '/pairings', { body: { code, name: 'Javert page' } })).data;
+  const granted = (await api.send<Granted>('POST', '/pairings', { body: { code, name: `Javert in ${thisBrowser()}` } })).data;
   use(granted.token);
   tabs.postMessage({ token: granted.token });
 }

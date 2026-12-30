@@ -27,6 +27,7 @@ const Production = "production"
 const (
 	defaultContentDir = "content"
 	defaultLanguage   = "en"
+	defaultPagerPath  = "page"
 )
 
 // ConfigDir is the folder at the root of a site for config in several files.
@@ -88,6 +89,9 @@ type Config struct {
 	DefaultLanguage string
 	// Permalinks holds the config's permalinks section as JSON, or "".
 	Permalinks string
+	// PagerPath is the part of a URL before the number of a list's later parts,
+	// as in /news/page/2/.
+	PagerPath string
 	// Warnings lists settings that are not supported.
 	Warnings []string
 	ignore   []*regexp.Regexp
@@ -109,6 +113,7 @@ func Load(ctx context.Context, store sitefiles.Store, environment string) (c *Co
 		BaseURL:         text(settings["baseurl"]),
 		DefaultLanguage: strings.ToLower(cmp.Or(text(settings["defaultcontentlanguage"]), defaultLanguage)),
 	}
+	c.readPagerPath(settings)
 	c.readRoots(settings)
 	c.readTaxonomies(settings)
 	err = c.readIgnored(settings)
@@ -454,6 +459,13 @@ func (c *Config) Holds(r Root, rel string) (holds bool) {
 	holds = true
 end:
 	return holds
+}
+
+// readPagerPath reads where the later parts of a list are. The setting had
+// another name before Hugo 0.128.
+func (c *Config) readPagerPath(settings table) {
+	pagination, _ := section(settings, "pagination")
+	c.PagerPath = strings.Trim(cmp.Or(text(pagination["path"]), text(settings["paginatepath"]), defaultPagerPath), "/")
 }
 
 func section(t table, name string) (s table, ok bool) {

@@ -6,6 +6,8 @@ export type Request =
   | { do: 'status' }
   | { do: 'pair'; code: string; name: string }
   | { do: 'open' }
+  /** Without a site, all of them are asked. */
+  | { do: 'edit'; url: string; site?: string }
   | { do: 'unpair' };
 
 /** Whether the extension is paired, and whether Javert answers. */
@@ -20,7 +22,8 @@ export interface Failure {
   detail: string;
 }
 
-export type Answer = { ok: true; status: Status } | { ok: false; failure: Failure };
+/** choices are the sites that the page can belong to, if the user has to say which. */
+export type Answer = { ok: true; status: Status; choices?: string[] } | { ok: false; failure: Failure };
 
 export function failureOf(e: unknown): Failure {
   if (e instanceof ApiError) return { code: e.code, message: e.message, detail: e.detail };

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
-import { checks, chrome, javert, makeSite, PORTS, REPO, sleep, take, tempFolder } from './lib.mjs';
+import { checks, chrome, javert, makeSite, PORTS, REPO, sleep, take, tempFolder, until } from './lib.mjs';
 
 const built = join(REPO, 'web/extension/.output/chrome-mv3');
 if (!existsSync(built)) throw new Error('build the extension first, with `just extension`');
@@ -20,8 +20,13 @@ let impostor;
 try {
   j.run('site', 'add', makeSite(join(temp.dir, 'made'), {
     'hugo.yaml': 'baseURL: https://made.test/\ntitle: Made\n',
-    'content/one.md': '---\ntitle: One\ndate: 2025-01-02\n---\nText.\n',
+    'content/one.md': '---\ntitle: One\ndate: 2025-01-02\ntags: [Good]\n---\nText.\n',
+    'content/data/_content.gotmpl': '{{ .AddPage (dict "path" "item" "title" "Item" "kind" "page") }}',
   }), '--name', 'made');
+  j.run('site', 'add', makeSite(join(temp.dir, 'second'), {
+    'hugo.yaml': 'baseURL: https://second.test/\ntitle: Second\n',
+    'content/one.md': '---\ntitle: Another one\n---\nText.\n',
+  }), '--name', 'second');
   await j.start();
   browser = await chrome(temp.dir, { headless });
   console.log(await browser.version());
@@ -69,8 +74,8 @@ try {
     throw new Error('the GUI does not open');
   };
   let gui = await openGUI();
-  await gui.see('One');
-  check('the popup opens the GUI, signed in, at the only site', true);
+  await gui.see('Your sites');
+  check('the popup opens the GUI, signed in', true);
   check('the code is gone from the address', !(await gui.run('location.href')).includes('code'), await gui.run('location.href'));
   check('the GUI and the extension are told apart', /yes\s/.test(j.run('pair', 'list')) && !j.run('pair', 'list').includes('http://127.0.0.1'));
   await gui.close();
@@ -83,11 +88,75 @@ try {
     await real.see('Open Javert');
     if (shots) await real.screenshot(join(shots, 'popup-real.png'));
     await real.run('document.querySelector("button.main").click()').catch(() => {});
-    gui = await browser.find('page', /^http:\/\/127\.0\.0\.1:\d+\/.*made/);
-    await gui.see('One');
+    gui = await browser.find('page', /^http:\/\/127\.0\.0\.1:\d+\//);
+    await gui.see('Your sites');
     check('the real popup opens the GUI too', true);
     await gui.close();
   }
+
+  // "Edit this page", from pages that a small server shows as the live site and as a preview.
+  const pages = http.createServer((_, reply) => reply.end('<!doctype html><title>Live</title><h1>A page</h1>'));
+  await new Promise((r) => pages.listen(0, 'localhost', r));
+  const preview = `http://localhost:${pages.address().port}`;
+  const helper = await browser.open(page('popup'), { width: 272, height: 200 });
+  const edit = async (url, site) => {
+    const known = new Set((await browser.targets()).map((t) => t.targetId));
+    const answer = await helper.run(`chrome.runtime.sendMessage(${JSON.stringify({ do: 'edit', url, site })})`);
+    const opened = (await browser.targets()).find((t) => t.type === 'page' && !known.has(t.targetId));
+    return { answer, tab: opened && (await browser.attach(opened.targetId)) };
+  };
+  let e = await edit('https://made.test/one/?from=mail#top');
+  await e.tab.until('the editor', 'document.querySelector("[name=title]")?.value === "One"');
+  check('a live page opens in the editor', true);
+  await e.tab.close();
+  for (const [url, title, more] of [
+    ['https://made.test/', 'This page cannot be edited as a whole', '1 post you can edit'],
+    ['https://made.test/tags/good/', 'This page cannot be edited as a whole', '1 post you can edit'],
+    ['https://made.test/tags/', 'This page cannot be edited as a whole', 'See tags'],
+    ['https://made.test/data/item/', 'This page is generated', 'cannot be edited in Javert'],
+    ['https://made.test/nothing/', 'Javert did not find this page', 'Look for it under Posts'],
+    ['https://made.test/index.xml', 'This is not a page', 'a feed'],
+  ]) {
+    e = await edit(url);
+    await e.tab.see(title);
+    await e.tab.see(more);
+    check(`${url}: ${title}`, true);
+    if (shots && url.endsWith('/good/')) await e.tab.screenshot(join(shots, 'at-list.png'));
+    await e.tab.close();
+  }
+  e = await edit('https://other.test/one/');
+  check('a page of no site is not opened', !e.tab && e.answer.failure?.code === 'no_site', e.answer);
+  e = await edit(`${preview}/one/`);
+  check('a preview that several sites could have asks which', !e.tab && e.answer.choices?.join() === 'made,second', e.answer);
+  e = await edit(`${preview}/one/`, 'second');
+  await e.tab.until('the editor', 'document.querySelector("[name=title]")?.value === "Another one"');
+  check('and opens the one that was chosen', true);
+  await e.tab.close();
+  e = await edit(`${preview}/tags/good/`);
+  await e.tab.see('1 post you can edit');
+  check('a preview that one site has does not ask', true);
+  await e.tab.close();
+  await helper.close();
+  // The extension's button itself, as a click on it would do.
+  const live = await browser.open(`${preview}/tags/good/`);
+  await live.see('A page');
+  await browser.send('Target.activateTarget', { targetId: live.targetId });
+  const itsTab = (await browser.targets()).find((t) => t.type === 'tab' && t.url.startsWith(preview));
+  const triggered = await browser.send('Extensions.triggerAction', { id, targetId: itsTab?.targetId ?? '' }).then(() => true, (error) => error.message);
+  if (triggered === true) {
+    const real = await browser.find('page', /popup\.html$/);
+    await real.see('Edit this page');
+    if (shots) await real.screenshot(join(shots, 'popup-edit.png'));
+    const known = new Set((await browser.targets()).map((t) => t.targetId));
+    await real.run('document.querySelector("button.main").click()').catch(() => {});
+    const opened = await until('the GUI', async () => (await browser.targets()).find((t) => t.type === 'page' && !known.has(t.targetId) && t.url.startsWith('http://127')));
+    e.tab = await browser.attach(opened.targetId);
+    await e.tab.see('This page cannot be edited as a whole');
+    check('the extension’s button sees the page’s address, and edits it', true);
+    await e.tab.close();
+  } else console.log(`     the button itself was not tried: ${triggered}`);
+  await live.close();
+  pages.close();
 
   // The service moves, and another program takes its old port.
   const old = j.port;
@@ -99,17 +168,17 @@ try {
     reply.end(JSON.stringify({ proof: 'A'.repeat(43), items: [] }));
   });
   await new Promise((r) => impostor.listen(old, '127.0.0.1', r));
-  const last = PORTS.at(-1);
-  letGo = await take(PORTS.filter((p) => p !== last));
   await j.start();
   check('Javert is on another port', j.port !== old, `${old}, then ${j.port}`);
   gui = await openGUI();
-  await gui.see('One');
+  await gui.see('Your sites');
   check('it is found there', (await gui.run('location.port')) === String(j.port));
   check('the program on the old port was asked for a proof, and never sent the token',
     heard.length > 0 && heard.every((h) => h.url.startsWith('/api/v1/identity?') && !h.headers.authorization), `${heard.length} requests`);
 
   // It moves once more, while the GUI is open with text that is not saved.
+  await gui.run('location.hash = "#/sites/made/pages"');
+  await gui.until('the list', 'document.querySelector(".list td a[href*=pages]")');
   await gui.run('document.querySelector(".list td a[href*=pages]").click()');
   await gui.until('the editor', 'document.querySelector(".body")');
   await gui.run('(() => { const b = document.querySelector(".body"); b.focus(); b.setSelectionRange(0, 0); })()');
@@ -120,8 +189,8 @@ try {
   const off = browser.onDialog(gui, () => { dialogs++; return true; });
   const before = j.port;
   await j.stop();
-  await letGo();
-  letGo = await take([last]);
+  // A program that accepts connections there, and says nothing.
+  letGo = await take([before]);
   await j.start();
   const tabsBefore = (await browser.targets()).filter((t) => t.type === 'page').length;
   const opener = await browser.open(page('popup'), { width: 272, height: 200 });
