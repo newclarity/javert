@@ -70,6 +70,10 @@ test-gui-publish shots="":
 test-gui-links shots="":
     node web/e2e/links.mjs {{shots}}
 
+# Use a site with several languages, and edits made straight in the database, in the GUI
+test-gui-edges:
+    node web/e2e/edges.mjs
+
 # Build the browser extension, into web/extension/.output
 extension: web-packages
     cd web && npm run build:extension

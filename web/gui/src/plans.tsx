@@ -212,6 +212,14 @@ function Changes({ site, query }: { site: Site; query: URLSearchParams }) {
           </tbody>
         </table>
       )}
+      {!site.unsaved_edits && (
+        // The service notices such edits only when it reads the site's files or
+        // is asked to change something, so this is always here.
+        <p class="quiet">
+          Did you edit the site’s database with another program?{' '}
+          <button disabled={planner.busy} onClick={() => planner.plan({ kind: 'database_edits' })}>Show those edits</button>
+        </p>
+      )}
       <Pager total={list.data?.total ?? 0} offset={offset} limit={CHANGES} go={(offset) => replaceQuery(['sites', site.name, 'history'], { offset })} />
     </main>
   );
