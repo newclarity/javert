@@ -103,7 +103,7 @@ func (s Source) ask(ctx context.Context, temp string, edits []sitefiles.Edit) (p
 	if err != nil {
 		goto end
 	}
-	data, err = findList(filepath.Join(temp, "public"))
+	data, err = findList(filepath.Join(temp, "public"), listName)
 	if err != nil {
 		goto end
 	}
@@ -120,11 +120,27 @@ type config struct {
 	BuildFuture  bool `json:"buildfuture"`
 	BuildExpired bool `json:"buildexpired"`
 	Theme        any  `json:"theme"`
-	Module       struct {
+
+	BaseURL         string         `json:"baseurl"`
+	CacheDir        string         `json:"cachedir"`
+	DefaultLanguage string         `json:"defaultcontentlanguage"`
+	Languages       map[string]any `json:"languages"`
+
+	Module struct {
+		// Mounts are the site's own, or else those that Hugo has by default.
 		Mounts       []map[string]any `json:"mounts"`
 		Imports      []any            `json:"imports"`
 		Replacements any              `json:"replacements"`
 	} `json:"module"`
+}
+
+// languages returns the names of the site's languages, in lowercase.
+func (c config) languages() (names []string) {
+	names = []string{strings.ToLower(c.DefaultLanguage)}
+	for name := range c.Languages {
+		names = append(names, strings.ToLower(name))
+	}
+	return names
 }
 
 func (s Source) readConfig(ctx context.Context) (site config, err error) {
@@ -243,13 +259,13 @@ func (s Source) run(ctx context.Context, args ...string) (out []byte, err error)
 	return out, err
 }
 
-// findList reads the list that the module published. Its folder depends on
+// findList reads the list that a module published under name. Its folder depends on
 // the site's languages.
-func findList(public string) (data []byte, err error) {
+func findList(public, list string) (data []byte, err error) {
 	var found string
 
 	err = filepath.WalkDir(public, func(name string, e fs.DirEntry, err error) error {
-		if err == nil && e.Name() == listName+".json" {
+		if err == nil && e.Name() == list+".json" {
 			found = name
 			err = fs.SkipAll
 		}

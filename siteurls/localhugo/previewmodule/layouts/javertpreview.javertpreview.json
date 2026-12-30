@@ -1,0 +1,12 @@
+{{- /* What Hugo has made of the open drafts, a JSON object per line. */ -}}
+{{- range $name := .Params.names -}}
+  {{- range hugo.Sites -}}
+    {{- with .GetPage $name -}}
+      {{- $url := .RelPermalink -}}
+      {{- $build := or .Params.build .Params._build -}}
+      {{- if reflect.IsMap $build }}{{ if eq (lower (string (or $build.render ""))) "link" }}{{ $url = "" }}{{ end }}{{ end -}}
+      {{- $file := "" }}{{ with .File }}{{ $file = .Filename }}{{ end -}}
+      {{- dict "file" $file "url" $url "revision" .Params.javertpreview "multihost" hugo.IsMultihost | jsonify }}
+{{ end -}}
+  {{- end -}}
+{{- end -}}
