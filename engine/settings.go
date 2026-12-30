@@ -28,6 +28,26 @@ type Settings struct {
 	// PublishGrace is how long after a page was first published it can still
 	// be deleted or made a draft, such as 4h or 30m.
 	PublishGrace *Duration `yaml:"publish_grace"`
+	// Publish says how the site is published. A site that is deployed when a
+	// branch of its Git repository is pushed needs none of it.
+	Publish PublishSettings `yaml:"publish"`
+}
+
+// PublishSettings are for a site that is published in a way of its own.
+type PublishSettings struct {
+	// Check is a command that must succeed before the site is published.
+	Check string `yaml:"check"`
+	// Deploy is a command that publishes the site, in place of a push.
+	Deploy string `yaml:"deploy"`
+	// Commit is false if Javert should not commit what it changed.
+	Commit *bool `yaml:"commit"`
+	// Branch is the one to push to, if Javert cannot tell.
+	Branch string `yaml:"branch"`
+}
+
+// Settings returns the site's settings, as they are in the file now.
+func (s *Site) Settings(ctx context.Context) (Settings, error) {
+	return loadSettings(ctx, s.store)
 }
 
 func loadSettings(ctx context.Context, store sitefiles.Store) (settings Settings, err error) {

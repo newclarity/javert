@@ -1,0 +1,590 @@
+package publish
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mikeschinkel/go-dt"
+
+	"github.com/newclarity/javert/engine"
+	"github.com/newclarity/javert/internal/testgit"
+	"github.com/newclarity/javert/sitefiles"
+)
+
+// TestMain keeps the user's own Git settings out of the tests.
+func TestMain(m *testing.M) {
+	for name, value := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"} {
+		err := os.Setenv(name, value)
+		if err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
+}
+
+const deployFromMain = `name: Site
+on:
+  push: {branches: [main]}
+jobs:
+  build: {steps: [{run: hugo}]}
+  online: {steps: [{uses: actions/deploy-pages@v4}]}
+`
+
+// fixture is a site in a repository, with a bare one in place of the host.
+type fixture struct {
+	*Desk
+	testgit.Repo
+	t    *testing.T
+	host string
+	// changed is what Javert changed, by path from the site's root.
+	changed  map[sitefiles.Path]sitefiles.Content
+	settings engine.PublishSettings
+	history  engine.Publications
+	// prefix is the site's folder in the repository.
+	prefix string
+}
+
+func newFixture(t *testing.T, prefix string, more map[string]string) (f *fixture) {
+	t.Helper()
+	t.Parallel()
+	_, err := exec.LookPath("hugo")
+	if err != nil {
+		t.Skip("Hugo is not installed")
+	}
+	f = &fixture{t: t, host: filepath.Join(t.TempDir(), "host.git"), changed: map[sitefiles.Path]sitefiles.Content{}, prefix: prefix}
+	f.Repo = testgit.New(t, t.TempDir())
+	files := map[string]string{
+		prefix + "hugo.yaml":         "baseURL: https://x.test/sub/\n",
+		prefix + "layouts/all.html":  "{{ .Title }}|{{ .Content }}",
+		prefix + "content/a.md":      "---\ntitle: A\n---\n",
+		prefix + "content/b.md":      "---\ntitle: B\n---\n",
+		prefix + "content/c d.md":    "---\ntitle: C\n---\n",
+		prefix + ".gitignore":        "/public/\n/.javert/\nignored*\n",
+		"notes.txt":                  "Notes.\n",
+		".github/workflows/site.yml": deployFromMain,
+	}
+	for name, text := range more {
+		files[name] = text
+	}
+	for name, text := range files {
+		if text != "" {
+			f.Write(name, text)
+		}
+	}
+	f.Commit(time.Hour)
+	f.Git("init", "-q", "--bare", "-b", "main", f.host)
+	f.Git("remote", "add", "origin", f.host)
+	f.Git("push", "-q", "-u", "origin", "main")
+	f.Desk = NewDesk(Site{
+		Dir: dt.DirPath(filepath.Join(f.Dir, prefix)), Work: dt.DirPath(filepath.Join(t.TempDir(), "work")),
+		Settings:  func(context.Context) (engine.Settings, error) { return engine.Settings{Publish: f.settings}, nil },
+		Changed:   func(context.Context) (map[sitefiles.Path]sitefiles.Content, error) { return f.changed, nil },
+		Published: func(context.Context) (engine.Publications, error) { return f.history, nil },
+		Alone:     func(_ context.Context, do func() error) error { return do() },
+	}, slog.New(slog.DiscardHandler))
+	t.Cleanup(f.Desk.Close)
+	return f
+}
+
+// save changes a file as Javert does. "" deletes it.
+func (f *fixture) save(name, text string) {
+	f.t.Helper()
+	if text == "" {
+		err := os.Remove(filepath.Join(f.Dir, f.prefix, name))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.changed[sitefiles.Path(name)] = sitefiles.Content{}
+		return
+	}
+	f.Write(f.prefix+name, text)
+	f.changed[sitefiles.Path(name)] = sitefiles.FileContent([]byte(text))
+}
+
+// publish publishes, and waits for the end.
+func (f *fixture) publish(agreed Confirmation) (p Publication, err error) {
+	f.t.Helper()
+	p, err = f.Start(f.t.Context(), agreed)
+	if err != nil {
+		return p, err
+	}
+	f.Wait()
+	found, ok := f.Find(p.ID)
+	if !ok {
+		f.t.Fatal("the publication is not there")
+	}
+	if found.State == Running || found.Finished.IsZero() || found.Live {
+		f.t.Errorf("at the end: %+v", found)
+	}
+	left, err := filepath.Glob(filepath.Join(f.Dir, f.prefix, "public"))
+	if err != nil || len(left) > 0 {
+		f.t.Errorf("left in the site: %v, %v", left, err)
+	}
+	return found, nil
+}
+
+func (f *fixture) succeeds(agreed Confirmation) (p Publication) {
+	f.t.Helper()
+	p, err := f.publish(agreed)
+	if err != nil || p.State != Done || p.Reason != "" {
+		f.t.Fatalf("%+v, %v", p, err)
+	}
+	return p
+}
+
+// fails checks that nothing reached the host.
+func (f *fixture) fails(reason Reason, message string) (p Publication) {
+	f.t.Helper()
+	before := f.online("main")
+	p, err := f.publish(Confirmation{})
+	if err != nil || p.State != Failure || p.Reason != reason || !strings.Contains(p.Message, message) {
+		f.t.Fatalf("%+v, %v; want %s, %q", p, err, reason, message)
+	}
+	if f.online("main") != before {
+		f.t.Error("something was published")
+	}
+	return p
+}
+
+// asks checks that the user has to agree, and that nothing happened yet.
+func (f *fixture) asks(agreed Confirmation) (q *Question) {
+	f.t.Helper()
+	online, head, status := f.online("main"), f.Git("rev-parse", "HEAD"), f.Git("status", "--porcelain")
+	p, err := f.publish(agreed)
+	if !errors.As(err, &q) {
+		f.t.Fatalf("no question: %+v, %v", p, err)
+	}
+	if f.online("main") != online || f.Git("rev-parse", "HEAD") != head || f.Git("status", "--porcelain") != status {
+		f.t.Error("something happened before the user agreed")
+	}
+	return q
+}
+
+func (f *fixture) online(branch string) string {
+	f.t.Helper()
+	return f.Git("ls-remote", f.host, "refs/heads/"+branch)
+}
+
+func (f *fixture) wantOnline(file, text string) {
+	f.t.Helper()
+	got := f.Git("--git-dir="+f.host, "show", "main:"+f.prefix+file)
+	if got != strings.TrimSpace(text) {
+		f.t.Errorf("%s is online as %q, want %q", file, got, text)
+	}
+}
+
+func paths(q *Question) (lines []string) {
+	for _, p := range q.Pages {
+		lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s %s %s %s %v", p.Path, p.URL, p.Title, p.Reason, p.Certain)))
+	}
+	return lines
+}
+
+func TestPushesOnlyWhatJavertChanged(t *testing.T) {
+	for _, prefix := range []string{"", "site/"} {
+		t.Run("in "+prefix, func(t *testing.T) {
+			f := newFixture(t, prefix, nil)
+			f.save("content/a.md", "---\ntitle: A2\n---\n")
+			f.save("content/c d.md", "---\ntitle: C2\n---\n")
+			f.save("content/new [1].md", "---\ntitle: New\n---\n")
+			// What the user has going on stays as it is.
+			f.Write(prefix+"content/b.md", "---\ntitle: By hand\n---\n")
+			f.Write("notes.txt", "Staged.\n")
+			f.Git("add", "notes.txt")
+			f.Write("notes.txt", "Staged, and more.\n")
+			f.Write("untracked.txt", "x")
+			before := f.Git("status", "--porcelain", "-uall")
+			p := f.succeeds(Confirmation{})
+			if p.Branch != "main" || p.Pushed == nil || !*p.Pushed || p.Commit != f.Git("rev-parse", "HEAD") || !strings.HasPrefix(f.online("main"), p.Commit) ||
+				!strings.Contains(p.Message, "The host is now building the site") || len(p.LeftOut) > 0 {
+				t.Errorf("%+v", p)
+			}
+			f.wantOnline("content/a.md", "---\ntitle: A2\n---\n")
+			f.wantOnline("content/new [1].md", "---\ntitle: New\n---\n")
+			f.wantOnline("content/b.md", "---\ntitle: B\n---\n")
+			if got := f.Git("show", "--name-only", "--format=%an", "HEAD"); strings.Count(got, "\n") != 4 || !strings.HasPrefix(got, "Ann Author") {
+				t.Errorf("committed: %s", got)
+			}
+			var want []string
+			for line := range strings.Lines(before) {
+				if !strings.Contains(line, "a.md") && !strings.Contains(line, "c d.md") && !strings.Contains(line, "new [1]") {
+					want = append(want, strings.TrimRight(line, "\n"))
+				}
+			}
+			if got := f.Git("status", "--porcelain", "-uall"); got != strings.TrimSpace(strings.Join(want, "\n")) {
+				t.Errorf("the user's changes are now\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+			}
+			if got := f.Git("show", ":notes.txt"); got != "Staged." {
+				t.Errorf("what was staged is now %q", got)
+			}
+			// Again, with nothing new.
+			p = f.succeeds(Confirmation{})
+			if !strings.Contains(p.Message, "nothing to publish") {
+				t.Errorf("%+v", p)
+			}
+		})
+	}
+}
+
+func TestLeavesOutWhatIsNotOnlyJaverts(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	f.save("content/b.md", "---\ntitle: B2\n---\n")
+	f.Write("content/b.md", "---\ntitle: B2, and by hand\n---\n")
+	f.save("content/ignored.md", "---\ntitle: I\n---\n")
+	f.save("content/c d.md", "---\ntitle: C2\n---\n")
+	f.Write("content/c d.md", "---\ntitle: Staged\n---\n")
+	f.Git("add", "content/c d.md")
+	f.Write("content/c d.md", "---\ntitle: C2\n---\n")
+	p := f.succeeds(Confirmation{})
+	got := []string{}
+	for _, l := range p.LeftOut {
+		got = append(got, l.Path+": "+l.Reason)
+	}
+	want := []string{"content/b.md: it was changed outside Javert since, and that is not committed", "content/c d.md: another version of it is staged for a commit",
+		"content/ignored.md: a .gitignore file leaves it out of the repository"}
+	if !slices.Equal(got, want) || !strings.Contains(p.Message, "3 files that Javert changed were left out") {
+		t.Errorf("%q, %s", got, p.Message)
+	}
+	f.wantOnline("content/a.md", "---\ntitle: A2\n---\n")
+	f.wantOnline("content/b.md", "---\ntitle: B\n---\n")
+}
+
+func TestWorkBranch(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.Git("checkout", "-q", "-b", "dev")
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	p := f.succeeds(Confirmation{})
+	if p.Branch != "main" || !strings.HasPrefix(f.online("main"), p.Commit) || f.online("dev") != "" {
+		t.Errorf("%+v, dev is %q", p, f.online("dev"))
+	}
+	if f.Git("rev-parse", "main") != p.Commit || f.Git("branch", "--show-current") != "dev" {
+		t.Error("main on this computer did not follow")
+	}
+	// main has a commit of its own on this computer, which is not Javert's
+	// affair.
+	f.Git("checkout", "-q", "main")
+	f.Git("commit", "-q", "--allow-empty", "-m", "Mine")
+	own := f.Git("rev-parse", "main")
+	f.Git("checkout", "-q", "dev")
+	f.save("content/a.md", "---\ntitle: A3\n---\n")
+	p = f.succeeds(Confirmation{})
+	if f.Git("rev-parse", "main") != own || !strings.HasPrefix(f.online("main"), p.Commit) {
+		t.Error("the user's own commit on main is gone")
+	}
+}
+
+func TestStopsWhenTheRemoteIsAhead(t *testing.T) {
+	f := newFixture(t, "", nil)
+	other := testgit.Clone(t, f.host)
+	other.Write("content/z.md", "x\n")
+	other.Commit(0)
+	other.Git("push", "-q", f.host, "HEAD:main")
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	head := f.Git("rev-parse", "HEAD")
+	f.fails(Behind, "has 1 commits that this computer does not have in main. Get them with `git pull`")
+	if f.Git("rev-parse", "HEAD") != head {
+		t.Error("something was committed")
+	}
+	// From another branch.
+	f.Git("checkout", "-q", "-b", "dev")
+	f.fails(Behind, "Merge them into dev")
+}
+
+func TestAsksAboutCommitsByOthers(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.Write("notes.txt", "More.\n")
+	f.Commit(time.Minute)
+	first := f.Git("rev-parse", "HEAD")
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	q := f.asks(Confirmation{})
+	if len(q.Commits) != 1 || q.Commits[0].ID != first || q.Commits[0].Author != "Ann Author" || q.Commits[0].Subject != "Commit" ||
+		time.Since(q.Commits[0].Date) > time.Hour || len(q.Pages) > 0 {
+		t.Errorf("%+v", q)
+	}
+	// One more came in between.
+	f.Git("commit", "-q", "--allow-empty", "-m", "Second", "--only")
+	q = f.asks(Confirmation{Commits: []string{first}})
+	if len(q.Commits) != 2 {
+		t.Errorf("%+v", q)
+	}
+	f.succeeds(Confirmation{Commits: []string{q.Commits[1].ID, q.Commits[0].ID}})
+}
+
+func TestAsksAboutPagesThatWouldDisappear(t *testing.T) {
+	f := newFixture(t, "", map[string]string{
+		"content/d.md": "---\ntitle: D\n---\n", "content/e.md": "---\ntitle: E\n---\n", "content/f.md": "---\ntitle: F\n---\n",
+		"content/g.md": "---\ntitle: G\n---\n", "content/hidden.md": "---\ntitle: H\ndraft: true\n---\n", "content/tags/x/_index.md": "---\ntitle: X\n---\n",
+		"content/t.md": "---\ntags: [x]\n---\n", "content/arch.md": "---\ntitle: Arch\n---\n"})
+	f.save("content/a.md", "")
+	f.save("content/b.md", "---\ntitle: B\ndraft: \"true\"\n---\n")
+	f.save("content/c d.md", "---\ntitle: C\ndate: 2999-01-01\n---\n")
+	// Moved, with a redirect and without.
+	f.save("content/d.md", "---\ntitle: D\nurl: /new-d/\naliases: [/d/]\n---\n")
+	f.save("content/e.md", "---\ntitle: E\nurl: /new-e/\n---\n")
+	f.save("content/f.md", "")
+	f.save("content/moved/f.md", "---\ntitle: F\naliases: [/f/]\n---\n")
+	f.save("content/hidden.md", "")
+	// Hugo makes the page of a term without a file too.
+	f.save("content/tags/x/_index.md", "")
+	f.save("content/arch.md", "---\ntitle: Arch\narchived: true\n---\n")
+	q := f.asks(Confirmation{})
+	want := []string{"content/a.md /sub/a/ A deleted true", "content/b.md /sub/b/ B draft true", "content/c d.md /sub/c-d/ C future true", "content/e.md /sub/e/ E moved true"}
+	if got := paths(q); !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	agreed := Confirmation{Removed: []string{"content/a.md", "content/b.md", "content/c d.md", "content/e.md"}}
+	// The list changes before the user agrees.
+	f.save("content/g.md", "")
+	q = f.asks(agreed)
+	if len(q.Pages) != 5 {
+		t.Errorf("%q", paths(q))
+	}
+	agreed.Removed = append(agreed.Removed, "content/g.md")
+	f.succeeds(agreed)
+	// They are gone now, so nobody is asked again.
+	f.save("content/t.md", "---\ntags: [x, y]\n---\n")
+	f.succeeds(Confirmation{})
+}
+
+func TestLiveVersionThatHugoCannotRead(t *testing.T) {
+	f := newFixture(t, "", map[string]string{"content/bad.md": "---\ntitle: [\n---\n"})
+	f.history = engine.Publications{Pages: map[sitefiles.Path]engine.Publication{"content/old.md": {State: engine.PublishUnknown}, "content/b.md": {State: engine.PublishedOnce}}}
+	f.save("content/bad.md", "---\ntitle: Good\n---\n")
+	q := f.asks(Confirmation{})
+	if got := paths(q); !slices.Equal(got, []string{"content/old.md   deleted false"}) {
+		t.Errorf("%q", got)
+	}
+	f.succeeds(Confirmation{Removed: []string{"content/old.md"}})
+}
+
+func TestBuildFails(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.save("content/a.md", "Text.\n\n{{< nothing >}}\n")
+	head := f.Git("rev-parse", "HEAD")
+	p := f.fails(BuildFailed, "could not build")
+	if p.Step != StepBuild || !strings.Contains(p.Output, `"content/a.md:3:1"`) || !strings.Contains(p.Output, `shortcode "nothing" not found`) || strings.Contains(p.Output, "javert-publish") {
+		t.Errorf("%+v", p)
+	}
+	if f.Git("rev-parse", "HEAD") != head {
+		t.Error("something was committed")
+	}
+}
+
+// TestBuildsWhatWouldBeOnline: a file that the user has not committed would
+// not be there either.
+func TestBuildsWhatWouldBeOnline(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.save("content/a.md", "Text.\n\n{{< mine >}}\n")
+	f.Write("layouts/_shortcodes/mine.html", "x")
+	f.fails(BuildFailed, "could not build")
+}
+
+func TestPushFailsAndIsTriedAgain(t *testing.T) {
+	f := newFixture(t, "", nil)
+	hook := filepath.Join(f.host, "hooks", "pre-receive")
+	err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'closed for today' >&2\nexit 1\n"), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	head := f.Git("rev-parse", "HEAD")
+	p := f.fails(PushFailed, "The changes are committed on this computer, in main")
+	if p.Step != StepPush || !strings.Contains(p.Output, "closed for today") || p.Commit == head || p.Commit != f.Git("rev-parse", "HEAD") {
+		t.Errorf("%+v", p)
+	}
+	err = os.Remove(hook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := f.succeeds(Confirmation{})
+	if again.Commit != p.Commit {
+		t.Error("another commit was made")
+	}
+	f.wantOnline("content/a.md", "---\ntitle: A2\n---\n")
+}
+
+func TestWhatTheRepositoryLacks(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change  func(f *fixture)
+		reason  Reason
+		message string
+	}{
+		"no remote": {func(f *fixture) { f.Git("remote", "remove", "origin") }, NoRemote, "publish.deploy"},
+		"several remotes": {func(f *fixture) {
+			f.Git("remote", "rename", "origin", "a")
+			f.Git("remote", "add", "b", f.host)
+			f.Git("config", "--unset", "branch.main.remote")
+		}, NoRemote, "several remotes"},
+		"detached":          {func(f *fixture) { f.Git("checkout", "-q", "--detach") }, NoBranch, "no branch checked out"},
+		"in a merge":        {func(f *fixture) { f.Write(".git/MERGE_HEAD", f.Git("rev-parse", "HEAD")+"\n") }, RepositoryBusy, "a merge"},
+		"nobody":            {func(f *fixture) { f.Git("config", "--unset", "user.email") }, NoIdentity, "user.email"},
+		"two branches":      {func(f *fixture) { f.commitWorkflow(strings.Replace(deployFromMain, "[main]", "[main, live]", 1)) }, DeployBranchUnknown, "publish.branch"},
+		"no such branch":    {func(f *fixture) { f.settings.Branch = "live" }, DeployBranchUnknown, "no branch live"},
+		"host unreachable":  {func(f *fixture) { f.Git("remote", "set-url", "origin", filepath.Join(f.host, "gone")) }, Unreachable, "could not be reached"},
+		"commit hook fails": {func(f *fixture) { f.hook("pre-commit", "echo 'not like this' >&2; exit 1") }, CommitFailed, "could not commit"},
+		"commit hook edits": {func(f *fixture) { f.hook("pre-commit", "echo x >> content/a.md; git add content/a.md") }, CommitFailed, "hook"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "", nil)
+			f.save("content/a.md", "---\ntitle: A2\n---\n")
+			f.save("content/new.md", "---\ntitle: New\n---\n")
+			tt.change(f)
+			status := f.Git("status", "--porcelain")
+			f.fails(tt.reason, tt.message)
+			if now := f.Git("status", "--porcelain"); name != "commit hook edits" && now != status {
+				t.Errorf("the repository was %q and is %q", status, now)
+			}
+		})
+	}
+	t.Run("no repository", func(t *testing.T) {
+		f := newFixture(t, "", nil)
+		err := os.Rename(filepath.Join(f.Dir, ".git"), filepath.Join(t.TempDir(), "git"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := f.publish(Confirmation{})
+		if err != nil || p.Reason != NoRepository || !strings.Contains(p.Message, "publish.deploy") {
+			t.Errorf("%+v, %v", p, err)
+		}
+	})
+}
+
+func (f *fixture) hook(name, script string) {
+	f.t.Helper()
+	err := os.WriteFile(filepath.Join(f.Dir, ".git", "hooks", name), []byte("#!/bin/sh\n"+script+"\n"), 0o755)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// commitWorkflow changes the workflow, here and on the host.
+func (f *fixture) commitWorkflow(text string) {
+	f.t.Helper()
+	f.Write(".github/workflows/site.yml", text)
+	f.Git("commit", "-q", "-m", "Workflow", ".github")
+	f.Git("push", "-q", "origin", "main")
+}
+
+func TestOwnCommands(t *testing.T) {
+	f := newFixture(t, "", nil)
+	target := t.TempDir()
+	f.settings = engine.PublishSettings{Check: "test -f \"$JAVERT_PUBLIC/a/index.html\" && git diff --quiet HEAD -- content && echo checked", Deploy: "cp -R \"$JAVERT_PUBLIC/.\" '" + target + "' && git push -q origin main"}
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	p := f.succeeds(Confirmation{})
+	text, err := os.ReadFile(filepath.Join(target, "a", "index.html"))
+	if err != nil || !strings.HasPrefix(string(text), "A2|") || p.Step != StepDeploy || !*p.Pushed || !strings.Contains(p.Output, "\nchecked\n") {
+		t.Errorf("%s, %v, %+v", text, err, p)
+	}
+	// A command that succeeds without publishing the changes.
+	f.settings.Deploy = "true"
+	f.save("content/a.md", "---\ntitle: A3\n---\n")
+	p = f.succeeds(Confirmation{})
+	if *p.Pushed || !strings.Contains(p.Message, "does not have the changes, so they may not be online") {
+		t.Errorf("%+v", p)
+	}
+	f.settings.Check = "echo wrong; exit 3"
+	f.save("content/a.md", "---\ntitle: A4\n---\n")
+	p = f.fails(CheckFailed, "own check failed")
+	if !strings.Contains(p.Output, "wrong\n") || p.Step != StepCheck {
+		t.Errorf("%+v", p)
+	}
+	f.settings = engine.PublishSettings{Deploy: "exit 1"}
+	f.fails(DeployFailed, "deploy command failed")
+	// Javert does not commit.
+	f.settings = engine.PublishSettings{Deploy: "true", Commit: new(false)}
+	f.save("content/a.md", "---\ntitle: A5\n---\n")
+	head := f.Git("rev-parse", "HEAD")
+	p = f.succeeds(Confirmation{})
+	if f.Git("rev-parse", "HEAD") != head || p.Pushed != nil || len(p.LeftOut) != 1 || !strings.Contains(p.Message, "cannot tell") {
+		t.Errorf("%+v", p)
+	}
+}
+
+func TestWithoutGit(t *testing.T) {
+	f := newFixture(t, "", nil)
+	err := os.Rename(filepath.Join(f.Dir, ".git"), filepath.Join(t.TempDir(), "git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	f.settings.Deploy = "cp -R \"$JAVERT_PUBLIC/.\" '" + target + "'"
+	f.history = engine.Publications{Incomplete: "no Git", Pages: map[sitefiles.Path]engine.Publication{
+		"content/a.md": {State: engine.PublishUnknown}, "content/gone.md": {State: engine.PublishUnknown}, "content/b.md": {State: engine.PublishedOnce}, "content/never.md": {State: engine.NeverPublished}}}
+	f.save("content/b.md", "---\ntitle: B\ndraft: true\n---\n")
+	p, err := f.Start(t.Context(), Confirmation{})
+	var q *Question
+	if !errors.As(err, &q) || !slices.Equal(paths(q), []string{"content/b.md /sub/b/ B draft true", "content/gone.md   deleted false"}) || q.Incomplete != "no Git" {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	agreed := Confirmation{Removed: []string{"content/b.md", "content/gone.md"}}
+	_, err = f.Start(t.Context(), agreed)
+	if !errors.As(err, &q) {
+		t.Errorf("the gap in the history was not asked about: %v", err)
+	}
+	agreed.Incomplete = true
+	for _, c := range []Confirmation{agreed, {}} {
+		p, err = f.publish(c)
+		if err != nil || p.State != Done || p.Pushed != nil || !strings.Contains(p.Message, "cannot tell") {
+			t.Errorf("%+v, %v", p, err)
+		}
+	}
+	_, err = os.Stat(filepath.Join(target, "a", "index.html"))
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestOneAtATimeAndStopping(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.settings.Check = "sleep 60 & sleep 60"
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	p, err := f.Start(t.Context(), Confirmation{})
+	if err != nil || p.State != Running {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	_, err = f.Start(t.Context(), Confirmation{})
+	if id, _ := ErrValue[string](err, "id"); !errors.Is(err, ErrAlready) || id != p.ID {
+		t.Errorf("a second one: %v", err)
+	}
+	// Another program, such as the command line.
+	_, err = NewDesk(f.site, slog.New(slog.DiscardHandler)).Start(t.Context(), Confirmation{})
+	if !errors.Is(err, ErrAlready) {
+		t.Errorf("from another program: %v", err)
+	}
+	started := time.Now()
+	f.Close()
+	p, _ = f.Find(p.ID)
+	if p.State != Failure || p.Reason != Stopped || time.Since(started) > 10*time.Second {
+		t.Errorf("after %v: %+v", time.Since(started), p)
+	}
+}
+
+// TestCutOff: whoever asked goes away while the site is built.
+func TestCutOff(t *testing.T) {
+	f := newFixture(t, "", nil)
+	f.save("content/a.md", "---\ntitle: A2\n---\n")
+	head, online := f.Git("rev-parse", "HEAD"), f.online("main")
+	for _, after := range []time.Duration{0, 30 * time.Millisecond, 100 * time.Millisecond} {
+		ctx, cancel := context.WithTimeout(t.Context(), after)
+		_, err := f.Start(ctx, Confirmation{})
+		cancel()
+		if err == nil {
+			t.Skip("this computer is too fast")
+		}
+		f.Wait()
+	}
+	if f.Git("rev-parse", "HEAD") != head || f.online("main") != online {
+		t.Error("something was committed or published")
+	}
+	f.succeeds(Confirmation{})
+}

@@ -1,0 +1,49 @@
+package publish
+
+// Reason says, for a program, why a publication failed.
+type Reason string
+
+const (
+	BuildFailed         Reason = "build_failed"
+	NoRepository        Reason = "no_repository"
+	NoRemote            Reason = "no_remote"
+	NoBranch            Reason = "no_branch"
+	RepositoryBusy      Reason = "repository_busy"
+	DeployBranchUnknown Reason = "deploy_branch_unknown"
+	Behind              Reason = "behind"
+	NoIdentity          Reason = "no_identity"
+	SignInFailed        Reason = "sign_in_failed"
+	Unreachable         Reason = "unreachable"
+	CommitFailed        Reason = "commit_failed"
+	CheckFailed         Reason = "check_failed"
+	PushFailed          Reason = "push_failed"
+	DeployFailed        Reason = "deploy_failed"
+	ChangedMeanwhile    Reason = "changed_meanwhile"
+	Stopped             Reason = "stopped"
+	// Failed is for what has no reason of its own.
+	Failed Reason = "failed"
+)
+
+// Refused is a publication that cannot go on.
+type Refused struct {
+	Reason Reason
+	// Message says what is wrong, and what the user can do, in plain words.
+	Message string
+	Cause   error
+}
+
+// Error implements error.
+func (r *Refused) Error() (text string) {
+	text = r.Message
+	if r.Cause != nil {
+		text += ": " + r.Cause.Error()
+	}
+	return text
+}
+
+// Unwrap returns the cause.
+func (r *Refused) Unwrap() error { return r.Cause }
+
+func refuse(reason Reason, message string, cause error) error {
+	return &Refused{Reason: reason, Message: message, Cause: cause}
+}

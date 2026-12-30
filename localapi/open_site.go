@@ -11,6 +11,7 @@ import (
 
 	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/preview"
+	"github.com/newclarity/javert/publish"
 	"github.com/newclarity/javert/sitefiles/localdir"
 	"github.com/newclarity/javert/sitehistory/localgit"
 	"github.com/newclarity/javert/sitelist"
@@ -42,7 +43,9 @@ type openSite struct {
 	scrub    scrubber
 	// previews shows pages with edits that are not saved.
 	previews *preview.Site
-	log      *slog.Logger
+	// publisher puts the site online.
+	publisher *publish.Desk
+	log       *slog.Logger
 	// hugo limits how many run at once. It is shared by all sites.
 	hugo chan struct{}
 
@@ -336,6 +339,7 @@ func notReady(state State) *Problem {
 // close waits until nobody uses the site, and closes it.
 func (s *openSite) close() (err error) {
 	s.end()
+	s.publisher.Close()
 	s.loading.Lock()
 	s.mu.Lock()
 	s.closed = true

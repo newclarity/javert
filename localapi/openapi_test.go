@@ -542,6 +542,9 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 		t.Errorf("the keys are %v", keys)
 	}
 	p.do("GET", "/sites/ice/changes")
+	// There is a file that Hugo cannot read, so nothing is published.
+	publication := p.publish("{}")
+	p.do("GET", "/sites/ice/publications/"+publication.json["id"].(string))
 	if r := p.do("POST", "/sites/ice/load"); len(r.json["problems"].([]any)) != 1 {
 		t.Errorf("the broken file is not in %s", r.text)
 	}

@@ -35,6 +35,8 @@ const (
 	CodeNoRedirect         = "no_redirect"
 	CodeNoTaxonomy         = "taxonomy_not_configured"
 	CodeURLsUnknown        = "urls_unknown"
+	CodeNeedsConfirmation  = "needs_confirmation"
+	CodeAlreadyPublishing  = "already_publishing"
 	CodeWrongHost          = "wrong_host"
 	CodeSiteUnreadable     = "site_unreadable"
 	CodeInternal           = "internal"
@@ -87,6 +89,8 @@ var problemKinds = map[string]problemKind{
 	CodeNoRedirect:         {http.StatusConflict, "No redirect can be made from an address that goes away"},
 	CodeNoTaxonomy:         {http.StatusBadRequest, "The site's Hugo config has no such taxonomy"},
 	CodeURLsUnknown:        {http.StatusServiceUnavailable, "Hugo could not be asked for the site's addresses"},
+	CodeNeedsConfirmation:  {http.StatusConflict, "The user has to agree to something first"},
+	CodeAlreadyPublishing:  {http.StatusConflict, "The site is being published already"},
 	CodeTooLarge:           {http.StatusRequestEntityTooLarge, "The request is too large"},
 	CodeWrongHost:          {http.StatusMisdirectedRequest, "The request is for another host"},
 	CodeSiteUnreadable:     {http.StatusUnprocessableEntity, "The site cannot be read"},

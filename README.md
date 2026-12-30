@@ -21,7 +21,8 @@ bin/javert serve
 
 Adding a site changes nothing in its folder. In another terminal, `javert pair`
 shows a one-time code that lets a browser extension in, and `javert pair list`
-and `javert pair remove` manage what was let in. `javert help` shows the rest.
+and `javert pair remove` manage what was let in. `javert publish` puts a site online,
+as [docs/api.md](docs/api.md#publishing) describes. `javert help` shows the rest.
 
 ## Changing pages from the command line
 
@@ -158,6 +159,8 @@ and permissions back, and the page its id.
 | `pageedit` | Creates, changes and deletes pages and their files, by the same rules for the service and the commands. |
 | `localapi` | The service. |
 | `webui` | The GUI's pages, as built from `web/gui`. |
+| `preview` | Shows pages with edits that are not saved, in a Hugo server that keeps running. |
+| `publish` | Builds a site, commits what Javert changed, and pushes it to where the site is deployed from. |
 | `pairing` | Codes, tokens and proofs, by which an extension and the service trust each other. |
 | `sitelist` | The list of the user's sites. |
 | `userstate` | The folder of Javert's own files. |

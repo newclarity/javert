@@ -10,6 +10,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/preview"
+	"github.com/newclarity/javert/publish"
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/siteurls/localhugo"
 )
@@ -17,6 +18,16 @@ import (
 // previewsDir is where, in the state folder, Hugo keeps what it can use again
 // for the previews of a site.
 const previewsDir = dt.PathSegment("previews")
+
+// publishDir is the same for publishing.
+const publishDir = dt.PathSegment("publish")
+
+// PublishFolder returns the folder that publishing a site needs in the state
+// folder. The command line uses it too, so that the two do not publish a site
+// at the same time.
+func PublishFolder(state dt.DirPath, site string) dt.DirPath {
+	return dt.DirPathJoin(dt.DirPathJoin(state, publishDir), dt.PathSegment(site))
+}
 
 // maxHugos is how many sites may have Hugo working at once.
 const maxHugos = 2
@@ -107,6 +118,14 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		end:   end,
 		state: Loading,
 	}
+	site.publisher = publish.NewDesk(publish.Site{
+		Dir:       listed.Folder,
+		Work:      PublishFolder(s.state, listed.Name),
+		Settings:  site.settings,
+		Changed:   site.changed,
+		Published: site.published,
+		Alone:     site.alone,
+	}, s.log)
 	s.tasks.Go(func() {
 		// The site keeps the error, and has logged it.
 		if site.load() == nil {

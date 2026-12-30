@@ -50,3 +50,12 @@ func (s scrubber) clean(message string) string {
 	message = systemPath.ReplaceAllString(message, "${1}"+elsewhere)
 	return strings.Join(strings.FieldsFunc(message, func(r rune) bool { return r == '\n' || r == '\r' }), "; ")
 }
+
+// cleanLines is clean for a text of several lines.
+func (s scrubber) cleanLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = s.clean(lines[i])
+	}
+	return strings.Join(lines, "\n")
+}

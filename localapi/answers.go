@@ -72,6 +72,8 @@ func (s *Service) routeList() []route {
 		{method: http.MethodGet, path: "/sites/{site}/plans/{id}", answer: s.showPlan, parameters: []string{paramLimit, paramOffset}},
 		{method: http.MethodGet, path: "/sites/{site}/changes", answer: s.listChanges, parameters: []string{paramLimit, paramOffset}},
 		{method: http.MethodPost, path: "/sites/{site}/changes", answer: s.makeChange},
+		{method: http.MethodPost, path: "/sites/{site}/publications", answer: s.startPublication, maxBody: maxPageBody},
+		{method: http.MethodGet, path: "/sites/{site}/publications/{id}", answer: s.showPublication},
 		{method: http.MethodGet, path: "/sites/{site}/types", answer: s.listTypes},
 		{method: http.MethodGet, path: "/sites/{site}/sections", answer: s.listSections},
 		{method: http.MethodGet, path: "/sites/{site}/taxonomies", answer: s.listTaxonomies},

@@ -92,6 +92,59 @@ in a frame. It stays the same for as long as the service runs.
 - A site with a base URL for each language cannot be previewed yet; `error` says
   so.
 
+## Publishing
+
+`POST /sites/{site}/publications`, or `javert publish --site <name>`, puts a site online.
+A site that is deployed when a branch of its Git repository is pushed needs no
+settings for it. Javert
+
+1. builds the site as it would be online: the last commit, with the files that
+   Javert changed. If Hugo cannot build that, nothing else happens;
+2. compares it with the branch that the site is deployed from, and asks first if
+   pages would disappear, or if commits that Javert did not make would go online
+   too;
+3. commits the files that it changed, and only those, on the branch that is checked
+   out. Other changes stay as they are, staged or not;
+4. pushes that commit to the branch that the site is deployed from.
+
+It never forces a push, merges or rebases. It stops, and says why, if the remote
+has commits that this computer does not have. If a push fails, the commit stays,
+and goes out the next time. Git's own settings say who commits and how to sign in;
+nothing asks for a password.
+
+**The branch** is that of a workflow in `.github/workflows` that deploys the site
+when a branch is pushed, or else the remote's default branch. If another branch is
+checked out, such as `dev`, the deploy branch moves forward to its last commit.
+
+**Files left out.** A file that Javert changed, and that was changed outside Javert
+since, is not committed. Neither is one that is ignored, or staged in another
+version. `left_out` names them, so that nobody takes them for published.
+
+**After the push** the host builds the site, and Javert says no more than that. It
+does not look at the live site yet.
+
+### Settings
+
+A site can have these in its `javert.yaml`. All of them can be left out.
+
+```yaml
+publish:
+  check: just check     # must succeed before the site is published
+  deploy: just deploy   # publishes the site, in place of the push
+  commit: false         # Javert does not commit; what is not committed stays behind
+  branch: main          # where to push, if Javert cannot tell or is wrong
+```
+
+The commands run in the site's folder, after the commit. `JAVERT_PUBLIC` is the
+folder with the site that Hugo has built. A `deploy` command can succeed without
+having published anything, for example if it only builds again what is on a branch.
+So Javert looks afterwards whether the branch has the commit; `pushed` is false if
+not, and the message says so.
+
+A site that is not in a Git repository needs a `deploy` command. Pages that would
+disappear are then found from Javert's own history, which can have gaps:
+`incomplete` says so, and the user has to agree to that as well, once.
+
 ## The service's own pages
 
 A paired client can open a page that the service itself serves without the user

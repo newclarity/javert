@@ -1,0 +1,124 @@
+package javert
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/newclarity/javert/localapi"
+	"github.com/newclarity/javert/publish"
+)
+
+const askAgain = 100 * time.Millisecond
+
+// Publish puts a site online, and asks first about what the user may not
+// expect. No flag answers for the user, since the answer is about one list.
+func Publish(args Args, name string) (err error) {
+	var w *workspace
+
+	ctx, cancel := signal.NotifyContext(args.Context, syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+	args.Context = ctx
+	// What is in the database and not in the files is not published.
+	w, err = openUnloaded(args, name)
+	if err != nil {
+		goto end
+	}
+	err = CombineErrs([]error{w.publish(args), w.close()})
+end:
+	return err
+}
+
+func (w *workspace) publish(args Args) (err error) {
+	var p publish.Publication
+	var question *publish.Question
+	var agreed publish.Confirmation
+	var desk *publish.Desk
+
+	folder, err := args.Options.Folder()
+	if err != nil {
+		goto end
+	}
+	desk = publish.NewDesk(publish.Site{
+		Dir:       w.listed.Folder,
+		Work:      localapi.PublishFolder(folder.Dir(), w.listed.Name),
+		Settings:  w.Site.Settings,
+		Changed:   w.Site.ChangedFiles,
+		Published: w.Site.AllPublished,
+		// The service may save meanwhile. What is committed is compared with what
+		// was built, so that is noticed.
+		Alone: func(_ context.Context, do func() error) error { return do() },
+	}, slog.New(slog.DiscardHandler))
+	defer desk.Close()
+	args.Writer.Printf("Building %s...\n", w.listed.Name)
+	p, err = desk.Start(args.Context, agreed)
+	for errors.As(err, &question) {
+		agreed = show(args, question)
+		err = newAsker(args).agree("\nNothing was committed or published yet. Publish all the same?", "yes", "run it in a terminal")
+		if err != nil {
+			goto end
+		}
+		// The site is built again, in case it changed.
+		p, err = desk.Start(args.Context, agreed)
+	}
+	if err != nil {
+		goto end
+	}
+	p = follow(args.Context, desk, p)
+	args.Writer.Printf("%s\n", strings.TrimRight(p.Output, "\n"))
+	for _, l := range p.LeftOut {
+		args.Writer.Printf("Left out: %s, because %s.\n", l.Path, l.Reason)
+	}
+	if p.State == publish.Failure {
+		err = NewErr(ErrNotPublished, "reason", p.Message)
+		goto end
+	}
+	args.Writer.Printf("%s\n", p.Message)
+end:
+	return err
+}
+
+// follow waits for the end of a publication, or stops it with ctx.
+func follow(ctx context.Context, desk *publish.Desk, p publish.Publication) publish.Publication {
+	for p.State == publish.Running {
+		select {
+		case <-ctx.Done():
+			desk.Close()
+		case <-time.After(askAgain):
+		}
+		p, _ = desk.Find(p.ID)
+	}
+	return p
+}
+
+// show prints what the user has to agree to, and returns what a yes means.
+func show(args Args, q *publish.Question) (agreed publish.Confirmation) {
+	w := args.Writer
+	if len(q.Pages) > 0 {
+		w.Printf("\nThese pages may be live, and would disappear:\n")
+	}
+	for _, p := range q.Pages {
+		unsure := ""
+		if !p.Certain {
+			unsure = "; it is not known whether it was ever published"
+		}
+		w.Printf("  %s (%s%s) %s\n", p.Path, p.Reason, unsure, p.URL)
+		agreed.Removed = append(agreed.Removed, p.Path)
+	}
+	if q.Incomplete != "" {
+		w.Printf("\nThere may be more such pages, because %s.\n", q.Incomplete)
+		agreed.Incomplete = true
+	}
+	if len(q.Commits) > 0 {
+		w.Printf("\nThese commits, which Javert did not make, would go online too:\n")
+	}
+	for _, c := range q.Commits {
+		w.Printf("  %.10s %s, %s: %s\n", c.ID, c.Date.Format(time.DateOnly), c.Author, c.Subject)
+		agreed.Commits = append(agreed.Commits, c.ID)
+	}
+	return agreed
+}
