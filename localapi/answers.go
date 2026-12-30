@@ -311,24 +311,14 @@ end:
 // loadSite reads the site's files again.
 func (s *Service) loadSite(c *call) (result any, err error) {
 	var site *openSite
+	var p *Problem
 
 	site, err = s.site(c)
 	if err != nil {
 		goto end
 	}
-	err = site.load()
-	switch {
-	case errors.Is(err, engine.ErrUnsavedEdits):
-		p := newProblem(CodeUnsavedEdits, "They are kept, so the files were not read.", err)
-		for _, kv := range engine.ErrMeta(err) {
-			if kv.Key() == "files" || kv.Key() == "conflicts" {
-				p.with(kv.Key(), kv.Value())
-			}
-		}
-		err = p
-	case errors.Is(err, ErrSiteClosed):
-		err = newProblem(CodeNotFound, "No site has that name.", err)
-	case err != nil:
+	err = site.asProblem(site.load())
+	if err != nil && !errors.As(err, &p) {
 		err = newProblem(CodeSiteUnreadable, site.scrub.clean(err.Error()), err)
 	}
 	if err != nil {

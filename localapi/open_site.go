@@ -199,12 +199,84 @@ func (s *openSite) read(ctx context.Context, do func(q sitequery.Querier) error)
 	}
 	s.mu.Unlock()
 	if site == nil || state == Loading {
-		err = newProblem(CodeSiteNotReady, "The site's details say why.", nil).with("state", state)
+		err = notReady(state)
 		goto end
 	}
 	err = sitequery.Snapshot(ctx, site.DB(), do)
 end:
 	return err
+}
+
+// write calls do with the site's engine, for a request that may change the
+// site. Only one such request or load goes on at a time. If the site cannot be
+// used yet, do is not called. The context ends when the client gives up or the
+// site is closed; the engine finishes a save that has begun all the same.
+//
+// do reports whether the engine loaded the site again, as it does after every
+// save. The URLs are unknown then, so Hugo is asked for them, in the
+// background. Errors that any request that writes can get come back as
+// problems. do returns those of its own as problems; the rest are internal.
+func (s *openSite) write(ctx context.Context, do func(ctx context.Context, site *engine.Site) (reloaded bool, err error)) (err error) {
+	var site *engine.Site
+	var reloaded bool
+	var state State
+	var closed bool
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
+	s.loading.Lock()
+	defer s.loading.Unlock()
+	s.mu.Lock()
+	site, state, closed = s.engine, s.state, s.closed
+	s.mu.Unlock()
+	if closed {
+		err = NewErr(ErrSiteClosed)
+		goto end
+	}
+	if site == nil || state == Loading {
+		err = notReady(state)
+		goto end
+	}
+	reloaded, err = do(ctx, site)
+	if reloaded {
+		s.mu.Lock()
+		// Whatever kept the site from loading before is settled.
+		s.failure = nil
+		s.mu.Unlock()
+		s.tasks.Go(func() { s.learnURLs(site) })
+	}
+end:
+	return s.asProblem(err)
+}
+
+// asProblem turns the errors that loading and writing have in common into
+// problems, and leaves others as they are.
+func (s *openSite) asProblem(err error) error {
+	var p *Problem
+
+	switch {
+	case err == nil, errors.As(err, &p):
+	case errors.Is(err, engine.ErrUnsavedEdits):
+		p = newProblem(CodeUnsavedEdits, "They are kept, and nothing was read or saved.", err)
+		for _, kv := range engine.ErrMeta(err) {
+			if kv.Key() == "files" || kv.Key() == "conflicts" {
+				p.with(kv.Key(), kv.Value())
+			}
+		}
+		err = p
+	case errors.Is(err, ErrSiteClosed):
+		err = newProblem(CodeNotFound, "No site has that name.", err)
+	case errors.Is(err, engine.ErrSavedNotLoaded):
+		// The files are changed, so this must not look like a refusal.
+	case errors.Is(err, engine.ErrLoading):
+		err = newProblem(CodeSiteUnreadable, s.scrub.clean(err.Error()), err)
+	}
+	return err
+}
+
+func notReady(state State) *Problem {
+	return newProblem(CodeSiteNotReady, "The site's details say why.", nil).with("state", state)
 }
 
 // close waits until nobody uses the site, and closes it.
