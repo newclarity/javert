@@ -2,7 +2,7 @@
 //   node e2e/gui.mjs [folder for screenshots]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { checks, chrome, copySites, javert, makeSite, sleep, tempFolder } from './lib.mjs';
+import { checks, chrome, copySites, javert, makeSite, PORTS, sleep, take, tempFolder } from './lib.mjs';
 
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
@@ -140,8 +140,13 @@ try {
   off();
 
   // A restart ends the sign-in. The text stays, and a new sign-in in another tab is taken over.
+  // It stays on its port even if another Javert has let go of a lower one.
+  const port = j.port;
+  const letGo = await take(PORTS.filter((p) => p < port));
   await j.stop();
   await j.start();
+  await letGo();
+  check('after a restart it has the same port', j.port === port, `${j.port}`);
   await tab.run('document.querySelector(".terms input").focus()');
   await browser.send('Target.activateTarget', { targetId: tab.targetId });
   const again = await browser.open(`${base}#code=${await newCode()}`);
@@ -161,6 +166,12 @@ try {
   check('the log has no secrets', !secrets.some((s) => j.log().includes(s)));
 } catch (e) {
   check('the test ran to its end', false, e.stack);
+  for (const t of (await browser?.targets().catch(() => [])) ?? []) {
+    if (t.type !== 'page') continue;
+    const tab = await browser.attach(t.targetId);
+    console.log(`     ${t.url} shows: ${JSON.stringify((await tab.run('document.body?.innerText').catch(String))?.slice(0, 300))}`);
+  }
+  console.log(`     the port is ${j.port}; the log ends with\n${j.log().split('\n').slice(-12).join('\n')}`);
 }
 await browser?.close();
 await j.stop();

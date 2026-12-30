@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.base.json",
+  "include": [".wxt/wxt.d.ts", "entrypoints", "src", "../gui/src/css.d.ts", "../shared/src"],
+  "exclude": ["**/*.test.ts"]
+}

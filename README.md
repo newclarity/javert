@@ -229,6 +229,16 @@ just test-gui
 The second uses the GUI in a real Chrome, with a temporary profile, on copies of
 the test sites. It touches neither your browser's profile nor `~/.config/javert`.
 
+`just extension` builds the browser extension into `web/extension/.output/chrome-mv3`,
+and `just test-extension` uses it in a real Chrome. To try everything by hand:
+
+```
+just try ~/Sites/example.com
+```
+
+It opens a Chrome window with an empty profile, on a copy of the site. The copy
+and the profile are deleted at the end.
+
 The GUI asks the service's own description, `openapi.yaml`, which requests there
 are. What this version of the service cannot do yet, the GUI says so.
 

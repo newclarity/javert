@@ -50,6 +50,14 @@ test-gui shots="":
 extension: web-packages
     cd web && npm run build:extension
 
+# Use the built extension in a real Chrome
+test-extension shots="":
+    node web/e2e/extension.mjs {{shots}}
+
+# Try the GUI and the extension in a Chrome window of their own, on temporary copies of the given sites, or of the test sites
+try *sites: extension
+    node web/e2e/try.mjs {{sites}}
+
 [private]
 web-packages:
     cd web && npm ci --no-audit --no-fund

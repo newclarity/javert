@@ -3,6 +3,7 @@
 // profile. The user's own are never touched.
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -91,6 +92,26 @@ export function javert(dir) {
   return j;
 }
 
+export const PORTS = Array.from({ length: 10 }, (_, i) => 47811 + i);
+
+/** Takes the ports that are free. Programs there accept connections and say nothing. Returns how to let go. */
+export async function take(ports) {
+  const sockets = new Set();
+  const servers = [];
+  for (const port of ports) {
+    const server = net.createServer((c) => {
+      sockets.add(c);
+      c.on('error', () => {});
+    });
+    const ok = await new Promise((r) => server.once('error', () => r(false)).listen(port, '127.0.0.1', () => r(true)));
+    if (ok) servers.push(server);
+  }
+  return async () => {
+    for (const c of sockets) c.destroy();
+    await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
+  };
+}
+
 /** Chrome with a new profile, driven over a pipe. */
 export async function chrome(dir, { headless = true } = {}) {
   const profile = mkdtempSync(join(dir, 'profile-'));
@@ -160,6 +181,7 @@ export async function chrome(dir, { headless = true } = {}) {
     return tab;
   };
   return {
+    gone,
     send,
     targets,
     attach,
