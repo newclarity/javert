@@ -14,13 +14,13 @@ const CHROME = process.env.JAVERT_TEST_BROWSER ?? '/Applications/Google Chrome.a
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** What was started here. It ends with this program, also if that is interrupted. */
-const children = new Set();
-const mine = (child) => {
-  children.add(child);
+const children = new Map();
+const mine = (child, signal = 'SIGINT') => {
+  children.set(child, signal);
   child.on('exit', () => children.delete(child));
   return child;
 };
-process.on('exit', () => children.forEach((child) => child.kill('SIGINT')));
+process.on('exit', () => children.forEach((signal, child) => child.kill(signal)));
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   // try.mjs has a better way to end.
   process.on(signal, () => process.listenerCount(signal) === 1 && process.exit(1));
@@ -139,7 +139,8 @@ export async function chrome(dir, { headless = true } = {}) {
     ['--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, '--no-first-run',
       '--no-default-browser-check', '--use-mock-keychain', '--window-size=1280,860', ...(headless ? ['--headless=new'] : []), 'about:blank'],
     { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
-  ));
+  // A Chrome that hangs ignores the others, and its profile is thrown away.
+  ), 'SIGKILL');
   const gone = new Promise((r) => child.on('exit', r));
   const waiting = new Map();
   const listeners = [];
