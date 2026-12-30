@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	apiv1 "github.com/newclarity/javert/api/v1"
 	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/pairing"
 	"github.com/newclarity/javert/sitequery"
@@ -44,6 +45,7 @@ var windowParams = []string{paramSort, paramLimit, paramOffset}
 
 func (s *Service) routeList() []route {
 	return []route{
+		{method: http.MethodGet, path: "/openapi.yaml", public: true, answer: s.document},
 		{method: http.MethodGet, path: "/identity", public: true, parameters: []string{paramPairing, paramChallenge}, answer: s.identity},
 		{method: http.MethodPost, path: "/pairings", public: true, answer: s.pair},
 		{method: http.MethodGet, path: "/pairings", answer: s.listPairings},
@@ -66,6 +68,21 @@ func (s *Service) routeList() []route {
 // itemList is a list that is always given whole.
 type itemList[T any] struct {
 	Items []T `json:"items"`
+}
+
+// document describes the requests, for the version that is running. It is asked
+// for without a pairing, so every origin that could be paired is right.
+func (s *Service) document(c *call) (result any, err error) {
+	origins := c.Header.Values(originHeader)
+	for _, origin := range origins {
+		if len(origins) > 1 || !pairing.ExtensionOrigin(origin) && origin != s.Origin() {
+			err = newProblem(CodeOriginRefused, "", NewErr(ErrBadOrigin, "from", strings.Join(origins, " ")))
+			goto end
+		}
+	}
+	result = file{contentType: yamlType, data: apiv1.Document}
+end:
+	return result, err
 }
 
 // proof is the answer to a challenge.

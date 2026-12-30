@@ -9,8 +9,9 @@ info:
     ask it about the user's Hugo sites. So far everything about a site can only be
     read.
 
-    [api.md](api.md) describes what this document cannot: how a client finds the
-    port, the steps of pairing, and how to check the service's proof.
+    `docs/api.md`, in Javert's source, describes what this document cannot: how a
+    client finds the port, the steps of pairing, and how to check the service's
+    proof.
 
     ## Rules for every request
 
@@ -56,8 +57,10 @@ servers:
 security:
   - token: []
 tags:
+  - name: Service
+    description: The service itself.
   - name: Pairing
-    description: Letting a client in. The steps are in [api.md](api.md).
+    description: Letting a client in. The steps are in `docs/api.md`.
   - name: Sites
     description: The Hugo sites that the user added.
   - name: Pages
@@ -66,6 +69,27 @@ tags:
     description: The taxonomies of a site, and the terms in them.
 
 paths:
+  /openapi.yaml:
+    get:
+      operationId: getDocument
+      tags: [Service]
+      summary: Get this document
+      description: |
+        It describes the version of the service that is running. It needs no token. If
+        there is an `Origin` header, it must be one that can be paired: that of an
+        extension, or the service's own.
+      security: []
+      responses:
+        "200":
+          description: This document.
+          content:
+            application/yaml:
+              schema: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
   /identity:
     get:
       operationId: proveIdentity
@@ -73,7 +97,7 @@ paths:
       summary: Prove that this is the program a pairing was made with
       description: |
         Needs no token, since a client should not send its token before it has
-        checked the proof. [api.md](api.md) says how to check it.
+        checked the proof. `docs/api.md` says how to check it.
       security: []
       parameters:
         - name: pairing
@@ -201,7 +225,7 @@ paths:
       tags: [Pairing]
       summary: Get a code for one of the service's own pages
       description: |
-        It has no body. [api.md](api.md) says how the code is used. There are no such
+        It has no body. `docs/api.md` says how the code is used. There are no such
         pages yet.
       responses:
         "201":

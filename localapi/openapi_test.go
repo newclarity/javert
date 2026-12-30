@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,21 +14,20 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	apiv1 "github.com/newclarity/javert/api/v1"
 )
 
-// object is a part of docs/openapi.yaml, or of a reply.
+// object is a part of api/v1/openapi.yaml, or of a reply.
 type object = map[string]any
 
-// document is docs/openapi.yaml.
+// document is api/v1/openapi.yaml.
 type document struct {
 	object
 }
 
 var readDocument = sync.OnceValues(func() (d document, err error) {
-	data, err := os.ReadFile("../docs/openapi.yaml")
-	if err == nil {
-		err = yaml.Unmarshal(data, &d.object)
-	}
+	err = yaml.Unmarshal(apiv1.Document, &d.object)
 	return d, err
 })
 
@@ -64,7 +62,7 @@ func (d document) follow(part object) object {
 			part, _ = part[key].(object)
 		}
 		if part == nil {
-			panic("docs/openapi.yaml has nothing at " + name)
+			panic("api/v1/openapi.yaml has nothing at " + name)
 		}
 	}
 }
@@ -323,7 +321,11 @@ func (d document) checkReply(r reply, sent string) (wrong []string) {
 		if schema == nil {
 			return append(wrong, "the type "+r.Header.Get("Content-Type")+" is not described")
 		}
-		wrong = append(wrong, d.check("the reply", schema, any(r.json))...)
+		value := any(r.json)
+		if r.Header.Get("Content-Type") == yamlType {
+			value = r.text
+		}
+		wrong = append(wrong, d.check("the reply", schema, value)...)
 		if r.StatusCode >= 400 {
 			wrong = append(wrong, d.checkDetails(schema, any(r.json))...)
 		}
@@ -351,7 +353,7 @@ func TestDocumentHasEveryRoute(t *testing.T) {
 		name := r.method + " " + r.path
 		o, ok := described[name]
 		if !ok {
-			t.Errorf("docs/openapi.yaml does not describe %s", name)
+			t.Errorf("api/v1/openapi.yaml does not describe %s", name)
 			continue
 		}
 		delete(described, name)
@@ -373,7 +375,7 @@ func TestDocumentHasEveryRoute(t *testing.T) {
 		}
 	}
 	for name := range described {
-		t.Errorf("docs/openapi.yaml describes %s, which the service does not have", name)
+		t.Errorf("api/v1/openapi.yaml describes %s, which the service does not have", name)
 	}
 	if token, _ := d.object["security"].([]any); len(token) != 1 {
 		t.Error("the document does not ask for a token by default")
@@ -477,6 +479,7 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	s.addSite("empty", map[string]string{"hugo.yaml": "disableKinds: [taxonomy, term]\n"})
 	p := s.pair(s.newCode(), extension)
 	other := p.pair(p.newCode(), "moz-extension://other")
+	p.send("GET", basePath+"/openapi.yaml", "")
 	p.send("GET", basePath+"/identity?pairing="+p.id+"&challenge="+challenge, "")
 	p.do("DELETE", "/pairings/"+other.id)
 	p.do("POST", "/pairing-codes")

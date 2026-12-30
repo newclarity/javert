@@ -21,6 +21,7 @@ const (
 
 	jsonType    = "application/json"
 	problemType = "application/problem+json"
+	yamlType    = "application/yaml"
 )
 
 // originHeader is the HTTP header in which a browser says who asks. It is
@@ -38,8 +39,14 @@ type call struct {
 	code int
 }
 
-// answer handles a request. It returns what to reply with, as JSON; nil is an
-// empty reply.
+// file is a reply that is sent as it is.
+type file struct {
+	contentType string
+	data        []byte
+}
+
+// answer handles a request. It returns what to reply with, as JSON unless it is
+// a file; nil is an empty reply.
 type answer func(c *call) (result any, err error)
 
 // route is a request that the service answers.
@@ -231,15 +238,21 @@ func (s *Service) send(w http.ResponseWriter, code int, contentType string, v an
 		w.WriteHeader(code)
 		goto end
 	}
+	if f, ok := v.(file); ok {
+		contentType, data = f.contentType, f.data
+		goto write
+	}
 	data, err = json.Marshal(v)
 	if err != nil {
 		code, contentType = http.StatusInternalServerError, problemType
 		data = []byte(`{"type":"` + problemBase + CodeInternal + `","title":"Something went wrong in Javert","status":500,"code":"` + CodeInternal + `"}`)
 		s.log.Error("a reply cannot be written as JSON", "error", err)
 	}
+	data = append(data, '\n')
+write:
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(code)
-	_, err = w.Write(append(data, '\n'))
+	_, err = w.Write(data)
 	if err != nil {
 		// The client went away.
 		s.log.Debug("reply not sent", "error", err)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 
+	apiv1 "github.com/newclarity/javert/api/v1"
 	"github.com/newclarity/javert/pairing"
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/userstate"
@@ -191,7 +192,7 @@ func (s *testService) send(method, path, body string, headers ...string) (r repl
 	if r.Header.Get("Cache-Control") != "no-store" || r.Header.Get("X-Content-Type-Options") != "nosniff" {
 		s.t.Errorf("%s has the headers %v", what, r.Header)
 	}
-	if len(data) > 0 {
+	if len(data) > 0 && r.Header.Get("Content-Type") != yamlType {
 		err = json.Unmarshal(data, &r.json)
 		if err != nil {
 			s.t.Errorf("%s: %v in %s", what, err, data)
@@ -205,7 +206,7 @@ func (s *testService) send(method, path, body string, headers ...string) (r repl
 	}
 	d := openDocument(s.t)
 	for _, wrong := range d.checkReply(r, body) {
-		s.t.Errorf("%s is not as in docs/openapi.yaml: %s", what, wrong)
+		s.t.Errorf("%s is not as in api/v1/openapi.yaml: %s", what, wrong)
 	}
 	if o, ok := d.find(method, r.Request.URL.EscapedPath()); ok && r.StatusCode < 300 {
 		s.answered[o.name()] = true
@@ -374,7 +375,7 @@ func TestToken(t *testing.T) {
 // one cannot be forgotten.
 func TestEveryRequestIsGuarded(t *testing.T) {
 	p := newClient(t)
-	public := map[string]bool{"GET /identity": true, "POST /pairings": true}
+	public := map[string]bool{"GET /openapi.yaml": true, "GET /identity": true, "POST /pairings": true}
 	for _, route := range p.routeList() {
 		name := route.method + " " + route.path
 		if route.public != public[name] {
@@ -481,6 +482,22 @@ func TestIdentity(t *testing.T) {
 	p.want(p.send("GET", "/api/v1/identity?pairing="+p.id, ""), 400, CodeBadRequest)
 	p.want(p.send("GET", "/api/v1/identity?pairing="+p.id+"&challenge=short", ""), 400, CodeBadRequest)
 	p.want(p.send("GET", path+"&port=1", ""), 400, CodeUnknownParameter)
+}
+
+func TestDocument(t *testing.T) {
+	s := startService(t, newTestFolder(t))
+	path := "/api/v1/openapi.yaml"
+	for _, headers := range [][]string{nil, {"Origin", extension}, {"Origin", s.Origin()}} {
+		r := s.send("GET", path, "", headers...)
+		if r.StatusCode != 200 || r.Header.Get("Content-Type") != "application/yaml" || r.text != string(apiv1.Document) {
+			t.Errorf("headers %q: %d, %v, %d bytes", headers, r.StatusCode, r.Header, len(r.text))
+		}
+	}
+	for _, headers := range [][]string{{"Origin", stranger}, {"Origin", "null"}, {"Origin", extension, "Origin", extension}} {
+		s.want(s.send("GET", path, "", headers...), 403, CodeOriginRefused)
+	}
+	s.want(s.send("GET", path, "", "Host", "localhost:"+strconv.Itoa(s.Port)), 421, CodeWrongHost)
+	s.want(s.send("GET", path+"?token=x", ""), 400, CodeUnknownParameter)
 }
 
 func TestPairings(t *testing.T) {

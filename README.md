@@ -22,8 +22,9 @@ Adding a site changes nothing in its folder. In another terminal, `javert pair`
 shows a one-time code that lets a browser extension in, and `javert pair list`
 and `javert pair remove` manage what was let in. `javert help` shows the rest.
 
-[docs/openapi.yaml](docs/openapi.yaml) describes the requests, and
-[docs/api.md](docs/api.md) how a client finds the service and pairs with it.
+[api/v1/openapi.yaml](api/v1/openapi.yaml) describes the requests; the service
+also gives it at `/api/v1/openapi.yaml`. [docs/api.md](docs/api.md) describes how
+a client finds the service and pairs with it.
 `examples/pairclient` is a small client that acts as an extension would:
 
 ```

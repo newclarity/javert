@@ -1,6 +1,6 @@
 // Package localapi is the service that the browser extension talks to. It
 // answers requests on this computer only, from programs that were paired with
-// it. docs/openapi.yaml describes the requests, and docs/api.md how to pair.
+// it. api/v1/openapi.yaml describes the requests, and docs/api.md how to pair.
 package localapi
 
 import (

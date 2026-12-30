@@ -4,8 +4,9 @@
 program of the user's, pairs with it once and can then ask it about the user's
 Hugo sites.
 
-[openapi.yaml](openapi.yaml) describes every request, its replies and errors, and
-the rules that all requests follow, in OpenAPI 3.1. This page has what does not
+[openapi.yaml](../api/v1/openapi.yaml) describes every request, its replies and
+errors, and the rules that all requests follow, in OpenAPI 3.1. The service gives
+it too, without a token, at `/api/v1/openapi.yaml`. This page has what does not
 fit there: how a client finds the service, pairs with it, and makes sure that it
 is the real one. `examples/pairclient` is a small client that does all of this.
 
