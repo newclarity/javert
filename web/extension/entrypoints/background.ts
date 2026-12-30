@@ -1,7 +1,8 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
-import { connect, isPaired, openGUI, pair, unpair } from '../src/connection';
+import { connect, isPaired, pair, unpair } from '../src/connection';
 import { failureOf, type Answer, type Request, type Status } from '../src/messages';
+import { answerPage, openGUI, type PageRequest } from '../src/tabs';
 
 async function status(): Promise<Status> {
   if (!(await isPaired())) return { paired: false, problem: null };
@@ -44,6 +45,14 @@ export default defineBackground(() => {
     if (sender.id !== browser.runtime.id) return false;
     void handle(request).then(reply);
     // The answer comes later. Not every browser takes a promise here.
+    return true;
+  });
+
+  // Not every browser lets a page do this.
+  browser.runtime.onMessageExternal?.addListener((request: PageRequest, sender, reply: (answer: unknown) => void) => {
+    const from = sender.url ? new URL(sender.url) : null;
+    if (!from || from.hostname !== '127.0.0.1' || sender.frameId !== 0) return false;
+    void answerPage(request, sender.tab?.id, from.origin).then(reply, () => reply(null));
     return true;
   });
 

@@ -1,6 +1,15 @@
-// The editor of a page's text. The form knows only what is in BodyEditorProps,
-// so that another editor, such as a visual one, can take its place.
-import { memo } from 'preact/compat';
+// The editor of a page's text. The form knows only what is in BodyEditorProps
+// and BodyHandle, so that another editor, such as a visual one, can take its
+// place.
+import { forwardRef, memo } from 'preact/compat';
+import { useImperativeHandle, useRef } from 'preact/hooks';
+
+export interface BodyHandle {
+  /** The text as Markdown, with line feeds only. */
+  text: () => string;
+  /** Puts Markdown where the cursor is. */
+  insert: (markdown: string) => void;
+}
 
 export interface BodyEditorProps {
   /** The text to start with. Later changes to it are ignored. */
@@ -12,8 +21,18 @@ export interface BodyEditorProps {
  * runs again for a key, however long the text is.
  */
 export const BodyEditor = memo(
-  ({ initial }: BodyEditorProps) => (
-    <textarea class="body" name="body" aria-label="Text, in Markdown" defaultValue={initial} spellcheck />
-  ),
+  forwardRef<BodyHandle, BodyEditorProps>(({ initial }, handle) => {
+    const area = useRef<HTMLTextAreaElement>(null);
+    useImperativeHandle(handle, () => ({
+      text: () => area.current!.value,
+      insert: (markdown) => {
+        const a = area.current!;
+        a.setRangeText(markdown, a.selectionStart, a.selectionEnd, 'end');
+        a.dispatchEvent(new Event('input', { bubbles: true }));
+        a.focus();
+      },
+    }));
+    return <textarea ref={area} class="body" aria-label="Text, in Markdown" defaultValue={initial} spellcheck />;
+  }),
   () => true,
 );

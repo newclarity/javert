@@ -1,0 +1,230 @@
+// Plans: what a change would do to the site's files, shown before it is
+// carried out; and the history of what was changed, to undo it.
+import { useState } from 'preact/hooks';
+import { sitePath } from '@javert/shared/api';
+import type { Page, Site } from '@javert/shared/types';
+import { SiteWrites, type Plan, type PlannedFile, type PlanRequest } from '@javert/shared/writes';
+import { useFeature, useLoad } from './hooks';
+import { count } from './labels';
+import { getAll } from './lists';
+import { NotYet, Pager, Problem } from './parts';
+import { linkTo, replaceQuery } from './route';
+import { api, noticeExpiry } from './session';
+
+const FILES = 100;
+const CHANGES = 50;
+
+/** Makes a plan and shows it. Nothing is changed by that. */
+export function usePlanner(site: string) {
+  const there = useFeature('POST /sites/{site}/plans');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const plan = async (request: PlanRequest) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const made = await new SiteWrites(api, site).plan(request);
+      location.hash = linkTo(['sites', site, 'plans', made.id]);
+    } catch (e) {
+      noticeExpiry(e);
+      setError(e);
+    }
+    setBusy(false);
+  };
+  return { there, busy, error, plan, clear: () => setError(null) };
+}
+
+const ACTIONS = { created: 'New', changed: 'Changed', deleted: 'Deleted' };
+
+export function PlanPage({ site, id, reload }: { site: Site; id: string; reload: () => void }) {
+  const writes = new SiteWrites(api, site.name);
+  const [offset, setOffset] = useState(0);
+  const loaded = useLoad((signal) => writes.getPlan(id, FILES, offset, signal), [site.name, id, offset]);
+  const [change, setChange] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const plan = loaded.data;
+  const done = change ?? plan?.change ?? null;
+
+  const carryOut = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const made = await writes.carryOut(id);
+      setChange(made.id);
+      reload();
+    } catch (e) {
+      noticeExpiry(e);
+      setError(e);
+    }
+    setBusy(false);
+  };
+  if (!plan) return <main><Problem error={loaded.error} again={loaded.again} /></main>;
+  return (
+    <main>
+      <h1>{plan.summary}</h1>
+      {done === null ? (
+        <p>This is what it would change. Nothing is changed yet.</p>
+      ) : (
+        <p class="done" role="status">
+          Done. {count(plan.files.total, 'file')} changed. You can undo it under{' '}
+          <a href={linkTo(['sites', site.name, 'history'])}>History</a>.
+        </p>
+      )}
+      <Problem error={error} />
+      {done === null && (
+        <p class="row">
+          <button class="main" disabled={busy || plan.files.total === 0} onClick={carryOut}>
+            {busy ? 'Changing the files…' : `Change ${count(plan.files.total, 'file')}`}
+          </button>
+          <button onClick={() => history.back()}>Back</button>
+        </p>
+      )}
+      {plan.warnings.length > 0 && (
+        <>
+          <h2>Look at these first</h2>
+          <ul class="warnings">
+            {plan.warnings.map((w, i) => (
+              <li key={i}>
+                {w.message}
+                {w.path && <div class="quiet path">{w.path}</div>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {plan.redirects.length > 0 && (
+        <details open={plan.redirects.length <= 10}>
+          <summary>{count(plan.redirects.length, 'redirect')} from old addresses</summary>
+          <ul>
+            {plan.redirects.map((r) => (
+              <li key={r.from}>
+                <span class="path">{r.from}</span> → <span class="path">{r.to}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <h2>{count(plan.files.total, 'file')}</h2>
+      <PlannedFiles site={site} plan={plan} />
+      <Pager total={plan.files.total} offset={offset} limit={FILES} go={setOffset} />
+    </main>
+  );
+}
+
+function PlannedFiles({ site, plan }: { site: Site; plan: Plan }) {
+  const some = plan.files.items.some((f) => f.page !== undefined);
+  const titles = useLoad(
+    async (signal) => new Map(some ? (await getAll<Page>(sitePath(site.name, '/pages'), { sort: 'path' }, signal)).map((p) => [p.id, p.title]) : []),
+    [site.name, some],
+  );
+  return (
+    <table class="list">
+      <thead>
+        <tr>
+          <th>File</th>
+          <th>What changes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {plan.files.items.map((f) => (
+          <tr key={f.path}>
+            <td>
+              <FileName site={site} file={f} title={f.page === undefined ? null : titles.data?.get(f.page)} />
+              <span class={`badge ${f.action}`}>{ACTIONS[f.action]}</span>
+            </td>
+            <td>
+              {f.text_changed && <div><span class="badge draft">text changes</span></div>}
+              {f.keys.map((k) => (
+                <div key={k.key} class="key">
+                  <code>{k.key}</code> {k.before !== undefined && <del>{show(k.before)}</del>} {k.after !== undefined && <ins>{show(k.after)}</ins>}
+                </div>
+              ))}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Shows a page by its title, and any other file by its path. */
+function FileName({ site, file, title }: { site: Site; file: PlannedFile; title: string | null | undefined }) {
+  const { page } = file;
+  if (page === undefined) return <span class="path">{file.path}</span>;
+  return (
+    <>
+      <a href={linkTo(['sites', site.name, 'pages', page])}>{title || file.path}</a>
+      <div class="quiet path">{file.path}</div>
+    </>
+  );
+}
+
+function show(value: unknown): string {
+  if (Array.isArray(value)) return value.map(show).join(', ') || 'none';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+export function History({ site, query }: { site: Site; query: URLSearchParams }) {
+  const there = useFeature('GET /sites/{site}/changes');
+  if (there === null) return null;
+  return there ? <Changes site={site} query={query} /> : <main><NotYet what="The history" /></main>;
+}
+
+function Changes({ site, query }: { site: Site; query: URLSearchParams }) {
+  const offset = Math.max(0, Math.floor(Number(query.get('offset'))) || 0);
+  const list = useLoad((signal) => new SiteWrites(api, site.name).changes(CHANGES, offset, signal), [site.name, site.revision, offset]);
+  const planner = usePlanner(site.name);
+  return (
+    <main>
+      <h1>History</h1>
+      {site.unsaved_edits && (
+        <div class="problem">
+          <strong>The site’s database has edits that are not in its files yet.</strong>
+          <button disabled={planner.busy} onClick={() => planner.plan({ kind: 'database_edits' })}>Show them</button>
+        </div>
+      )}
+      <Problem error={list.error} again={list.again} />
+      <Problem error={planner.error} />
+      {list.data?.total === 0 && <p>Nothing was changed with Javert yet.</p>}
+      {list.data && list.data.total > 0 && (
+        <table class="list">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>What</th>
+              <th class="number">Files</th>
+              <th>By</th>
+              <th><span class="hidden">Undo</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.map((c) => (
+              <tr key={c.id}>
+                <td class="day">{new Date(c.time).toLocaleString()}</td>
+                <td>{c.message}{c.undone && <span class="badge">undone</span>}</td>
+                <td class="number">{c.files}</td>
+                <td>{c.author}<div class="quiet">{c.source}</div></td>
+                <td>{!c.undone && <button disabled={planner.busy} onClick={() => planner.plan({ kind: 'undo', change: c.id })}>Undo…</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Pager total={list.data?.total ?? 0} offset={offset} limit={CHANGES} go={(offset) => replaceQuery(['sites', site.name, 'history'], { offset })} />
+    </main>
+  );
+}
+
+/** A list where rows can be ticked. It forgets them when what is listed changes. */
+export function useTicked<T extends { id: number }>() {
+  const [ticked, setTicked] = useState<Map<number, T>>(new Map());
+  const tick = (items: T[], on: boolean) =>
+    setTicked((old) => {
+      const next = new Map(old);
+      for (const item of items) on ? next.set(item.id, item) : next.delete(item.id);
+      return next;
+    });
+  return { ticked: [...ticked.values()], has: (id: number) => ticked.has(id), tick, clear: () => setTicked(new Map()) };
+}
+

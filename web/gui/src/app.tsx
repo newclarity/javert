@@ -5,11 +5,19 @@ import { Editor } from './editor';
 import { useLoad } from './hooks';
 import { taxonomyLabel } from './labels';
 import { Problem } from './parts';
+import { History, PlanPage } from './plans';
+import { NewPost } from './new-post';
 import { Posts } from './posts';
+import { Publish } from './publish';
 import { linkTo, useRoute } from './route';
 import { api, onSession } from './session';
 import { Terms } from './terms';
 import { Types } from './types';
+
+let onStuck = () => {};
+
+/** Says that this page cannot follow Javert to its new port with its text. */
+export const showStuck = () => onStuck();
 
 export function App({ signInError }: { signInError?: unknown }) {
   const [signedIn, setSignedIn] = useState(api.token !== null);
@@ -22,13 +30,23 @@ export function App({ signInError }: { signInError?: unknown }) {
       }),
     [],
   );
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    onStuck = () => setStuck(true);
+  }, []);
   if (!everSignedIn) return <SignedOut error={signInError} />;
   return (
     <>
-      {!signedIn && (
+      {stuck && (
+        <div class="bar" role="alert">
+          <strong>Javert moved to another address,</strong> and this browser cannot take your text along. Copy what is not
+          saved, and paste it in the page that opens when you choose “Open Javert” again after closing this one.
+        </div>
+      )}
+      {!signedIn && !stuck && (
         <div class="bar" role="alert">
           <strong>You are signed out,</strong> probably because Javert was restarted. Open Javert from the browser
-          extension again, and leave this page open: it signs in by itself, and keeps what you typed.
+          extension again, and leave this page open: it goes on by itself, and keeps what you typed.
         </div>
       )}
       <Shell />
@@ -92,6 +110,7 @@ function Shell() {
           </label>
         )}
         {site && <SiteNav site={site} section={section} />}
+        {site && <Publish key={site} site={site} />}
       </header>
       <Problem error={sites.error} again={sites.again} />
       {site ? (
@@ -100,7 +119,10 @@ function Shell() {
             if (section === 'terms') return <Terms site={detail} query={route.query} />;
             if (section === 'types') return <Types site={detail} />;
             if (section === 'about') return <About site={detail} reload={reload} />;
-            if (id) return <Editor key={id} site={detail} id={Number(id)} />;
+            if (section === 'new') return <NewPost site={detail} reload={reload} />;
+            if (section === 'plans' && id) return <PlanPage key={id} site={detail} id={id} reload={reload} />;
+            if (section === 'history') return <History site={detail} query={route.query} />;
+            if (id) return <Editor key={id} site={detail} id={Number(id)} reload={reload} />;
             return <Posts site={detail} query={route.query} />;
           }}
         </SiteGate>
@@ -116,12 +138,14 @@ function SiteNav({ site, section }: { site: string; section: string }) {
     ['pages', 'Posts'],
     ['terms', 'Topics and tags'],
     ['types', 'Types'],
+    ['history', 'History'],
     ['about', 'Site'],
   ];
+  const at = section === 'new' ? 'pages' : section === 'plans' ? '' : section;
   return (
     <nav aria-label="Site">
       {links.map(([part, label]) => (
-        <a key={part} href={linkTo(['sites', site, part])} aria-current={part === section ? 'page' : undefined}>
+        <a key={part} href={linkTo(['sites', site, part])} aria-current={part === at ? 'page' : undefined}>
           {label}
         </a>
       ))}

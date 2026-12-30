@@ -1,18 +1,19 @@
 // Small things that several pages use.
 import { ApiError } from '@javert/shared/api';
 import type { ComponentChildren } from 'preact';
+import { explain } from './words';
 
 /** Says what went wrong, in words for the user. */
 export function Problem({ error, again }: { error: unknown; again?: () => void }) {
   if (!error) return null;
   // The bar at the top says it already.
   if (error instanceof ApiError && error.status === 401) return null;
-  const known = error instanceof ApiError;
+  const { title, more } = explain(error);
   return (
     <div class="problem" role="alert">
-      <strong>{known ? error.message : 'Something went wrong in this page'}</strong>
-      <span>{known ? error.detail : String(error)}</span>
-      {again && <button onClick={again}>Try again</button>}
+      <strong>{title}.</strong>
+      <span>{more}</span>
+      {again && <button type="button" onClick={again}>Try again</button>}
     </div>
   );
 }

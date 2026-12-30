@@ -46,6 +46,14 @@ gui: web-packages
 test-gui shots="":
     node web/e2e/gui.mjs {{shots}}
 
+# Write, save and delete posts in the GUI, on a site made for it and on copies of the test sites
+test-gui-saving shots="":
+    node web/e2e/saving.mjs {{shots}}
+
+# Use what changes a site in the GUI, with a mock of the requests that the service does not have yet
+test-gui-writes shots="":
+    node web/e2e/writes.mjs {{shots}}
+
 # Build the browser extension, into web/extension/.output
 extension: web-packages
     cd web && npm run build:extension

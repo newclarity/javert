@@ -4,9 +4,11 @@ import { sitePath } from '@javert/shared/api';
 import type { Part, Site, Term } from '@javert/shared/types';
 import { useLoad, useSettled } from './hooks';
 import { count, taxonomyLabel } from './labels';
-import { NotYet, Pager, Problem, SortHead } from './parts';
+import { Pager, Problem, SortHead } from './parts';
 import { linkTo, replaceQuery } from './route';
+import { useTicked } from './plans';
 import { api } from './session';
+import { TermActions } from './term-actions';
 
 const LIMIT = 100;
 
@@ -31,6 +33,9 @@ export function Terms({ site, query }: { site: Site; query: URLSearchParams }) {
     (signal) => api.get<Part<Term>>(sitePath(site.name, '/terms'), { taxonomy, sort, q, offset, limit: LIMIT }, signal),
     [site.name, site.revision, query.toString()],
   );
+  const { ticked, has, tick, clear } = useTicked<Term>();
+  // What was ticked in another list, or before a change, may not be there now.
+  useEffect(clear, [taxonomy, site.revision]);
   const several = (site.languages?.length ?? 0) > 1;
   const label = taxonomyLabel(taxonomy, names);
   const pages = (term: Term, archived: boolean) => linkTo(['sites', site.name, 'pages'], { term: term.id, archived: archived ? 'true' : undefined });
@@ -51,6 +56,7 @@ export function Terms({ site, query }: { site: Site; query: URLSearchParams }) {
           <input type="search" value={words} onInput={(e) => setWords(e.currentTarget.value)} />
         </label>
       </div>
+      <TermActions site={site} taxonomy={taxonomy} ticked={ticked} clear={clear} />
       <Problem error={terms.error} again={terms.again} />
       {terms.data && (
         <>
@@ -60,6 +66,7 @@ export function Terms({ site, query }: { site: Site; query: URLSearchParams }) {
           <table class="list" aria-busy={terms.loading}>
             <thead>
               <tr>
+                <th class="tick"><span class="hidden">Tick</span></th>
                 <SortHead name="name" sort={sort} setSort={(sort) => set({ sort })}>Name</SortHead>
                 <SortHead name="current_pages" sort={sort} setSort={(sort) => set({ sort })} highFirst class="number">Current</SortHead>
                 <SortHead name="archived_pages" sort={sort} setSort={(sort) => set({ sort })} highFirst class="number">Archived</SortHead>
@@ -70,6 +77,7 @@ export function Terms({ site, query }: { site: Site; query: URLSearchParams }) {
             <tbody>
               {terms.data.items.map((t) => (
                 <tr key={t.id}>
+                  <td class="tick"><input type="checkbox" aria-label={`Tick ${t.name}`} checked={has(t.id)} onChange={(e) => tick([t], e.currentTarget.checked)} /></td>
                   <td>{t.name}</td>
                   <td class="number">{t.current_pages ? <a href={pages(t, false)}>{t.current_pages}</a> : 0}</td>
                   <td class="number">{t.archived_pages ? <a href={pages(t, true)}>{t.archived_pages}</a> : 0}</td>
@@ -85,7 +93,6 @@ export function Terms({ site, query }: { site: Site; query: URLSearchParams }) {
           <Pager total={terms.data.total} offset={offset} limit={LIMIT} go={(offset) => set({ offset })} />
         </>
       )}
-      <NotYet what="Renaming, merging, splitting and removing" />
     </main>
   );
 }

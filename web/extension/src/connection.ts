@@ -49,11 +49,10 @@ export async function connect(): Promise<Api> {
   return new Api(originOf(port), pairing.token);
 }
 
-/** Opens the GUI, signed in. to is what it shows first, such as /sites/a/pages/1. */
-export async function openGUI(to = '/'): Promise<void> {
-  const api = await connect();
+/** Returns the GUI's address, with a code that signs it in. to is what it shows first, such as /sites/a/pages/1. */
+export async function addressOf(api: Api, to: string, more: Record<string, string> = {}): Promise<string> {
   const { code } = (await api.send<{ code: string }>('POST', '/pairing-codes')).data;
-  await browser.tabs.create({ url: `${api.origin}/#${new URLSearchParams({ code, to })}` });
+  return `${api.origin}/#${new URLSearchParams({ code, to, ...more })}`;
 }
 
 /** Ends the pairing on both sides, or only here if Javert is not running. */

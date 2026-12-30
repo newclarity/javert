@@ -1,14 +1,19 @@
 // The editor of one post or page.
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { sitePath } from '@javert/shared/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ApiError, sitePath } from '@javert/shared/api';
 import type { PageDetail, Site } from '@javert/shared/types';
-import { BodyEditor } from './body';
-import { useFeature, useLoad } from './hooks';
+import { SiteWrites, takeDownOf, type Allowed } from '@javert/shared/writes';
+import { BodyEditor, type BodyHandle } from './body';
+import { canEdit, changesIn, OWN_FIELDS, valuesOf, type FormValues } from './changes';
+import { Files } from './files';
+import { carriedFor, dropCarried, leaving, offerUnsaved } from './handover';
+import { useFeature, useLoad, useSettled } from './hooks';
 import { KINDS, taxonomyLabel } from './labels';
 import { allTerms } from './lists';
 import { NotYet, Problem } from './parts';
+import { Preview } from './preview';
 import { guardLeaving, linkTo } from './route';
-import { api } from './session';
+import { api, noticeExpiry } from './session';
 
 const MODES = { markdown: 'Markdown', preview: 'Preview', both: 'Side by side' };
 type Mode = keyof typeof MODES;
@@ -16,44 +21,170 @@ const MODE_KEY = 'javert.mode';
 
 const isMode = (text: string | null): text is Mode => text !== null && text in MODES;
 
-/** Front matter keys that have a field of their own in the form. */
-const OWN_FIELDS = ['title', 'date', 'description', 'type', 'images', 'draft'];
+const getPage = (site: string, id: number, signal?: AbortSignal) => api.get<PageDetail>(sitePath(site, `/pages/${id}`), {}, signal);
 
-export function Editor({ site, id }: { site: Site; id: number }) {
-  const page = useLoad((signal) => api.get<PageDetail>(sitePath(site.name, `/pages/${id}`), {}, signal), [site.name, id]);
+export function Editor({ site, id, reload }: { site: Site; id: number; reload: () => void }) {
+  const page = useLoad((signal) => getPage(site.name, id, signal), [site.name, id]);
+  const [carried] = useState(() => carriedFor(site.name, id));
+  const [round, setRound] = useState(0);
   // Loading again must not replace what is being edited, so the form keeps the
   // first page that arrived.
-  const first = useRef<PageDetail | null>(null);
+  const first = useRef<PageDetail | null>(carried?.page ?? null);
   first.current ??= page.data;
-  if (first.current) return <PageForm site={site} page={first.current} />;
-  return (
-    <main>
-      <Problem error={page.error} again={page.again} />
-    </main>
-  );
+  if (!first.current) {
+    return (
+      <main>
+        <Problem error={page.error} again={page.again} />
+      </main>
+    );
+  }
+  const startOver = async () => {
+    first.current = await getPage(site.name, id);
+    dropCarried();
+    setRound((n) => n + 1);
+  };
+  return <PageForm key={round} site={site} opened={first.current} typed={round === 0 ? (carried?.values ?? null) : null} reload={reload} startOver={startOver} />;
 }
 
-function PageForm({ site, page }: { site: Site; page: PageDetail }) {
+interface PageFormProps {
+  site: Site;
+  /** The page as it was when the form opened. */
+  opened: PageDetail;
+  /** What was typed in an earlier form, if this one goes on from it. */
+  typed: FormValues | null;
+  reload: () => void;
+  /** Drops what was typed, and opens the page as it is now. */
+  startOver: () => Promise<void>;
+}
+
+function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   const [mode, setMode] = useState<Mode>(() => {
     const last = localStorage.getItem(MODE_KEY);
     return isMode(last) ? last : 'markdown';
   });
-  const [dirty, setDirty] = useState(false);
+  /** The page as it was last read or saved: what the changes are changes to. */
+  const [page, setPage] = useState(opened);
+  const [start] = useState(() => typed ?? valuesOf(opened));
+  const [terms, setTerms] = useState(start.terms);
+  const [edits, setEdits] = useState(typed ? 1 : 0);
+  const [savedAt, setSavedAt] = useState(typed ? -1 : 0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [theirs, setTheirs] = useState<PageDetail | null>(null);
+  const [message, setMessage] = useState('');
   const form = useRef<HTMLFormElement>(null);
+  const body = useRef<BodyHandle>(null);
   const canSave = useFeature('PATCH /sites/{site}/pages/{id}');
-  const canPreview = useFeature('GET /sites/{site}/pages/{id}/draft');
-  const touch = () => setDirty(true);
+  const canPreview = useFeature('PUT /sites/{site}/pages/{id}/draft');
+  const writes = useMemo(() => new SiteWrites(api, site.name), [site.name]);
+  const touch = useCallback(() => setEdits((n) => n + 1), []);
+
+  // The inputs hold their own values. Only what needs them reads them.
+  const latest = useRef({ page, terms });
+  latest.current = { page, terms };
+  const values = useCallback((): FormValues => {
+    const { elements } = form.current!;
+    const input = (name: string) => elements.namedItem(name) as HTMLInputElement;
+    return {
+      title: input('title').value,
+      date: input('date').value,
+      description: input('description').value,
+      type: input('type').value,
+      images: input('images').value,
+      draft: input('draft').checked,
+      archived: input('archived').checked,
+      terms: latest.current.terms,
+      body: body.current!.text(),
+    };
+  }, []);
+  const changes = useCallback(() => changesIn(latest.current.page, values()), [values]);
+
+  // Whether anything differs is looked up only when typing stops, as it takes
+  // longer the longer the text is. Until then an edit counts as a change.
+  const settled = useSettled(edits, 400);
+  const [same, setSame] = useState(false);
+  useEffect(() => setSame(edits === settled && edits !== savedAt && changes() === null), [settled, savedAt, page]);
+  const dirty = edits !== savedAt && !(same && edits === settled);
 
   useEffect(() => {
     if (!dirty) return;
     const allow = guardLeaving(() => confirm('What you typed is not saved. Leave this page anyway?'));
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const withdraw = offerUnsaved(() => ({ site: site.name, page: latest.current.page, values: values() }));
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!leaving()) e.preventDefault();
+    };
     addEventListener('beforeunload', warn);
     return () => {
       allow();
+      withdraw();
       removeEventListener('beforeunload', warn);
     };
   }, [dirty]);
+  // The text that came along is in this form now, and it warns before it goes.
+  useEffect(() => () => dropCarried(), []);
+
+  const fail = (e: unknown) => {
+    noticeExpiry(e);
+    setError(e);
+  };
+  /** Saves what differs from base, which is the page that it is saved over. */
+  const save = async (base = page) => {
+    const now = changes();
+    const at = edits;
+    if (saving || !canSave) return;
+    if (now === null) return setSavedAt(at);
+    setSaving(true);
+    setError(null);
+    setMessage('');
+    try {
+      const saved = await writes.savePage(page.id, base.version, now);
+      setPage(saved);
+      setTheirs(null);
+      // What was typed meanwhile is not saved yet.
+      setSavedAt(at);
+      dropCarried();
+      setMessage('Saved');
+      reload();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 412) {
+        await getPage(site.name, page.id).then(setTheirs, fail);
+      }
+      fail(e);
+    }
+    setSaving(false);
+  };
+
+  const latestSave = useRef(save);
+  latestSave.current = save;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        // A topic or tag that is typed but not added yet is added when its
+        // field is left.
+        const at = document.activeElement;
+        if (at instanceof HTMLInputElement && at.closest('.terms')) {
+          at.blur();
+          setTimeout(() => latestSave.current());
+        } else void save();
+      }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  });
+
+  const remove = async () => {
+    if (!confirm('Delete this page and the files in its folder? You can undo it under History.')) return;
+    try {
+      await writes.deletePage(page.id, page.version);
+      setSavedAt(edits);
+      reload();
+      // Let the guard notice that there is nothing left to lose.
+      setTimeout(() => (location.hash = linkTo(['sites', site.name, 'pages'])));
+    } catch (e) {
+      fail(e);
+    }
+  };
 
   const choose = (chosen: Mode) => {
     setMode(chosen);
@@ -61,8 +192,23 @@ function PageForm({ site, page }: { site: Site; page: PageDetail }) {
   };
   const names = Object.keys(page.terms);
   const others = Object.entries(page.fields).filter(([key]) => !OWN_FIELDS.includes(key.toLowerCase()));
+  const deleting = takeDownOf(page, 'delete');
+  const drafting = takeDownOf(page, 'make_draft');
+  const useImage = (name: string) => {
+    const images = form.current!.elements.namedItem('images') as HTMLTextAreaElement;
+    images.value = [...images.value.split('\n').filter((l) => l.trim() && l.trim() !== name), name].join('\n');
+    touch();
+  };
   return (
-    <form ref={form} class="editor" onInput={touch} onSubmit={(e) => e.preventDefault()}>
+    <form
+      ref={form}
+      class="editor"
+      onInput={touch}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
       <div class="editor-bar">
         <a href={linkTo(['sites', site.name, 'pages'])}>← Posts</a>
         <fieldset class="modes">
@@ -76,113 +222,142 @@ function PageForm({ site, page }: { site: Site; page: PageDetail }) {
           ))}
         </fieldset>
         <span class="quiet" aria-live="polite">
-          {dirty ? 'Not saved' : ''}
+          {saving ? 'Saving…' : dirty ? 'Not saved' : message}
         </span>
-        <button class="main" disabled={!canSave || !dirty} title={canSave === false ? 'Saving isn’t available yet in this version of Javert' : undefined}>
+        <button class="main" disabled={!canSave || !dirty || saving} title="Ctrl+S, or ⌘S">
           Save
         </button>
       </div>
-      {canSave === false && <NotYet what="Saving" />}
+      <div class="notes">
+        {canSave === false && <NotYet what="Saving" />}
+        {!theirs && <Problem error={error} />}
+        {theirs && (
+          <div class="problem" role="alert">
+            <strong>This page was changed since you opened it.</strong>
+            <span>Your text is still here, and is not saved.</span>
+            <button type="button" disabled={saving} onClick={() => save(theirs)}>
+              Save mine over it
+            </button>
+            <button type="button" disabled={saving} onClick={() => confirm('Drop what you typed, and open the page as it is now?') && void startOver().catch(fail)}>
+              Drop mine
+            </button>
+            <details>
+              <summary>Show the text as it is now</summary>
+              <pre class="theirs">{theirs.body}</pre>
+            </details>
+          </div>
+        )}
+      </div>
       <div class="editor-main">
         <label class="title">
           <span class="hidden">Title</span>
-          <input name="title" placeholder="Title" defaultValue={textOf(page.fields, 'title')} />
+          <input name="title" placeholder="Title" defaultValue={start.title} disabled={!canEdit(page, 'title')} />
         </label>
         <div class={`panes ${mode}`}>
           {/* Hidden rather than taken away, so that it keeps its text and place. */}
           <div class="pane" hidden={mode === 'preview'}>
-            <BodyEditor initial={page.body} />
+            <BodyEditor ref={body} initial={start.body} />
           </div>
-          <div class="pane preview" hidden={mode === 'markdown'}>
-            {canPreview === false && <NotYet what="The preview" />}
-          </div>
+          {mode !== 'markdown' && (
+            <div class="pane">
+              {canPreview === false && <NotYet what="The preview" />}
+              {canPreview && <Preview writes={writes} id={page.id} edits={edits} changes={() => changes() ?? {}} />}
+            </div>
+          )}
         </div>
       </div>
       <aside>
         <p>
-          {page.archived && <span class="badge">archived</span>}
           <span class="quiet path">{page.path}</span>
           {page.kind !== 'page' && <span class="quiet"> ({KINDS[page.kind] ?? page.kind})</span>}
         </p>
         <label>
           <span>Date</span>
-          <input name="date" defaultValue={textOf(page.fields, 'date')} placeholder="2026-01-31" />
+          <input name="date" defaultValue={start.date} placeholder="2026-01-31" disabled={!canEdit(page, 'date')} />
         </label>
         <label>
           <span>Description</span>
-          <textarea name="description" rows={3} defaultValue={textOf(page.fields, 'description')} />
+          <textarea name="description" rows={3} defaultValue={start.description} disabled={!canEdit(page, 'description')} />
         </label>
         {names.map((name) => (
-          <TermsField key={name} site={site} page={page} taxonomy={name} label={taxonomyLabel(name, names)} touch={touch} />
+          <TermsField key={name} site={site} language={page.language} taxonomy={name} label={taxonomyLabel(name, names)} chosen={terms[name] ?? []}
+            choose={(list) => {
+              setTerms({ ...terms, [name]: list });
+              touch();
+            }} />
         ))}
         <label>
           <span>Type</span>
-          <input name="type" defaultValue={textOf(page.fields, 'type')} placeholder={page.type} />
+          <input name="type" defaultValue={start.type} placeholder={start.type ? '' : page.type} disabled={!canEdit(page, 'type')} />
         </label>
         <label>
           <span>Images, one on each line</span>
-          <textarea name="images" rows={2} defaultValue={linesOf(page.fields, 'images')} />
+          <textarea name="images" rows={2} defaultValue={start.images} disabled={!canEdit(page, 'images')} />
         </label>
+        {!canEdit(page, 'images') && <p class="quiet">These images have settings of their own, so they can only be edited in the file.</p>}
         <label class="check">
-          <input type="checkbox" name="draft" defaultChecked={page.draft} />
+          <input type="checkbox" name="draft" defaultChecked={start.draft} disabled={!page.draft && !drafting.allowed} />
           <span>Draft</span>
         </label>
+        {!page.draft && drafting.why && drafting.why !== deleting.why && <p class="quiet">{drafting.why}</p>}
+        <label class="check">
+          <input type="checkbox" name="archived" defaultChecked={start.archived} />
+          <span>Archived</span>
+        </label>
+        <Files site={site.name} path={page.path} writes={writes} id={page.id} insert={(markdown) => body.current!.insert(markdown)} useImage={useImage} changed={reload} />
         {others.length > 0 && (
           <details>
             <summary>Other settings of this page</summary>
             <dl class="facts">
               {others.map(([key, value]) => (
-                <>
+                <div key={key}>
                   <dt>{key}</dt>
                   <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
-                </>
+                </div>
               ))}
             </dl>
           </details>
         )}
+        <DeletePart {...deleting} remove={remove} />
       </aside>
     </form>
   );
 }
 
-/** Finds a key of the front matter. As in Hugo, its case does not matter. */
-function fieldOf(fields: Record<string, unknown>, name: string): unknown {
-  return Object.entries(fields).find(([key]) => key.toLowerCase() === name)?.[1];
-}
-
-function textOf(fields: Record<string, unknown>, name: string): string {
-  const value = fieldOf(fields, name);
-  return value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value);
-}
-
-function linesOf(fields: Record<string, unknown>, name: string): string {
-  const value = fieldOf(fields, name);
-  return Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('\n') : textOf(fields, name);
+function DeletePart({ allowed, why, until, remove }: Allowed & { remove: () => void }) {
+  const there = useFeature('DELETE /sites/{site}/pages/{id}');
+  if (there === null) return null;
+  if (!there) return <NotYet what="Deleting pages" />;
+  return (
+    <div>
+      <button type="button" class="danger" disabled={!allowed} onClick={remove}>
+        Delete…
+      </button>
+      {why && <p class="quiet">{why}</p>}
+      {allowed && until && <p class="quiet">It is live, and can still be deleted until {new Date(until).toLocaleString()}.</p>}
+    </div>
+  );
 }
 
 interface TermsFieldProps {
   site: Site;
-  page: PageDetail;
+  language: string;
   taxonomy: string;
   label: string;
-  touch: () => void;
+  chosen: string[];
+  choose: (terms: string[]) => void;
 }
 
-/** The page's terms in one taxonomy, which can be taken out and added. */
-function TermsField({ site, page, taxonomy, label, touch }: TermsFieldProps) {
-  const [chosen, setChosen] = useState(() => page.terms[taxonomy]!.map((t) => t.label));
+/** A page's terms in one taxonomy, which can be taken out and added. */
+export function TermsField({ site, language, taxonomy, label, chosen, choose }: TermsFieldProps) {
   const [typed, setTyped] = useState('');
-  const known = useLoad((signal) => allTerms(site.name, signal), [site.name]);
+  const known = useLoad((signal) => allTerms(site.name, signal), [site.name, site.revision]);
   const names = (known.data ?? [])
-    .filter((t) => t.language === page.language && t.taxonomy.toLowerCase() === taxonomy.toLowerCase())
+    .filter((t) => t.language === language && t.taxonomy.toLowerCase() === taxonomy.toLowerCase())
     .map((t) => t.name);
-  const change = (next: string[]) => {
-    setChosen(next);
-    touch();
-  };
   const add = () => {
     const name = typed.trim();
-    if (name && !chosen.some((c) => c.toLowerCase() === name.toLowerCase())) change([...chosen, name]);
+    if (name && !chosen.some((c) => c.toLowerCase() === name.toLowerCase())) choose([...chosen, name]);
     setTyped('');
   };
   const listId = `terms-${taxonomy}`;
@@ -192,7 +367,7 @@ function TermsField({ site, page, taxonomy, label, touch }: TermsFieldProps) {
       {chosen.map((name) => (
         <span class="chip" key={name}>
           {name}
-          <button type="button" aria-label={`Take out ${name}`} onClick={() => change(chosen.filter((c) => c !== name))}>
+          <button type="button" aria-label={`Take out ${name}`} onClick={() => choose(chosen.filter((c) => c !== name))}>
             ×
           </button>
         </span>

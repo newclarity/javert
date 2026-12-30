@@ -163,13 +163,31 @@ export async function chrome(dir, { headless = true } = {}) {
       until: (what, expression, ms) => until(what, () => tab.run(expression), ms),
       see: (text, ms) => until(`"${text}" on the page`, () => tab.run(`document.body.innerText.includes(${JSON.stringify(text)})`), ms),
       async type(text) {
-        for (const key of text) await send('Input.dispatchKeyEvent', { type: 'char', text: key }, s);
+        for (const key of text) await send('Input.dispatchKeyEvent', { type: 'char', text: key === '\n' ? '\r' : key }, s);
       },
+      /** Presses a key that types nothing. modifiers: 4 is ⌘. */
+      key: (key, modifiers = 0) => send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers }, s),
       async screenshot(file) {
         const { data } = await send('Page.captureScreenshot', { format: 'png' }, s);
         writeFileSync(file, Buffer.from(data, 'base64'));
       },
       close: () => send('Target.closeTarget', { targetId }),
+      /** Lets answer take requests whose URL matches. It returns nothing to let one through. */
+      async intercept(urlPattern, answer) {
+        listeners.push((m) => {
+          if (m.sessionId !== s || m.method !== 'Fetch.requestPaused') return;
+          const { requestId, request } = m.params;
+          const data = Buffer.concat((request.postDataEntries ?? []).map((e) => Buffer.from(e.bytes ?? '', 'base64')));
+          Promise.resolve(answer({ method: request.method, url: new URL(request.url), headers: request.headers, data }))
+            .then((r) =>
+              r
+                ? send('Fetch.fulfillRequest', { requestId, responseCode: r.status, responseHeaders: Object.entries(r.headers ?? {}).map(([name, value]) => ({ name, value })),
+                    body: Buffer.from(r.body ?? '').toString('base64') }, s)
+                : send('Fetch.continueRequest', { requestId }, s))
+            .catch((e) => tab.problems.push(`the mock failed: ${e.stack}`));
+        });
+        await send('Fetch.enable', { patterns: [{ urlPattern }] }, s);
+      },
     };
     listeners.push((m) => {
       if (m.sessionId !== s) return;

@@ -40,14 +40,22 @@ export function noticeExpiry(error: unknown): boolean {
   return expired;
 }
 
+/** What the extension puts after the # when it opens this page. */
+export interface Given {
+  code: string | null;
+  /** The extension, and what it has for this page under which ticket. */
+  extension: string | null;
+  ticket: string | null;
+}
+
 /** Takes the code out of the address, so that it is not shown or kept. */
-export function takeCode(): string | null {
+export function takeGiven(): Given {
   const given = new URLSearchParams(location.hash.slice(1));
   const code = given.get('code');
-  if (code === null) return null;
+  if (code === null) return { code, extension: null, ticket: null };
   const to = given.get('to') ?? '';
   history.replaceState(null, '', to.startsWith('/') ? `#${to}` : '#/');
-  return code;
+  return { code, extension: given.get('from'), ticket: given.get('ticket') };
 }
 
 /** Signs in with the code, or with what this tab still has. */

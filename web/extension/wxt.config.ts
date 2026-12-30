@@ -6,7 +6,7 @@ export default defineConfig({
   // What is used is imported by name, so that it is clear where it comes from.
   imports: false,
   vite: () => ({ plugins: [preact()] }),
-  manifest: {
+  manifest: ({ browser }) => ({
     name: 'Javert',
     description: 'Edit your Hugo sites with Javert, which runs on this computer.',
     // There is no "key", so each browser and store gives the extension an ID of
@@ -16,5 +16,9 @@ export default defineConfig({
     permissions: ['storage', 'activeTab'],
     host_permissions: ['http://127.0.0.1/*'],
     action: { default_title: 'Javert' },
-  },
+    // Lets Javert's own pages leave unsaved text with the extension when Javert
+    // moves to another port. Firefox does not have it; there, the page asks the
+    // user to copy the text.
+    ...(browser !== 'firefox' && { externally_connectable: { matches: ['http://127.0.0.1/*'] } }),
+  }),
 });

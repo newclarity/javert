@@ -1,11 +1,17 @@
 // Uses the GUI in a real Chrome, on copies of the test sites.
 //   node e2e/gui.mjs [folder for screenshots]
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checks, chrome, copySites, javert, makeSite, PORTS, sleep, take, tempFolder } from './lib.mjs';
+import { checks, chrome, copySites, javert, makeSite, PORTS, REPO, sleep, take, tempFolder } from './lib.mjs';
 
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
+/** Whether the service has a request, such as `GET /sites`. */
+const hasRequest = (name) => {
+  const [method, path] = name.split(' ');
+  const [, item = ''] = readFileSync(join(REPO, 'api/v1/openapi.yaml'), 'utf8').split(`\n  ${path}:\n`);
+  return new RegExp(`^ {4}${method.toLowerCase()}:`, 'm').test(item.split(/^ {2}\//m)[0]);
+};
 const temp = tempFolder();
 const { check, failed } = checks();
 const j = javert(temp.dir);
@@ -108,14 +114,18 @@ try {
   check('a name with HTML in it is only text', !(await tab.run('document.querySelector(".list b")')));
   await go('#/sites/made/terms', 'Even');
   check('categories are called topics', (await tab.run('document.querySelector(".tabs").innerText')).includes('Topics'));
-  check('current and archived counts are apart', (await tab.run('document.querySelector(".list tbody tr").innerText.split(/\\s+/).slice(0, 3).join()')) === 'Even,24,6');
+  check('current and archived counts are apart', (await tab.run('document.querySelector(".list tbody tr").innerText.trim().split(/\\s+/).slice(0, 3).join()')) === 'Even,24,6');
 
   const longID = (await j.send('GET', '/sites/made/pages?q=Long', { token: paired.token })).body.items[0].id;
   await go(`#/sites/made/pages/${longID}`, 'Description');
   await tab.until('the long text', 'document.querySelector(".body")?.value.length > 400000');
   // It is known once the page has read what the service can do.
-  await tab.see('Saving isn’t available yet');
-  check('says that saving is not there yet', await tab.run('document.querySelector("button.main").disabled'));
+  const preview = 'PUT /sites/{site}/pages/{id}/draft';
+  if (!hasRequest(preview)) {
+    await tab.run('[...document.querySelectorAll(".modes label")].find((l) => l.innerText.trim() === "Side by side").click()');
+    await tab.see('The preview isn’t available yet');
+    check('says what this version cannot do yet', true);
+  }
   // How long a key keeps the page busy, until the next picture is on screen.
   const measure = async (mode) => {
     await tab.run(`[...document.querySelectorAll('.modes label')].find((l) => l.innerText.trim() === ${JSON.stringify(mode)}).click()`);

@@ -108,7 +108,33 @@ try {
   check('it is found there', (await gui.run('location.port')) === String(j.port));
   check('the program on the old port was asked for a proof, and never sent the token',
     heard.length > 0 && heard.every((h) => h.url.startsWith('/api/v1/identity?') && !h.headers.authorization), `${heard.length} requests`);
+
+  // It moves once more, while the GUI is open with text that is not saved.
+  await gui.run('document.querySelector(".list td a[href*=pages]").click()');
+  await gui.until('the editor', 'document.querySelector(".body")');
+  await gui.run('(() => { const b = document.querySelector(".body"); b.focus(); b.setSelectionRange(0, 0); })()');
+  await gui.type('Not saved yet. ');
+  await gui.run('(() => { const t = document.querySelector("[name=title]"); t.focus(); t.select(); })()');
+  await gui.type('Another title');
+  let dialogs = 0;
+  const off = browser.onDialog(gui, () => { dialogs++; return true; });
+  const before = j.port;
+  await j.stop();
+  await letGo();
+  letGo = await take([last]);
+  await j.start();
+  const tabsBefore = (await browser.targets()).filter((t) => t.type === 'page').length;
+  const opener = await browser.open(page('popup'), { width: 272, height: 200 });
+  await opener.until('the button', 'document.querySelector("button.main:not(:disabled)")');
+  await opener.run('document.querySelector("button.main").click()').catch(() => {});
+  await gui.until('the tab to move along', `location.port === "${j.port}" && document.querySelector(".body")`);
+  const now = await gui.run('({ body: document.querySelector(".body").value, title: document.querySelector("[name=title]").value, hash: location.hash, bar: !!document.querySelector(".bar") })');
+  check('after another move, the open tab comes along with its unsaved text', before !== j.port && now.body.startsWith('Not saved yet. Text.') && now.title === 'Another title', `${before}, then ${j.port}: ${JSON.stringify(now)}`);
+  check('it is signed in, without a question or a second tab', !now.bar && dialogs === 0 && (await browser.targets()).filter((t) => t.type === 'page' && t.url.startsWith('http://127')).length === 1, `${tabsBefore} tabs before`);
+  check('it still counts as not saved', await gui.run('document.querySelector(".editor-bar").innerText.includes("Not saved")'));
+  check('the service heard nothing of the ticket or the text', !/ticket|Not%20saved|Not saved/.test(j.log()));
   await gui.close();
+  off();
 
   await j.stop();
   const popup = await browser.open(page('popup'), { width: 272, height: 260 });

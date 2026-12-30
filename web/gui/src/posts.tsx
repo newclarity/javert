@@ -5,7 +5,9 @@ import type { List, Page, Part, SectionCount, Site, TypeCount } from '@javert/sh
 import { useLoad, useSettled } from './hooks';
 import { count, day, KINDS, taxonomyLabel } from './labels';
 import { allTerms } from './lists';
+import { PageActions } from './page-actions';
 import { Choice, Pager, Problem, SortHead } from './parts';
+import { useTicked } from './plans';
 import { linkTo, replaceQuery } from './route';
 import { api } from './session';
 
@@ -43,14 +45,15 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
     first.current = false;
   }, [settled]);
 
+  const filter = {
+    q: wanted('q'), kind: wanted('kind'), type: wanted('type'), section: wanted('section'), language: wanted('language'),
+    term: wanted('term'), archived: wanted('archived'), draft: wanted('draft'),
+  };
   const pages = useLoad(
     (signal) =>
       api.get<Part<Page>>(
         sitePath(site.name, '/pages'),
-        {
-          q: wanted('q'), kind: wanted('kind'), type: wanted('type'), section: wanted('section'), language: wanted('language'),
-          term: wanted('term'), archived: wanted('archived'), draft: wanted('draft'), sort: filters.sort, offset: offsetOf(filters), limit: LIMIT,
-        },
+        { ...filter, sort: filters.sort, offset: offsetOf(filters), limit: LIMIT },
         signal,
       ),
     [site.name, site.revision, query.toString()],
@@ -68,6 +71,8 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
   const taxonomies = [...new Set(site.taxonomies?.map((t) => t.name))];
   const isFiltered = Object.entries(filters).some(([name, value]) => name !== 'sort' && name !== 'offset' && value !== USUAL[name as keyof Filters]);
   const { data } = pages;
+  const { ticked, has, tick, clear } = useTicked<Page>();
+  useEffect(clear, [site.revision]);
   return (
     <main>
       <div class="filters" role="search">
@@ -121,12 +126,21 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
       <Problem error={choices.error} again={choices.again} />
       {data && (
         <>
-          <p class="quiet" aria-live="polite">
-            {count(data.total, 'page')}
-          </p>
+          <div class="row spread">
+            <p class="quiet" aria-live="polite">
+              {count(data.total, 'page')}
+            </p>
+            <a class="button" href={linkTo(['sites', site.name, 'new'])}>New post</a>
+          </div>
+          <PageActions site={site} ticked={ticked} clear={clear} total={data.total} terms={choices.data?.terms ?? []}
+            filter={Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== ''))} />
           <table class="list" aria-busy={pages.loading}>
             <thead>
               <tr>
+                <th class="tick">
+                  <input type="checkbox" aria-label="Tick all on this page" checked={data.items.length > 0 && data.items.every((p) => has(p.id))}
+                    onChange={(e) => tick(data.items, e.currentTarget.checked)} />
+                </th>
                 <SortHead name="title" sort={filters.sort} setSort={(sort) => set({ sort })}>
                   Title
                 </SortHead>
@@ -141,6 +155,7 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
             <tbody>
               {data.items.map((p) => (
                 <tr key={p.id}>
+                  <td class="tick"><input type="checkbox" aria-label={`Tick ${p.title || p.path}`} checked={has(p.id)} onChange={(e) => tick([p], e.currentTarget.checked)} /></td>
                   <td>
                     <a href={linkTo(['sites', site.name, 'pages', p.id])}>{p.title || p.slug || p.path}</a>
                     {p.archived && <span class="badge">archived</span>}

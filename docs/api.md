@@ -106,3 +106,10 @@ http://127.0.0.1:47811/#code=3-NKC-32N-PCE&to=/sites/example.com/pages/18
 `to` is optional, and is what the page shows first: the part of its own address
 after the `#`. The page takes the code out of the address before it uses it, and
 keeps its token in `sessionStorage`, for one tab.
+
+If the service moves to another port, an open page cannot follow by itself: to
+the browser, that is another site. The extension changes only what is after the
+`#` in the page's URL, to `moved-by` with its own ID and a `ticket`. The page
+leaves its unsaved text with the extension under that ticket, by
+`runtime.sendMessage`, and gets the new address, where it picks the text up
+again. A browser that does not let a page do that shows a warning instead.

@@ -23,8 +23,12 @@ export type Query = Record<string, string | number | boolean | undefined>;
 export interface RequestOptions {
   query?: Query;
   body?: unknown;
+  /** Sent as plain bytes, instead of body. */
+  raw?: Blob;
   /** Sent as If-Match: the version that an edit started from. */
   ifMatch?: string;
+  /** Sent as If-None-Match: refuse if there is one already. */
+  ifNew?: boolean;
   signal?: AbortSignal;
 }
 
@@ -67,13 +71,15 @@ export class Api {
     const headers: Record<string, string> = {};
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (options.ifNew) headers['If-None-Match'] = '*';
     if (options.ifMatch) headers['If-Match'] = options.ifMatch;
+    if (options.raw) headers['Content-Type'] = 'application/octet-stream';
     let reply: Response;
     try {
       reply = await fetch(this.origin + BASE_PATH + path + (query.size ? `?${query}` : ''), {
         method,
         headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body: options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
         signal: options.signal,
         credentials: 'omit',
         redirect: 'error',
@@ -85,6 +91,13 @@ export class Api {
     if (!reply.ok) throw await problemOf(reply);
     const text = await reply.text();
     return { data: (text ? JSON.parse(text) : null) as T, etag: reply.headers.get('ETag') };
+  }
+
+  /** Gets a file as plain bytes. */
+  async bytes(path: string, signal?: AbortSignal): Promise<Blob> {
+    const reply = await fetch(this.origin + BASE_PATH + path, { headers: { Authorization: `Bearer ${this.token}` }, signal, credentials: 'omit', redirect: 'error' });
+    if (!reply.ok) throw await problemOf(reply);
+    return reply.blob();
   }
 
   async get<T>(path: string, query?: Query, signal?: AbortSignal): Promise<T> {
