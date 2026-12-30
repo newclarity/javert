@@ -137,8 +137,7 @@ func (s *Service) pageOf(c *call) (id int64, site *openSite, err error) {
 func (s *Service) edit(c *call, site *openSite, do func(ctx context.Context, editor pageedit.Editor) error) error {
 	return site.write(c.Context(), func(ctx context.Context, from *engine.Site) (reloaded bool, err error) {
 		editor := pageedit.Editor{Site: from, Store: site.store}
-		editor.By.Source = engine.Source{Kind: engine.SourceBrowser, ID: c.by.ID, Name: c.by.Name}
-		editor.By.Author, err = site.git().Author(ctx)
+		editor.By, err = author(ctx, c, site)
 		if err == nil {
 			err = do(ctx, editor)
 		}
@@ -149,6 +148,13 @@ func (s *Service) edit(c *call, site *openSite, do func(ctx context.Context, edi
 		}
 		return reloaded, editProblem(err)
 	})
+}
+
+// author says who makes a change that a browser asks for.
+func author(ctx context.Context, c *call, site *openSite) (by engine.By, err error) {
+	by.Source = engine.Source{Kind: engine.SourceBrowser, ID: c.by.ID, Name: c.by.Name}
+	by.Author, err = site.git().Author(ctx)
+	return by, err
 }
 
 type createRequest struct {
@@ -589,10 +595,10 @@ func editProblem(err error) error {
 
 // badEdit says what is wrong with a request, and with which part of it.
 func badEdit(bad, err error) error {
-	detail := strings.ToUpper(bad.Error()[:1]) + bad.Error()[1:] + "."
+	detail := sentence(bad.Error())
 	reason, ok := pageedit.ErrValue[string](err, "reason")
 	if ok {
-		detail += " " + strings.ToUpper(reason[:1]) + reason[1:] + "."
+		detail += " " + sentence(reason)
 	}
 	p := newProblem(CodeBadRequest, detail, err)
 	key, ok := pageedit.ErrValue[string](err, "key")
@@ -600,4 +606,9 @@ func badEdit(bad, err error) error {
 		p.with("key", key)
 	}
 	return p
+}
+
+// sentence writes the text of an error as one.
+func sentence(text string) string {
+	return strings.ToUpper(text[:1]) + text[1:] + "."
 }

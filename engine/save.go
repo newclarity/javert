@@ -361,6 +361,25 @@ end:
 	return changes, total, err
 }
 
+// ChangeByID returns one change of the history, or ErrNoChange.
+func (s *Site) ChangeByID(ctx context.Context, id int64) (c Change, err error) {
+	var changes []Change
+	var i int
+
+	changes, err = s.History(ctx)
+	if err != nil {
+		goto end
+	}
+	i = slices.IndexFunc(changes, func(c Change) bool { return c.ID == id })
+	if i < 0 {
+		err = NewErr(ErrNoChange, "change", id)
+		goto end
+	}
+	c = changes[i]
+end:
+	return c, err
+}
+
 // Undo takes back a saved change, as a new change of its own that can be
 // undone too. Later edits to other parts of the same files stay; if something
 // the change touched was edited since, Undo returns ErrConflict and saves

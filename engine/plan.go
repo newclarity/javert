@@ -59,12 +59,10 @@ func (p *Plan) conflict(file sitefiles.Path, reason string) {
 
 // err returns the conflicts as an error, or nil.
 func (p *Plan) err() (err error) {
-	var errs []error
-	for _, c := range p.Conflicts {
-		errs = append(errs, NewErr(ErrConflict, "path", c.Path, "key", c.Key, "loaded", string(c.Base),
-			"database", string(c.Database), "file", string(c.File), "reason", c.Reason))
+	if len(p.Conflicts) > 0 {
+		err = &ConflictError{Conflicts: p.Conflicts}
 	}
-	return CombineErrs(errs)
+	return err
 }
 
 // pageRow is a page as the database holds it.

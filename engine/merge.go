@@ -28,6 +28,27 @@ type Conflict struct {
 	Reason string
 }
 
+// ConflictError has everything that is in conflict. errors.Is finds ErrConflict
+// in it.
+type ConflictError struct {
+	Conflicts []Conflict
+}
+
+// Error implements error.
+func (e *ConflictError) Error() string {
+	var errs []error
+	for _, c := range e.Conflicts {
+		errs = append(errs, NewErr(ErrConflict, "path", c.Path, "key", c.Key, "loaded", string(c.Base),
+			"database", string(c.Database), "file", string(c.File), "reason", c.Reason))
+	}
+	return CombineErrs(errs).Error()
+}
+
+// Unwrap returns ErrConflict.
+func (e *ConflictError) Unwrap() error {
+	return ErrConflict
+}
+
 // sides are two versions of a page: the one an edit started from and the one
 // it wants.
 type sides struct {

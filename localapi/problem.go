@@ -28,6 +28,13 @@ const (
 	CodePublicationUnknown = "publication_unknown"
 	CodeNotDeletable       = "not_deletable"
 	CodeNoFolder           = "no_folder"
+	CodePlanStale          = "plan_stale"
+	CodeAlreadyUndone      = "already_undone"
+	CodeErased             = "erased"
+	CodeNothingToChange    = "nothing_to_change"
+	CodeNoRedirect         = "no_redirect"
+	CodeNoTaxonomy         = "taxonomy_not_configured"
+	CodeURLsUnknown        = "urls_unknown"
 	CodeWrongHost          = "wrong_host"
 	CodeSiteUnreadable     = "site_unreadable"
 	CodeInternal           = "internal"
@@ -73,6 +80,13 @@ var problemKinds = map[string]problemKind{
 	CodePublicationUnknown: {http.StatusConflict, "It is not certain whether the page was published"},
 	CodeNotDeletable:       {http.StatusConflict, "This kind of page cannot be deleted"},
 	CodeNoFolder:           {http.StatusConflict, "The page has no folder for files"},
+	CodePlanStale:          {http.StatusConflict, "The site changed since the plan was made"},
+	CodeAlreadyUndone:      {http.StatusConflict, "The change was already undone"},
+	CodeErased:             {http.StatusConflict, "Some of the change was erased for good, so it cannot be undone"},
+	CodeNothingToChange:    {http.StatusConflict, "That would change nothing"},
+	CodeNoRedirect:         {http.StatusConflict, "No redirect can be made from an address that goes away"},
+	CodeNoTaxonomy:         {http.StatusBadRequest, "The site's Hugo config has no such taxonomy"},
+	CodeURLsUnknown:        {http.StatusServiceUnavailable, "Hugo could not be asked for the site's addresses"},
 	CodeTooLarge:           {http.StatusRequestEntityTooLarge, "The request is too large"},
 	CodeWrongHost:          {http.StatusMisdirectedRequest, "The request is for another host"},
 	CodeSiteUnreadable:     {http.StatusUnprocessableEntity, "The site cannot be read"},

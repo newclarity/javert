@@ -25,7 +25,7 @@ info:
     - An unknown parameter, one that is there twice, and an empty one get a 400.
     - Bodies are JSON and may not have members that are not described here. Only
       the files of a page are sent as they are. A body can have at most 16 KiB, or
-      10 MiB with a page in it, or 50 MiB for a file.
+      1 MiB for a plan, 10 MiB with a page in it, or 50 MiB for a file.
     - Whoever changes a page or a file says which version they saw, with its
       `ETag` in an `If-Match` header. Without one, the reply is a 428. If it
       changed since, even in an editor outside Javert, it is a 412 with the
@@ -79,6 +79,8 @@ tags:
     description: The files that belong to a page, such as its pictures.
   - name: Terms
     description: The taxonomies of a site, and the terms in them.
+  - name: Changes
+    description: Planning changes to many files at once, making them, and undoing them.
 
 paths:
   /openapi.yaml:
@@ -336,6 +338,306 @@ paths:
                   - properties:
                       code: {enum: [site_unreadable]}
         "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/plans:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    post:
+      operationId: makePlan
+      tags: [Changes]
+      summary: Work out a change before making it
+      description: |
+        It changes none of the site's files. The reply lists every file that the
+        change would touch. `POST /sites/{site}/changes` then does exactly that, as
+        long as nothing in the site has changed.
+
+        `kind` says what to plan, and which other members there can be. The terms in
+        one request are all of one language and one taxonomy.
+
+        For kinds that change terms, Hugo is asked twice for the site's addresses,
+        which can take some seconds. Addresses that go away lead to the new ones, by
+        Hugo's `aliases`, and links in the text of pages are changed. With
+        `redirects: false` there are no aliases, and it is no error if Hugo cannot be
+        asked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlanRequest"}
+            example: {kind: rename_term, term: 1, name: "Fresh Mint?"}
+      responses:
+        "201":
+          description: The plan, with at most 50 of its files.
+          headers:
+            Location:
+              description: The path of the plan.
+              required: true
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Plan"}
+              example:
+                id: 5TQKJ3XN7WZL2RBVY4MCHD6PFA
+                kind: rename_term
+                summary: Rename "mint" to "Fresh Mint?" in flavours
+                created: "2026-12-30T15:04:05Z"
+                expires: "2026-12-31T15:04:05Z"
+                change: null
+                files:
+                  total: 2
+                  items:
+                    - path: "content/flavours/fresh-mint?/_index.md"
+                      action: created
+                      keys:
+                        - {key: title, after: "Fresh Mint?"}
+                        - {key: aliases, after: [/flavours/mint/]}
+                      text_changed: false
+                    - path: content/ice/cream.md
+                      action: changed
+                      page: 18
+                      keys:
+                        - {key: flavours, before: [mint, lime], after: ["Fresh Mint?", lime]}
+                      text_changed: true
+                redirects:
+                  - {from: /flavours/mint/, to: /flavours/fresh-mint/}
+                warnings:
+                  - {code: links_left, message: "The page mentions /flavours/mint/ in a way that cannot be changed safely.", path: content/about.md}
+        "400":
+          description: |
+            `bad_request`: a member of the body is not valid, or there is no such term or
+            page.
+            `unknown_parameter`: there is no such parameter here.
+            `taxonomy_not_configured`: the taxonomy has to be added to the site's Hugo
+            config first. Javert does not change that file.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [bad_request, unknown_parameter, taxonomy_not_configured]}
+                      details:
+                        properties:
+                          parameter: {type: string, description: The parameter that is wrong.}
+                          allowed: {type: array, items: {type: string}, description: The parameters there are.}
+                          member: {type: string, description: The member of the body that is wrong.}
+                          key: {type: string, description: The front matter key that is wrong.}
+                          term: {$ref: "#/components/schemas/Id"}
+                          page: {$ref: "#/components/schemas/Id"}
+                          taxonomy: {type: string, description: The taxonomy that the config lacks.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `nothing_to_change`: no file would change.
+            `was_published`, `publication_unknown`: the change would take down pages that
+            have to stay.
+            `unsaved_edits`: the database has edits that are not in the files yet. Only
+            `database_edits` can be planned then.
+            `conflict`: the files changed in the same places.
+            `no_redirect`: an address would go away, and nothing can lead to the new one,
+            because Hugo ignores folders that start with a dot, as for ".NET".
+            `already_exists`: there is a file in the way that Javert did not load.
+            `already_undone`, `erased`: the change cannot be undone.
+            `plan_stale`: the site kept changing while the plan was worked out.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [nothing_to_change, was_published, publication_unknown, unsaved_edits, conflict, no_redirect, already_exists, already_undone, erased, plan_stale]}
+                      details:
+                        properties:
+                          refused_pages:
+                            type: array
+                            description: The pages that have to stay.
+                            items: {$ref: "#/components/schemas/RefusedPage"}
+                          grace_seconds: {type: integer, minimum: 0, description: How long after its publication a page can be taken down.}
+                          files: {type: integer, minimum: 0, description: How many files have edits.}
+                          conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
+                          conflicting:
+                            type: array
+                            description: What changed in two places.
+                            items: {$ref: "#/components/schemas/Conflicting"}
+                          url: {type: string, description: The address that would go away.}
+                          path: {type: string, description: The file that is in the way.}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503":
+          description: |
+            `site_not_ready`: the site was never loaded; its `load_error` says why, if it
+            failed.
+            `urls_unknown`: Hugo could not be asked for the site's addresses.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [site_not_ready, urls_unknown]}
+                      details:
+                        properties:
+                          state: {$ref: "#/components/schemas/State"}
+
+  /sites/{site}/plans/{id}:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the plan.
+        schema: {type: string}
+    get:
+      operationId: getPlan
+      tags: [Changes]
+      summary: Show a plan again
+      description: |
+        A plan can be shown and carried out for 24 hours, also after the service was
+        restarted. A site keeps its last 20. It is not said here whether the site has
+        changed since.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: The plan. `limit` and `offset` are about its files.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Plan"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Some of what the plan did was erased for good, so it cannot be shown.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [erased]}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/changes:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listChanges
+      tags: [Changes]
+      summary: List what was changed, newest first
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: One part of the history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, items]
+                properties:
+                  total: {$ref: "#/components/schemas/Total"}
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/Change"}
+              example:
+                total: 7
+                items:
+                  - {id: 7, author: Ann, source: {kind: browser, name: Chrome on my laptop}, message: 'Remove "lime" from flavours', reason: "", time: "2026-12-30T15:06:07.89Z",
+                     files: [content/flavours/_index.md, content/ice/cream.md], undoes: null, undone: false, erased: false}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    post:
+      operationId: makeChange
+      tags: [Changes]
+      summary: Carry out a plan, or undo a change
+      description: |
+        All of its files are saved, or none. There is either a `plan` or an `undo`.
+
+        A plan is carried out only if all of the site's content, its Hugo config and
+        its database are as they were when it was made. If the reply gets lost, the
+        same request can be sent again: it returns the change that was made, and
+        changes nothing.
+
+        An undo is a change of its own, and can be undone too. Edits made since to
+        other parts of the files stay. To see its files first, make a plan of kind
+        `undo`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                plan: {type: string, description: The id of a plan.}
+                undo: {$ref: "#/components/schemas/Id"}
+                reason: {type: string, description: Why. It is kept in the history.}
+            example: {plan: 5TQKJ3XN7WZL2RBVY4MCHD6PFA}
+      responses:
+        "200":
+          description: The plan had been carried out already. This is the change that was made then.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Change"}
+        "201":
+          description: The change that was made.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Change"}
+              example: {id: 7, author: Ann, source: {kind: browser, name: Chrome on my laptop}, message: 'Remove "lime" from flavours', reason: "", time: "2026-12-30T15:06:07.89Z",
+                files: [content/flavours/_index.md, content/ice/cream.md], undoes: null, undone: false, erased: false}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `plan_stale`: something in the site changed since the plan was made.
+            `was_published`, `publication_unknown`: the change would take down pages that
+            have to stay.
+            `unsaved_edits`: the database has edits that are not in the files yet.
+            `conflict`: what the undo would change was changed since.
+            `already_undone`, `erased`: the change cannot be undone.
+            `nothing_to_change`: the files already are as they were before the change.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [plan_stale, was_published, publication_unknown, unsaved_edits, conflict, already_undone, erased, nothing_to_change]}
+                      details:
+                        properties:
+                          refused_pages:
+                            type: array
+                            description: The pages that have to stay.
+                            items: {$ref: "#/components/schemas/RefusedPage"}
+                          grace_seconds: {type: integer, minimum: 0, description: How long after its publication a page can be taken down.}
+                          files: {type: integer, minimum: 0, description: How many files have edits.}
+                          conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
+                          conflicting:
+                            type: array
+                            description: What changed in two places.
+                            items: {$ref: "#/components/schemas/Conflicting"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422": {$ref: "#/components/responses/SiteUnreadable"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
 
   /sites/{site}/taxonomies:
     parameters:
@@ -1425,6 +1727,13 @@ components:
         - publication_unknown
         - not_deletable
         - no_folder
+        - plan_stale
+        - already_undone
+        - erased
+        - nothing_to_change
+        - no_redirect
+        - taxonomy_not_configured
+        - urls_unknown
         - wrong_host
         - site_unreadable
         - internal
@@ -1619,6 +1928,243 @@ components:
                 type: array
                 items: {$ref: "#/components/schemas/PageTerm"}
             body: {type: string, description: The text after the front matter.}
+    PlanRequest:
+      oneOf:
+        - type: object
+          description: |
+            Gives a term another name: in its `_index.md`, which is made if there is none,
+            and on the pages. A page that writes the term as its slug goes on doing so. If
+            there is a term with that name, the two become one.
+          additionalProperties: false
+          required: [kind, term, name]
+          properties:
+            kind: {enum: [rename_term]}
+            term: {$ref: "#/components/schemas/Id"}
+            name: {type: string, minLength: 1}
+            redirects: {$ref: "#/components/schemas/Redirecting"}
+        - type: object
+          description: |
+            Puts one term in the place of others. Their own pages are deleted.
+          additionalProperties: false
+          required: [kind, terms, into]
+          properties:
+            kind: {enum: [merge_terms]}
+            terms: {type: array, items: {$ref: "#/components/schemas/Id"}, description: The terms that go away.}
+            into: {$ref: "#/components/schemas/Id"}
+            redirects: {$ref: "#/components/schemas/Redirecting"}
+        - type: object
+          description: |
+            Puts several terms in the place of one.
+          additionalProperties: false
+          required: [kind, term, into]
+          properties:
+            kind: {enum: [split_term]}
+            term: {$ref: "#/components/schemas/Id"}
+            into: {type: array, items: {type: string}, description: The names of at least two terms. They can exist already.}
+            pages:
+              type: array
+              description: Which of the names a page gets. Pages that are not listed get all of them.
+              items:
+                type: object
+                additionalProperties: false
+                required: [page, into]
+                properties:
+                  page: {$ref: "#/components/schemas/Id"}
+                  into: {type: array, items: {type: string}}
+            redirect_to: {type: string, description: "The name that the old address leads to; by default the first."}
+            redirects: {$ref: "#/components/schemas/Redirecting"}
+        - type: object
+          description: |
+            Takes a term off all pages. Links to it stay as they are.
+          additionalProperties: false
+          required: [kind, term]
+          properties:
+            kind: {enum: [remove_term]}
+            term: {$ref: "#/components/schemas/Id"}
+            redirect_to:
+              type: [integer, "null"]
+              format: int64
+              description: The term that the old address leads to; by default the page of the taxonomy.
+            redirects: {$ref: "#/components/schemas/Redirecting"}
+        - type: object
+          description: |
+            Moves terms to another taxonomy. One that exists there already takes in the
+            one that is moved.
+          additionalProperties: false
+          required: [kind, language, from, to]
+          properties:
+            kind: {enum: [move_terms]}
+            language: {type: string}
+            from: {type: string, description: "A taxonomy, such as categories."}
+            to: {type: string, description: "Another one, which the site's Hugo config must have."}
+            terms: {type: array, items: {$ref: "#/components/schemas/Id"}, description: Which terms; by default all.}
+            redirects: {$ref: "#/components/schemas/Redirecting"}
+        - type: object
+          description: |
+            Changes the front matter of several pages at once.
+          additionalProperties: false
+          required: [kind, pages]
+          properties:
+            kind: {enum: [edit_pages]}
+            pages:
+              type: object
+              additionalProperties: false
+              description: Either `ids` or a `filter`.
+              properties:
+                ids: {type: array, items: {$ref: "#/components/schemas/Id"}}
+                filter:
+                  type: object
+                  additionalProperties: false
+                  description: The parameters of `GET /sites/{site}/pages`.
+                  properties:
+                    type: {type: string}
+                    section: {type: string}
+                    kind: {$ref: "#/components/schemas/Kind"}
+                    language: {type: string}
+                    term: {$ref: "#/components/schemas/Id"}
+                    archived: {type: boolean}
+                    draft: {type: boolean}
+                    q: {type: string}
+            set: {type: object, additionalProperties: {}, description: Front matter keys with their new values. Terms and archived have members of their own.}
+            unset: {type: array, items: {type: string}, description: Front matter keys to remove.}
+            archived: {type: boolean}
+            add_terms: {type: object, additionalProperties: {type: array, items: {type: string}}, description: "Names of terms, by taxonomy."}
+            remove_terms: {type: array, items: {$ref: "#/components/schemas/Id"}}
+            redirects: {$ref: "#/components/schemas/Redirecting"}
+        - type: object
+          description: |
+            Whatever was changed in the site's database with SQL and is not in the files
+            yet. A changed `label` in `terms` renames the term.
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: {enum: [database_edits]}
+            redirects: {$ref: "#/components/schemas/Redirecting"}
+        - type: object
+          description: |
+            Taking back a change of the history.
+          additionalProperties: false
+          required: [kind, change]
+          properties:
+            kind: {enum: [undo]}
+            change: {$ref: "#/components/schemas/Id"}
+    Redirecting:
+      type: boolean
+      default: true
+      description: Whether addresses that go away lead to the new ones.
+    Plan:
+      type: object
+      required: [id, kind, summary, created, expires, change, files, redirects, warnings]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [rename_term, merge_terms, split_term, remove_term, move_terms, edit_pages, database_edits, undo]}
+        summary: {type: string, description: What the change does. It becomes its message in the history.}
+        created: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+        change:
+          type: [integer, "null"]
+          format: int64
+          description: The change in the history, once the plan is carried out.
+        files:
+          type: object
+          required: [total, items]
+          properties:
+            total: {$ref: "#/components/schemas/Total"}
+            items:
+              type: array
+              items: {$ref: "#/components/schemas/PlannedFile"}
+        redirects:
+          type: array
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: {type: string, description: "The old address, a path on the site."}
+              to: {type: string}
+        warnings:
+          type: array
+          items: {$ref: "#/components/schemas/PlanWarning"}
+    PlannedFile:
+      type: object
+      required: [path, action, keys, text_changed]
+      properties:
+        path: {type: string}
+        action:
+          type: string
+          enum: [created, changed, deleted]
+          description: A file that is moved is deleted in one place and created in another.
+        page:
+          type: integer
+          format: int64
+          description: The id of the page that the file is. Left out if there is none yet, or if it is the page of a term.
+        term:
+          type: integer
+          format: int64
+          description: The id of the term whose page the file is. Left out otherwise.
+        keys:
+          type: array
+          description: |
+            The front matter keys that change. `before` is left out for a key that is
+            added, and `after` for one that is removed. Null is a value, as in the file.
+          items:
+            type: object
+            required: [key]
+            properties:
+              key: {type: string}
+              before: {additionalProperties: true, description: The value in the file now.}
+              after: {additionalProperties: true, description: The value there will be.}
+        text_changed: {type: boolean, description: Whether the text below the front matter changes.}
+    PlanWarning:
+      type: object
+      required: [code, message, path]
+      properties:
+        code:
+          type: string
+          enum: [shared_address, address_gone, text_dropped, files_left, no_term_page, links_left, addresses_unknown, page_may_move, files_changed]
+          description: |
+            - `shared_address`: several pages have an address, and Hugo publishes only
+              one of them. No redirect takes its place.
+            - `address_gone`: nothing will be at an address.
+            - `text_dropped`: a term's page is deleted that has more than a title.
+            - `files_left`: other files stay in the folder of a term that goes away.
+            - `no_term_page`: Hugo ignores the folder for the term's page, so it has
+              none.
+            - `links_left`: a page links to an address that changes, and the link stays
+              as it is.
+            - `addresses_unknown`: Hugo could not be asked, so links were not changed.
+            - `page_may_move`: a key changes that a page's address can depend on.
+            - `files_changed`: files changed since the edits in the database were begun.
+        message: {type: string}
+        path: {type: [string, "null"], description: The file it is about. Null if it is about no single file.}
+    Conflicting:
+      type: object
+      required: [path, key]
+      properties:
+        path: {type: string}
+        key: {type: string, description: "A front matter key, or `(body)` or `(file)`."}
+    Change:
+      type: object
+      required: [id, author, source, message, reason, time, files, undoes, undone, erased]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        author: {type: string, description: A name. Nothing checks it.}
+        source:
+          type: [object, "null"]
+          description: What the change came through. Null if that was not recorded.
+          required: [kind, name]
+          properties:
+            kind: {type: string, enum: [browser, command line]}
+            name: {type: string, description: "For a browser, the name of its pairing."}
+        message: {type: string}
+        reason: {type: string, description: Empty if none was given.}
+        time: {type: string, format: date-time}
+        files: {type: array, items: {type: string}, description: The paths of all files that changed.}
+        undoes:
+          type: [integer, "null"]
+          format: int64
+          description: The change that this one took back.
+        undone: {type: boolean, description: Whether a later change took this one back.}
+        erased: {type: boolean, description: Whether some of it was erased for good. It cannot be undone then.}
     ChangeId:
       type: [integer, "null"]
       format: int64

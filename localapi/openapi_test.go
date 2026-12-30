@@ -154,6 +154,8 @@ func (d document) learnMembers(schema object, known map[string]bool) (open bool)
 	}
 	more, there := schema["additionalProperties"]
 	open = there && more != false
+	// Each of these says for itself what may be there.
+	open = open || schema["oneOf"] != nil
 	parts, _ := schema["allOf"].([]any)
 	for _, part := range parts {
 		open = d.learnMembers(part.(object), known) || open
@@ -229,6 +231,22 @@ func (d document) checkKeywords(where string, schema object, value any) (wrong [
 			}
 			if !isList {
 				bad("is not a list")
+			}
+		case "oneOf":
+			var reasons []string
+			fits := 0
+			for _, one := range want.([]any) {
+				found := d.check(where, one.(object), value)
+				if len(found) == 0 {
+					fits++
+				}
+				// Most are of another kind; these are what is wrong with the right one.
+				if members["kind"] == nil || !strings.Contains(strings.Join(found, " "), where+".kind is") {
+					reasons = append(reasons, found...)
+				}
+			}
+			if fits != 1 {
+				bad("fits %d of the schemas: %q", fits, reasons)
 			}
 		case "allOf":
 			for _, part := range want.([]any) {
@@ -516,6 +534,14 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	p.draft("PUT", 1, `{"fields": {"title": "New"}, "terms": {"moods": ["Cold"]}, "archived": true, "body": "New.\n"}`)
 	p.draft("GET", 1, "")
 	p.draft("DELETE", 1, "")
+	planned := p.with("POST", "/sites/ice/plans", `{"kind": "edit_pages", "pages": {"filter": {"section": "ice"}}, "set": {"rating": null, "stars": [1, {"a": null}]}, "unset": ["nested"], "redirects": false}`)
+	planned = p.with("GET", strings.TrimPrefix(planned.Header.Get("Location"), basePath), "")
+	p.with("POST", "/sites/ice/changes", fmt.Sprintf(`{"plan": %q}`, planned.json["id"]))
+	if keys := planned.json["files"].(object)["items"].([]any)[0].(object)["keys"].([]any); fmt.Sprint(keys) !=
+		`[map[after:<nil> before:5 key:rating] map[before:map[a:[1 <nil>]] key:nested] map[after:[1 map[a:<nil>]] key:stars]]` {
+		t.Errorf("the keys are %v", keys)
+	}
+	p.do("GET", "/sites/ice/changes")
 	if r := p.do("POST", "/sites/ice/load"); len(r.json["problems"].([]any)) != 1 {
 		t.Errorf("the broken file is not in %s", r.text)
 	}
