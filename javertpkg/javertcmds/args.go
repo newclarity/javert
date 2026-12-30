@@ -13,5 +13,6 @@ func argsOf(args cliutil.HandleArgs) javert.Args {
 		Context: args.Context,
 		Options: args.OptionsAs[*javert.Options](),
 		Writer:  args.Writer,
+		Input:   args.IO.Input(),
 	}
 }

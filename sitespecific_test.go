@@ -40,6 +40,10 @@ var siteTexts = regexp.MustCompile(`(?i)^(topics?|post_types?|series|origin|lega
 // reads the Hugo config may know them.
 var hugoOnly = []string{"tags", "tag", "categories", "category"}
 
+// commandNames are names of commands that a real site also uses for something.
+// Only the package that declares the commands may have them.
+var commandNames = []string{"archive"}
+
 // commonKeys are front matter keys that any site may have, and other names
 // that a real site happens to share with the engine.
 var commonKeys = []string{"title", "linktitle", "date", "lastmod", "publishdate", "expirydate", "draft", "archived",
@@ -58,6 +62,9 @@ func checkSource(name, src string, banned map[string]string) (found []finding) {
 		return name + ":" + strconv.Itoa(1+strings.Count(src[:offset], "\n"))
 	}
 	checkText := func(where, text string) {
+		if strings.HasPrefix(name, "javertpkg/javertcmds/") && slices.Contains(commandNames, text) {
+			return
+		}
 		_, isBanned := banned[strings.ToLower(text)]
 		isHugos := slices.Contains(hugoOnly, strings.ToLower(text)) && !strings.HasPrefix(name, "hugoconf/")
 		if isBanned || isHugos || siteTexts.MatchString(text) {

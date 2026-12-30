@@ -67,6 +67,21 @@ end:
 	return d, err
 }
 
+// Belongs returns what tells whether a file is deleted with a page, now or in
+// the past, and whether the page's whole folder is.
+func (e Editor) Belongs(ctx context.Context, page sitequery.PageDetail) (belongs func(sitefiles.Path) bool, folder bool, err error) {
+	var translations []string
+
+	if hasFolder(page) {
+		_, translations, err = e.folder(ctx, page)
+		folder = len(translations) == 0
+	}
+	belongs = func(file sitefiles.Path) bool {
+		return string(file) == page.Path || folder && strings.HasPrefix(string(file), folderOf(page))
+	}
+	return belongs, folder, err
+}
+
 // removal returns the edits that delete a page, that of its own file first.
 func (e Editor) removal(ctx context.Context, page sitequery.PageDetail) (edits []sitefiles.Edit, err error) {
 	var names, translations []string

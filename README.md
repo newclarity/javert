@@ -23,6 +23,34 @@ Adding a site changes nothing in its folder. In another terminal, `javert pair`
 shows a one-time code that lets a browser extension in, and `javert pair list`
 and `javert pair remove` manage what was let in. `javert help` shows the rest.
 
+## Changing pages from the command line
+
+```
+javert page list --drafts
+javert page create --title "Two Cups" --section cups --term flavours=Mint
+javert page edit 12 --title "Three Cups" --field rating=5 --body-file text.md
+javert page file put 12 ~/Pictures/cup.png
+javert page edit 12 --publish
+javert page archive 12
+javert page delete 12
+```
+
+A page is given by its id or by its file. With more than one site, `--site` says
+which. The same rules hold as for a browser, with one exception: a page that was
+published for longer than the site's grace period can be deleted or made a draft
+here, after macOS has asked for Touch ID or your password (elsewhere, `sudo`
+does). `page delete` asks why, and what is to be at the old URL: a redirect to
+another page, a page that says it was removed, or nothing.
+
+Two flags are for pages that may not be kept, for legal reasons say. Each is
+explained and has to be agreed to by itself:
+
+- `--erase-copy` also erases the page's text and files from Javert's own history.
+  The deletion cannot be undone then.
+- `--erase-git-history` also makes the site's Git history anew without the page,
+  on this computer only. Javert never pushes; it prints the commands that are left
+  to run.
+
 [api/v1/openapi.yaml](api/v1/openapi.yaml) describes the requests; the service
 also gives it at `/api/v1/openapi.yaml`. [docs/api.md](docs/api.md) describes how
 a client finds the service and pairs with it.
@@ -87,6 +115,7 @@ and permissions back, and the page its id.
 | `engine` | Loads, plans, saves, undoes. The tables are in `engine/schema.sql`. |
 | `sitefiles` | The `Store` interface through which the engine reaches a site's files. |
 | `sitefiles/localdir` | A `Store` for a folder on this computer. |
+| `internal/owner` | Has the system ask for Touch ID or the password. |
 | `siteurls` | The `Source` interface through which the engine asks for addresses. |
 | `siteurls/localhugo` | A `Source` that runs the Hugo on this computer. |
 | `sitehistory` | The `Source` interface through which the engine asks what files held before. |

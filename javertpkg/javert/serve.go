@@ -2,6 +2,7 @@ package javert
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -17,6 +18,8 @@ type Args struct {
 	Context context.Context
 	Options *Options
 	Writer  cliutil.Writer
+	// Input is where the user answers questions.
+	Input io.Reader
 }
 
 // Serve runs the service until the user or the system stops it.
