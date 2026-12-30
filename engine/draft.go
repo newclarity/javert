@@ -39,6 +39,10 @@ type draft struct {
 
 	terms map[termKey]*term
 	byID  map[int64]*term
+	// slugs says for each taxonomy, a key without a slug, how many more pages
+	// write a term as its slug than as something else. Terms whose name is the
+	// same as the slug say nothing about that.
+	slugs map[termKey]int
 	// heirs says which term takes the place of another one, and gets its
 	// address. A term that is removed for good has a heir without a slug: the
 	// taxonomy's own page.
@@ -57,10 +61,11 @@ func (d *draft) warn(code, message string, file sitefiles.Path) {
 	}
 }
 
-// readTerms loads every term there is.
-func (d *draft) readTerms(ctx context.Context) error {
+// readTerms loads every term there is, and how pages write them.
+func (d *draft) readTerms(ctx context.Context) (err error) {
 	d.terms, d.byID, d.pages = map[termKey]*term{}, map[int64]*term{}, map[termKey]sitefiles.Path{}
-	return eachRow(ctx, d.tx, `
+	d.slugs = map[termKey]int{}
+	err = eachRow(ctx, d.tx, `
 		SELECT v.id, v.language, v.taxonomy, v.slug, v.name, coalesce(t.label, v.name), coalesce(p.path, '')
 		FROM v_terms v JOIN terms t ON t.id = v.id LEFT JOIN pages p ON p.id = t.page_id`, func(scan scanFunc) error {
 		t := &term{}
@@ -71,6 +76,21 @@ func (d *draft) readTerms(ctx context.Context) error {
 		}
 		return err
 	})
+	if err != nil {
+		goto end
+	}
+	err = eachRow(ctx, d.tx, `
+		SELECT v.language, v.taxonomy, sum(CASE WHEN pt.label = v.slug THEN 1 ELSE -1 END)
+		FROM page_terms pt JOIN v_terms v ON v.id = pt.term_id WHERE v.name <> v.slug
+		GROUP BY v.language, v.taxonomy`, func(scan scanFunc) error {
+		var key termKey
+		var more int
+		err := scan(&key.language, &key.taxonomy, &more)
+		d.slugs[key] = more
+		return err
+	})
+end:
+	return err
 }
 
 // pick returns the terms with these ids, which must belong together.
@@ -255,13 +275,29 @@ func addLabel(labels []string, label string) []string {
 
 // labelFor returns how a page should write a term that takes the place of one
 // that it wrote as label. A page that wrote the slug rather than the name goes
-// on doing so.
-func labelFor(t, old *term, label string) (written string) {
+// on doing so. If they are the same, the page does as others do.
+func (d *draft) labelFor(t, old *term, label string) (written string) {
 	written = t.label
-	if t.id == 0 && label == old.slug && label != old.name {
+	if t.id == 0 && label == old.slug && (label != old.name || d.writesSlugs(t.termKey)) {
 		written = t.slug
 	}
 	return written
+}
+
+// newLabel returns how a page should write a term that is added to it.
+func (d *draft) newLabel(t *term) (written string) {
+	written = t.label
+	if t.id == 0 && d.writesSlugs(t.termKey) {
+		written = t.slug
+	}
+	return written
+}
+
+// writesSlugs reports whether pages mostly write the slug of a term in this
+// taxonomy, and leave its name to the term's own page.
+func (d *draft) writesSlugs(key termKey) bool {
+	key.slug = ""
+	return d.slugs[key] > 0
 }
 
 // replace puts other terms in the place of some, on every page. choose says
@@ -284,7 +320,7 @@ func (d *draft) replace(ctx context.Context, old []*term, choose func(page pageR
 					labels = append(labels, label)
 					continue
 				}
-				labels = append(labels, labelFor(t, old[i], label))
+				labels = append(labels, d.labelFor(t, old[i], label))
 			}
 			return labels
 		})

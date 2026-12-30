@@ -466,7 +466,7 @@ func (e EditPages) drawPage(ctx context.Context, d *draft, page pageRef, removed
 			if err != nil {
 				goto end
 			}
-			labels = append(labels, t.label)
+			labels = append(labels, d.newLabel(t))
 		}
 		err = d.addTerms(ctx, page.path, found.Name, labels)
 		if err != nil {

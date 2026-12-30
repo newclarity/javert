@@ -508,3 +508,31 @@ func TestProposeWithoutHugo(t *testing.T) {
 		t.Errorf("the page is\n%s", ts.read("content/tags/xhr/_index.md"))
 	}
 }
+
+// TestNewTermsAreWrittenAsTheSiteDoes: on this site pages write slugs, and
+// the names are in the terms' own pages.
+func TestNewTermsAreWrittenAsTheSiteDoes(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"hugo.yaml": "baseURL: https://terms.test/\ntaxonomies: {tag: tags}\n", "layouts/all.html": "x",
+		"content/a.md":                    "---\ntags: [web-apps, api, plain]\n---\n",
+		"content/b.md":                    "---\ntags: [web-apps]\n---\n",
+		"content/tags/web-apps/_index.md": "---\ntitle: Web Apps\n---\n",
+		"content/tags/api/_index.md":      "---\ntitle: API\n---\n",
+		"content/tags/plain/_index.md":    "---\ntitle: plain\n---\n",
+	}
+	ts := openWithHugo(t, files)
+	ts.propose(EditPages{Pages: []int64{ts.page("content/b.md")}, AddTerms: map[string][]string{"tags": {"New One", "Api"}}}, ProposeOptions{})
+	if got := ts.read("content/b.md"); got != "---\ntags: [web-apps, new-one, api]\n---\n" {
+		t.Errorf("added:\n%s", got)
+	}
+	if got := ts.read("content/tags/new-one/_index.md"); got != "---\ntitle: New One\n---\n" {
+		t.Errorf("its page:\n%s", got)
+	}
+	// The name of this one is its slug, so only the others tell.
+	ts.reload()
+	ts.propose(RenameTerm{Term: ts.term("en", "tags", "plain"), Name: "Not Plain"}, ProposeOptions{})
+	if got := ts.read("content/a.md"); got != "---\ntags: [web-apps, api, not-plain]\n---\n" {
+		t.Errorf("renamed:\n%s", got)
+	}
+}
