@@ -41,6 +41,9 @@ func (v Version) Short() string {
 type Content struct {
 	Exists bool   `json:"exists"`
 	Data   []byte `json:"data,omitempty"`
+	// Mode is the file's permissions, or 0 if they are not known. It matters
+	// only for making a file again; it is not part of the Version.
+	Mode fs.FileMode `json:"mode,omitempty"`
 }
 
 // FileContent returns the Content of a file that holds data.
@@ -67,10 +70,16 @@ type Edit struct {
 // Batch is a set of edits that are saved together or not at all.
 type Batch struct {
 	// ID is unique to this batch.
-	ID      string    `json:"id"`
-	Author  string    `json:"author"`
-	Message string    `json:"message"`
-	Time    time.Time `json:"time"`
+	ID     string `json:"id"`
+	Author string `json:"author"`
+	// Source is what the change came through, and SourceID and SourceName say
+	// which one.
+	Source     string    `json:"source,omitempty"`
+	SourceID   string    `json:"source_id,omitempty"`
+	SourceName string    `json:"source_name,omitempty"`
+	Message    string    `json:"message"`
+	Reason     string    `json:"reason,omitempty"`
+	Time       time.Time `json:"time"`
 	// Undoes is the ID of the batch this one takes back, if any.
 	Undoes string `json:"undoes,omitempty"`
 	Edits  []Edit `json:"edits"`
@@ -106,6 +115,9 @@ type Store interface {
 
 	// Read returns a file's content, or ErrNotFound.
 	Read(ctx context.Context, path Path) ([]byte, error)
+
+	// Mode returns a file's permissions, or 0 if the store has none.
+	Mode(ctx context.Context, path Path) (fs.FileMode, error)
 
 	// Apply saves every edit in the batch, or none. If a file no longer
 	// holds what the edit's Before says, it returns ErrFileChanged.

@@ -121,12 +121,46 @@ end:
 	return data, err
 }
 
+// Mode implements sitefiles.Store.
+func (s *Store) Mode(ctx context.Context, file sitefiles.Path) (mode fs.FileMode, err error) {
+	var info fs.FileInfo
+
+	if !file.Valid() {
+		err = NewErr(sitefiles.ErrInvalidPath, "path", file)
+		goto end
+	}
+	info, err = s.root.Stat(string(file))
+	if errors.Is(err, fs.ErrNotExist) {
+		err = NewErr(sitefiles.ErrNotFound, "path", file)
+		goto end
+	}
+	if err != nil {
+		err = NewErr(sitefiles.ErrReading, "path", file, err)
+		goto end
+	}
+	mode = info.Mode().Perm()
+end:
+	return mode, err
+}
+
 // content returns what a file holds now, and its permissions. It refuses
 // links and folders, which a save would replace with a plain file.
 func (s *Store) content(file sitefiles.Path) (c sitefiles.Content, mode fs.FileMode, err error) {
 	var info fs.FileInfo
 
 	mode = fileMode
+	// A link in the site's root can be how its content folder got there. Any
+	// other could lead a change to files that it is not about.
+	for _, dir := range parents(file) {
+		if path.Dir(dir) == "." {
+			continue
+		}
+		info, err = s.root.Lstat(dir)
+		if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			err = NewErr(ErrNotRegular, "path", dir)
+			goto end
+		}
+	}
 	info, err = s.root.Lstat(string(file))
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil

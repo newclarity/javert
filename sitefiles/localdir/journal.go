@@ -107,6 +107,9 @@ func (s *Store) prepare(ctx context.Context, batch sitefiles.Batch) (j journal, 
 			err = NewErr(sitefiles.ErrFileChanged, "path", e.Path)
 			goto end
 		}
+		if !now.Exists && e.After.Mode != 0 {
+			mode = e.After.Mode.Perm()
+		}
 		j.Modes = append(j.Modes, mode)
 		for _, dir := range parents(e.Path) {
 			_, err = s.root.Stat(dir)
@@ -211,6 +214,9 @@ func (s *Store) place(ctx context.Context, j journal) (err error) {
 		}
 		touched = append(touched, s.prune(e.Path))
 	}
+	// A folder can be gone by now, if a later edit removed its last file. That
+	// edit has put the folder above it in the list.
+	touched = slices.DeleteFunc(touched, func(dir string) bool { return !s.isDir(dir) })
 	slices.Sort(touched)
 	err = errors.Join(s.flushDirs(slices.Compact(touched)...), s.settle())
 end:

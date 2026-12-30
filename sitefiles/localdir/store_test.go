@@ -46,10 +46,11 @@ func TestMain(m *testing.M) {
 }
 
 var before = map[string]string{
-	"content/a.md":         "a1",
-	"content/b/index.md":   "b1",
-	"content/c/x/index.md": "c1",
-	"static/other.txt":     "untouched",
+	"content/a.md":                 "a1",
+	"content/b/index.md":           "b1",
+	"content/c/x/index.md":         "c1",
+	"content/c/x/deep/picture.png": "c2",
+	"static/other.txt":             "untouched",
 }
 
 var after = map[string]string{
@@ -65,6 +66,7 @@ func testBatch() sitefiles.Batch {
 	return sitefiles.Batch{ID: "batch-1", Author: "Ann", Edits: []sitefiles.Edit{
 		{Path: "content/a.md", Before: text("a1"), After: text("a2")},
 		{Path: "content/c/x/index.md", Before: text("c1")},
+		{Path: "content/c/x/deep/picture.png", Before: text("c2")},
 		{Path: "content/new/y/index.md", After: text("new")},
 		{Path: "content/b/index.md", Before: text("b1"), After: text("b2")},
 	}}
@@ -376,7 +378,12 @@ func TestApplyRefusesPathsOutsideAndLinks(t *testing.T) {
 	if err != nil {
 		t.Skip("no links here:", err)
 	}
-	for _, name := range []sitefiles.Path{"../x.md", "/etc/x", "content/link.md", "content/b"} {
+	// A folder link that stays in the site, but leads out of the page's folder.
+	err = os.Symlink("../../static", filepath.Join(dir, "content/b/static"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []sitefiles.Path{"../x.md", "/etc/x", "content/link.md", "content/b", "content/b/static/x.js", "content/b/static/other.txt"} {
 		err = s.Apply(t.Context(), sitefiles.Batch{ID: "x", Edits: []sitefiles.Edit{
 			{Path: name, After: sitefiles.FileContent([]byte("n"))},
 		}})
@@ -385,7 +392,33 @@ func TestApplyRefusesPathsOutsideAndLinks(t *testing.T) {
 		}
 	}
 	files, err := s.List(t.Context(), "content")
-	if err != nil || len(files) != 3 {
+	if err != nil || len(files) != 4 {
 		t.Errorf("List = %q, %v", files, err)
+	}
+}
+
+// TestApplyMakesAFileWithItsPermissions checks what an undo of a deletion
+// relies on.
+func TestApplyMakesAFileWithItsPermissions(t *testing.T) {
+	s, dir := newSite(t)
+	for name, want := range map[sitefiles.Path]fs.FileMode{"content/run.sh": 0o755, "content/private.txt": 0o600, "content/plain.txt": 0} {
+		after := sitefiles.FileContent([]byte("x"))
+		after.Mode = want
+		err := s.Apply(t.Context(), sitefiles.Batch{ID: string(name), Edits: []sitefiles.Edit{{Path: name, After: after}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == 0 {
+			want = 0o644
+		}
+		mode, err := s.Mode(t.Context(), name)
+		info, statErr := os.Stat(filepath.Join(dir, string(name)))
+		if err != nil || statErr != nil || mode != want || info.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v, %v; want %v", name, mode, err, statErr, want)
+		}
+	}
+	_, err := s.Mode(t.Context(), "content/none")
+	if !errors.Is(err, sitefiles.ErrNotFound) {
+		t.Errorf("no file: %v", err)
 	}
 }
