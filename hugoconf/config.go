@@ -127,7 +127,7 @@ func readAll(ctx context.Context, store sitefiles.Store, environment string) (se
 	var part table
 
 	settings = table{}
-	files, err = findFiles(ctx, store, environment)
+	files, err = Files(ctx, store, environment)
 	if err != nil {
 		goto end
 	}
@@ -146,7 +146,8 @@ end:
 	return settings, err
 }
 
-func findFiles(ctx context.Context, store sitefiles.Store, environment string) (files []sitefiles.Path, err error) {
+// Files returns the config files that Load reads, in that order.
+func Files(ctx context.Context, store sitefiles.Store, environment string) (files []sitefiles.Path, err error) {
 	var found []sitefiles.Path
 
 	for _, name := range RootFiles() {

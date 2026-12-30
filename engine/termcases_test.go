@@ -157,7 +157,7 @@ var termCases = []termCase{
 		name: "split into a term that exists", kind: "split_term", language: "en", taxonomy: "tags",
 		terms: []string{"what?"}, into: []string{"plain tag", "New"},
 		files: map[string]string{
-			"content/a.md":                     "---\ntitle: A\ntags: [C, 'C#', plain tag, New, ajax, Café]\n---\nText.\n",
+			"content/a.md":                     "---\ntitle: A\ntags: [C, 'C#', plain-tag, New, ajax, Café]\n---\nText.\n",
 			"content/tags/plain-tag/_index.md": "---\ntitle: Plain Tag\naliases: [/tags/what/]\n---\n",
 			"content/tags/new/_index.md":       "---\ntitle: New\n---\n",
 		},

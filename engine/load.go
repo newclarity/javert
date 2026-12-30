@@ -190,10 +190,29 @@ end:
 
 // root loads the content files below one folder.
 func (l *loader) root(ctx context.Context, root hugoconf.Root) (err error) {
-	var files []sitefiles.Path
 	var rels []string
-	var bundles = map[string]bool{}
+	var bundles map[string]bool
 
+	rels, bundles, err = l.list(ctx, root)
+	if err != nil {
+		goto end
+	}
+	for _, rel := range rels {
+		err = l.page(ctx, sitefiles.Path(path.Join(string(root.Source), rel)), placeOf(l.config, root, rel, bundles))
+		if err != nil {
+			goto end
+		}
+	}
+end:
+	return err
+}
+
+// list returns the content files below one folder, and which of the folders
+// in it are pages.
+func (l *loader) list(ctx context.Context, root hugoconf.Root) (rels []string, bundles map[string]bool, err error) {
+	var files []sitefiles.Path
+
+	bundles = map[string]bool{}
 	files, err = l.store.List(ctx, root.Source)
 	if err != nil {
 		goto end
@@ -209,8 +228,34 @@ func (l *loader) root(ctx context.Context, root hugoconf.Root) (err error) {
 			bundles[path.Dir(rel)] = true
 		}
 	}
-	for _, rel := range rels {
-		err = l.page(ctx, sitefiles.Path(path.Join(string(root.Source), rel)), placeOf(l.config, root, rel, bundles))
+end:
+	return rels, bundles, err
+}
+
+// look reads all the files that would be loaded, for the revision, and loads
+// nothing.
+func (l *loader) look(ctx context.Context, patterns []string) (err error) {
+	var rels []string
+	var files []sitefiles.Path
+
+	for _, root := range l.config.Roots {
+		rels, _, err = l.list(ctx, root)
+		if err != nil {
+			goto end
+		}
+		for _, rel := range rels {
+			_, _, err = l.read(ctx, sitefiles.Path(path.Join(string(root.Source), rel)))
+			if err != nil {
+				goto end
+			}
+		}
+	}
+	files, err = l.listData(ctx, patterns)
+	if err != nil {
+		goto end
+	}
+	for _, file := range files {
+		_, _, err = l.read(ctx, file)
 		if err != nil {
 			goto end
 		}
@@ -219,10 +264,8 @@ end:
 	return err
 }
 
-// file reads a file and records it as loaded.
-func (l *loader) file(ctx context.Context, file sitefiles.Path) (data []byte, err error) {
-	var version sitefiles.Version
-
+// read reads a file and counts it for the revision.
+func (l *loader) read(ctx context.Context, file sitefiles.Path) (data []byte, version sitefiles.Version, err error) {
 	data, err = l.store.Read(ctx, file)
 	if err != nil {
 		goto end
@@ -231,13 +274,20 @@ func (l *loader) file(ctx context.Context, file sitefiles.Path) (data []byte, er
 		data = []byte{}
 	}
 	version = sitefiles.VersionOf(data)
-	_, err = l.insertFile.ExecContext(ctx, string(file), string(version), data)
-	if err != nil {
-		goto end
-	}
 	l.loaded[file] = true
 	l.versions = append(l.versions, string(version)+" "+string(file))
 end:
+	return data, version, err
+}
+
+// file reads a file and records it as loaded.
+func (l *loader) file(ctx context.Context, file sitefiles.Path) (data []byte, err error) {
+	var version sitefiles.Version
+
+	data, version, err = l.read(ctx, file)
+	if err == nil {
+		_, err = l.insertFile.ExecContext(ctx, string(file), string(version), data)
+	}
 	return data, err
 }
 
@@ -354,19 +404,12 @@ func (l *loader) finishTerms(ctx context.Context) (err error) {
 func (l *loader) dataFiles(ctx context.Context, patterns []string) (err error) {
 	var files []sitefiles.Path
 	var data []byte
-	var wanted = glob.Compile(patterns)
 
-	if len(patterns) == 0 {
-		goto end
-	}
-	files, err = l.store.List(ctx, ".")
+	files, err = l.listData(ctx, patterns)
 	if err != nil {
 		goto end
 	}
 	for _, file := range files {
-		if l.loaded[file] || !wanted.Match(string(file)) {
-			continue
-		}
 		data, err = l.file(ctx, file)
 		if err != nil {
 			goto end
@@ -378,6 +421,21 @@ func (l *loader) dataFiles(ctx context.Context, patterns []string) (err error) {
 	}
 end:
 	return err
+}
+
+// listData returns the files that match the patterns and are not content.
+func (l *loader) listData(ctx context.Context, patterns []string) (files []sitefiles.Path, err error) {
+	var wanted = glob.Compile(patterns)
+
+	if len(patterns) == 0 {
+		goto end
+	}
+	files, err = l.store.List(ctx, ".")
+	files = slices.DeleteFunc(files, func(file sitefiles.Path) bool {
+		return l.loaded[file] || !wanted.Match(string(file))
+	})
+end:
+	return files, err
 }
 
 // revision identifies the content of every file loaded.
