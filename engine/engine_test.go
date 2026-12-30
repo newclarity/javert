@@ -114,7 +114,7 @@ func readTree(t *testing.T, dir string) map[string]string {
 		switch {
 		case err != nil:
 			return err
-		case e.IsDir() && e.Name() == localdir.StateDir:
+		case e.IsDir() && (e.Name() == localdir.StateDir || e.Name() == ".git"):
 			return fs.SkipDir
 		case !e.Type().IsRegular():
 			return nil
@@ -182,7 +182,7 @@ func (ts *testSite) revision() Revision {
 // save saves the edits made by query, or those already in the database.
 func (ts *testSite) save(query string, args ...any) (Saved, error) {
 	ts.t.Helper()
-	r := Request{Author: "Ann", Message: "test", Base: Base{Revision: ts.revision()}}
+	r := Request{By: ann, Message: "test", Base: Base{Revision: ts.revision()}}
 	if query != "" {
 		r.Edit = func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, query, args...)
@@ -274,7 +274,7 @@ func TestSaveChangesOnlyWhatWasEdited(t *testing.T) {
 			if err != nil || !plan.Empty() {
 				t.Errorf("after the save: %+v, %v", plan, err)
 			}
-			_, err = ts.Undo(t.Context(), saved.ID, "Bob")
+			_, err = ts.Undo(t.Context(), saved.ID, UndoRequest{By: bob})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -455,11 +455,11 @@ func TestSaveChecksAuthorAndVersion(t *testing.T) {
 		r    Request
 		want error
 	}{
-		{"no author", Request{Author: " ", Base: Base{Revision: ts.revision()}, Edit: edit}, ErrNoAuthor},
-		{"no version", Request{Author: "Ann", Edit: edit}, ErrNoBase},
-		{"old version of the site", Request{Author: "Ann", Base: Base{Revision: started}, Edit: edit}, ErrStale},
-		{"old version of the file", Request{Author: "Ann", Base: Base{Files: map[sitefiles.Path]sitefiles.Version{cream: "old"}}, Edit: edit}, ErrStale},
-		{"version of another file", Request{Author: "Ann", Base: Base{Files: map[sitefiles.Path]sitefiles.Version{"none.md": ""}}, Edit: edit}, ErrUnlistedFile},
+		{"no author", Request{By: By{Author: " "}, Base: Base{Revision: ts.revision()}, Edit: edit}, ErrNoAuthor},
+		{"no version", Request{By: ann, Edit: edit}, ErrNoBase},
+		{"old version of the site", Request{By: ann, Base: Base{Revision: started}, Edit: edit}, ErrStale},
+		{"old version of the file", Request{By: ann, Base: Base{Files: map[sitefiles.Path]sitefiles.Version{cream: "old"}}, Edit: edit}, ErrStale},
+		{"version of another file", Request{By: ann, Base: Base{Files: map[sitefiles.Path]sitefiles.Version{"none.md": ""}}, Edit: edit}, ErrUnlistedFile},
 	} {
 		_, err = ts.Save(t.Context(), tt.r)
 		if !errors.Is(err, tt.want) {
@@ -467,7 +467,7 @@ func TestSaveChecksAuthorAndVersion(t *testing.T) {
 		}
 		ts.wantOnly(now, nil)
 	}
-	_, err = ts.Save(t.Context(), Request{Author: "Ann", Base: Base{Files: map[sitefiles.Path]sitefiles.Version{cream: creamVersion}}, Edit: edit})
+	_, err = ts.Save(t.Context(), Request{By: ann, Base: Base{Files: map[sitefiles.Path]sitefiles.Version{cream: creamVersion}}, Edit: edit})
 	if err != nil {
 		t.Errorf("a save of another file got in the way: %v", err)
 	}
@@ -526,7 +526,7 @@ func TestLoadKeepsIDsAndHistory(t *testing.T) {
 		t.Error("the new file was not loaded")
 	}
 	history, err := ts.History(t.Context())
-	if err != nil || len(history) != 1 || history[0].Author != "Ann" || !slices.Equal(history[0].Files, []sitefiles.Path{cream}) {
+	if err != nil || len(history) != 1 || history[0].By.Author != "Ann" || !slices.Equal(history[0].Files, []sitefiles.Path{cream}) {
 		t.Errorf("history = %+v, %v", history, err)
 	}
 }
@@ -538,12 +538,12 @@ func TestUndo(t *testing.T) {
 	ts.write(cream, ts.read(cream)+"More.\n")
 
 	// The first change can be undone while later edits stay.
-	undo, err := ts.Undo(t.Context(), first.ID, "Bob")
+	undo, err := ts.Undo(t.Context(), first.ID, UndoRequest{By: bob})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts.wantOnly(oddSite, map[string]string{cream: "---\ntitle: T # sweet\nflavours: [Dark Chocolate, mint]\nempty:\nrating: 5\n---\nText.\nMore.\n"})
-	_, err = ts.Undo(t.Context(), first.ID, "Bob")
+	_, err = ts.Undo(t.Context(), first.ID, UndoRequest{By: bob})
 	if !errors.Is(err, ErrAlreadyUndone) {
 		t.Errorf("undone twice: %v", err)
 	}
@@ -551,30 +551,30 @@ func TestUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(history) != 3 || !history[2].Undone || history[1].Undone || history[0].Undoes != first.ID || history[0].Author != "Bob" {
+	if len(history) != 3 || !history[2].Undone || history[1].Undone || history[0].Undoes != first.ID || history[0].By.Author != "Bob" {
 		t.Errorf("history = %+v", history)
 	}
 	// Undoing the undo brings the change back, and then it can be undone again.
-	_, err = ts.Undo(t.Context(), undo.ID, "Bob")
+	_, err = ts.Undo(t.Context(), undo.ID, UndoRequest{By: bob})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ts.read(cream), "rating: 1\n") {
 		t.Error(ts.read(cream))
 	}
-	_, err = ts.Undo(t.Context(), first.ID, "Bob")
+	_, err = ts.Undo(t.Context(), first.ID, UndoRequest{By: bob})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Something edited since is a conflict.
 	ts.write(cream, strings.Replace(ts.read(cream), "title: T", "title: By hand", 1))
 	now := ts.tree()
-	_, err = ts.Undo(t.Context(), second.ID, "Bob")
+	_, err = ts.Undo(t.Context(), second.ID, UndoRequest{By: bob})
 	if !errors.Is(err, ErrConflict) {
 		t.Errorf("error = %v", err)
 	}
 	ts.wantOnly(now, nil)
-	_, err = ts.Undo(t.Context(), 99, "Bob")
+	_, err = ts.Undo(t.Context(), 99, UndoRequest{By: bob})
 	if !errors.Is(err, ErrNoChange) {
 		t.Errorf("error = %v", err)
 	}
@@ -620,13 +620,13 @@ func TestCrashBetweenFilesAndDatabase(t *testing.T) {
 	}
 	ts.open()
 	history, err := ts.History(t.Context())
-	if err != nil || len(history) != 1 || history[0].Author != "Ann" {
+	if err != nil || len(history) != 1 || history[0].By.Author != "Ann" {
 		t.Fatalf("history = %+v, %v", history, err)
 	}
 	if ts.text(`SELECT value FROM fields WHERE key = 'rating'`) != "1" {
 		t.Error("the database was not brought up to date")
 	}
-	_, err = ts.Undo(t.Context(), history[0].ID, "Ann")
+	_, err = ts.Undo(t.Context(), history[0].ID, UndoRequest{By: ann})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -666,7 +666,7 @@ func TestTwoProgramsSaveAtOnce(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
-				saved, err := ts.Save(context.Background(), Request{Author: "Ann", Base: Base{Revision: revision}, Edit: func(ctx context.Context, tx *sql.Tx) error {
+				saved, err := ts.Save(context.Background(), Request{By: ann, Base: Base{Revision: revision}, Edit: func(ctx context.Context, tx *sql.Tx) error {
 					_, err := tx.ExecContext(ctx, `UPDATE fields SET value = value + 1 WHERE key = 'rating';
 						UPDATE pages SET body = 'Rated ' || (SELECT value FROM fields WHERE key = 'rating') WHERE slug = 'plain'`)
 					return err
@@ -698,3 +698,8 @@ func TestTwoProgramsSaveAtOnce(t *testing.T) {
 		t.Errorf("%d saves, but the rating is %s", saves, rating)
 	}
 }
+
+var (
+	ann = By{Author: "Ann", Source: Source{Kind: SourceCommandLine}}
+	bob = By{Author: "Bob", Source: Source{Kind: SourceBrowser, ID: "p1", Name: "Bob's browser"}}
+)

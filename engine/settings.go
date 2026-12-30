@@ -25,6 +25,9 @@ type Settings struct {
 	// DataFiles lists other files to load, in the same form, so that they can
 	// be edited and saved together with the pages.
 	DataFiles []string `yaml:"data_files"`
+	// PublishGrace is how long after a page was first published it can still
+	// be deleted or made a draft, such as 4h or 30m.
+	PublishGrace *Duration `yaml:"publish_grace"`
 }
 
 func loadSettings(ctx context.Context, store sitefiles.Store) (settings Settings, err error) {

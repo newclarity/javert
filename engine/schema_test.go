@@ -98,10 +98,10 @@ func TestUpgradeFromVersion2(t *testing.T) {
 		t.Error("the ids were not kept")
 	}
 	history, err := ts.History(t.Context())
-	if err != nil || len(history) != 1 || history[0].ID != saved.ID || history[0].Author != "Ann" {
+	if err != nil || len(history) != 1 || history[0].ID != saved.ID || history[0].By.Author != "Ann" {
 		t.Fatalf("history = %+v, %v", history, err)
 	}
-	_, err = ts.Undo(t.Context(), saved.ID, "Bob")
+	_, err = ts.Undo(t.Context(), saved.ID, UndoRequest{By: bob})
 	if err != nil {
 		t.Fatal(err)
 	}

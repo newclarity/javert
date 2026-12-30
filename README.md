@@ -46,7 +46,8 @@ off the list. Its database stays, as it may hold edits that were not saved.
 - A save writes all of its files or none, even if the computer crashes partway.
 - Changes made in the files since they were loaded are kept. If both sides
   changed the same thing, the save reports the conflict and writes nothing.
-- Every save records its author and can be undone.
+- Every save records its author, and which browser or command it came through,
+  and can be undone.
 
 ### Using it
 
@@ -58,7 +59,7 @@ site, err := engine.Open(ctx, engine.Options{Store: store, Database: "/path/to/s
 revision, err := site.Revision(ctx)
 // ...
 saved, err := site.Save(ctx, engine.Request{
-	Author:  "Ann",
+	By:      engine.By{Author: "Ann", Source: engine.Source{Kind: engine.SourceCommandLine}},
 	Message: "Archive the old posts",
 	Base:    engine.Base{Revision: revision},
 	Edit: func(ctx context.Context, tx *sql.Tx) error {
@@ -67,12 +68,16 @@ saved, err := site.Save(ctx, engine.Request{
 	},
 })
 // ...
-_, err = site.Undo(ctx, saved.ID, "Ann")
+_, err = site.Undo(ctx, saved.ID, engine.UndoRequest{By: engine.By{Author: "Ann"}})
 ```
 
 `Open` does not read an existing database's files again; `Load` does. `Plan`
 shows what a save would do. `Base` names the version the edit started from: the
 whole site's, or only those of the files the edit is about.
+
+`Request.Files` creates, replaces and deletes whole files in the same save, those
+that belong to a page included. Undoing a deletion gives every file its content
+and permissions back, and the page its id.
 
 ## Packages
 
@@ -156,6 +161,22 @@ If the history is not all there, as in a shallow clone, or a folder without Git,
 the state is `PublishUnknown` unless something shows that the page was published.
 `Exact` is then false, as it may have been published earlier.
 
+## Taking down a page
+
+Deleting a page breaks its URL, and so does making it a draft. The engine lets a
+change do either only if
+
+- the page was never published, or
+- it was first published no longer ago than the site's `publish_grace`, or
+- `Request.Override` names it, the change comes from the command line, and it has
+  a reason.
+
+If nobody can tell whether or when the page was published, it stays. `Save` and
+`Undo` both check this, whichever way the change was made, and return a
+`RefusedError` that lists every page they may not take down. `CheckTakeDowns`
+checks without saving. Deleting the file of a term, a taxonomy or the home page
+is always allowed, as Hugo makes those pages without one.
+
 ## Settings for one site
 
 Nothing about any one site belongs in the engine. What the Hugo config does not
@@ -168,6 +189,9 @@ ignore:
 # Other files to load, so they can be edited and saved with the pages
 data_files:
   - data/*.yaml
+# How long after it was first published a page can still be deleted or made a
+# draft; 4h unless it says otherwise here
+publish_grace: 4h
 ```
 
 ## Testing
@@ -189,7 +213,8 @@ or something only it has, such as its taxonomies or sections.
 
 ## Not supported
 
-- Adding, deleting or renaming pages and terms. The database refuses it.
+- Adding, deleting or renaming pages with SQL. The database refuses it; use
+  `Request.Files`.
 - The addresses of pages other than terms. The permalink settings are only
   stored.
 - A content folder shared by several languages. Its files are loaded in one of

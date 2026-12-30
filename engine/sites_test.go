@@ -68,7 +68,7 @@ func TestSites(t *testing.T) {
 					if saved.ID == 0 {
 						return
 					}
-					_, err := ts.Undo(t.Context(), saved.ID, "Ann")
+					_, err := ts.Undo(t.Context(), saved.ID, UndoRequest{By: ann})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -101,7 +101,7 @@ func oneEdit(t *testing.T, ts *testSite, original map[string]string) {
 		t.Errorf("changed %+v", saved.Plan.Changes)
 	}
 	checkLines(t, ts, original, saved, "title")
-	_, err := ts.Undo(t.Context(), saved.ID, "Ann")
+	_, err := ts.Undo(t.Context(), saved.ID, UndoRequest{By: ann})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func editedAfterLoad(t *testing.T, ts *testSite, original map[string]string) {
 	if withoutKeys(got, []string{"javert_test"}) != byHand || !strings.Contains(got, "\njavert_test: 1\n") {
 		t.Errorf("merged into:\n%s", got)
 	}
-	_, err = ts.Undo(t.Context(), saved.ID, "Ann")
+	_, err = ts.Undo(t.Context(), saved.ID, UndoRequest{By: ann})
 	if err != nil {
 		t.Fatal(err)
 	}

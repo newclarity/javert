@@ -103,7 +103,7 @@ func TestPublishedUnknown(t *testing.T) {
 	ts.history = localgit.Source{Dir: dt.DirPath(ts.dir)}
 	check("no repository")
 	// Javert's own history still has an answer, though not an exact one.
-	ts.mustSave(setField, "content/b.md", "draft", "true")
+	ts.mustSave(setField, "content/b.md", "title", `"C"`)
 	ts.wantPublished("content/b.md", PublishedOnce, 0, false)
 
 	// In a repository without commits nothing was ever published.

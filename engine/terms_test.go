@@ -221,7 +221,7 @@ func TestTermEditsStayInOneLanguage(t *testing.T) {
 				}
 				saved := ts.mustSave(tt.query)
 				ts.wantOnly(files, tt.want)
-				_, err := ts.Undo(t.Context(), saved.ID, "Bob")
+				_, err := ts.Undo(t.Context(), saved.ID, UndoRequest{By: bob})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -238,7 +238,7 @@ func TestTermEditsStayInOneLanguage(t *testing.T) {
 				a: strings.Replace(files[a], "Shared, Nur Deutsch", "Von Hand, 'Gemeinsam'", 1), b: strings.Replace(files[b], "[Shared]", "[Gemeinsam]", 1)})
 			// Another edit by hand, so that the undo has to merge too.
 			ts.write(a, strings.Replace(ts.read(a), "'C#'", "Rot", 1))
-			_, err := ts.Undo(t.Context(), saved.ID, "Bob")
+			_, err := ts.Undo(t.Context(), saved.ID, UndoRequest{By: bob})
 			if err != nil {
 				t.Fatal(err)
 			}

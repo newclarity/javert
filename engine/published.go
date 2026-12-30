@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -55,7 +56,7 @@ type Publications struct {
 func (s *Site) Published(ctx context.Context, file sitefiles.Path) (p Publication, err error) {
 	var e *evidence
 
-	e, err = s.gatherEvidence(ctx, func(other sitefiles.Path) bool { return other == file })
+	e, err = s.gatherEvidence(ctx, s.db, func(other sitefiles.Path) bool { return other == file })
 	if err != nil {
 		goto end
 	}
@@ -69,7 +70,7 @@ end:
 func (s *Site) AllPublished(ctx context.Context) (all Publications, err error) {
 	var e *evidence
 
-	e, err = s.gatherEvidence(ctx, isContent)
+	e, err = s.gatherEvidence(ctx, s.db, isContent)
 	if err != nil {
 		goto end
 	}
@@ -102,9 +103,9 @@ type evidence struct {
 	unread map[sitefiles.Path]bool
 }
 
-func (s *Site) gatherEvidence(ctx context.Context, wanted func(sitefiles.Path) bool) (e *evidence, err error) {
+func (s *Site) gatherEvidence(ctx context.Context, q querier, wanted func(sitefiles.Path) bool) (e *evidence, err error) {
 	e = &evidence{seen: map[sitefiles.Path]bool{}, live: map[sitefiles.Path]time.Time{}, unread: map[sitefiles.Path]bool{}}
-	err = s.changeEvidence(ctx, e, wanted)
+	err = changeEvidence(ctx, q, e, wanted)
 	if err != nil {
 		goto end
 	}
@@ -125,14 +126,16 @@ end:
 }
 
 // changeEvidence looks through Javert's own history.
-func (s *Site) changeEvidence(ctx context.Context, e *evidence, wanted func(sitefiles.Path) bool) (err error) {
-	err = eachRow(ctx, s.db, `SELECT f.path, c.saved_at, f.before, f.after FROM change_files f JOIN changes c ON c.id = f.change_id`, func(scan scanFunc) error {
+func changeEvidence(ctx context.Context, q querier, e *evidence, wanted func(sitefiles.Path) bool) (err error) {
+	err = eachRow(ctx, q, `SELECT f.path, c.saved_at, f.before, f.after, f.erased, f.erased_live FROM change_files f JOIN changes c ON c.id = f.change_id`, func(scan scanFunc) error {
 		var file sitefiles.Path
 		var at string
 		var before, after []byte
 		var saved time.Time
+		var erased bool
+		var erasedLive sql.NullBool
 
-		err := scan(&file, &at, &before, &after)
+		err := scan(&file, &at, &before, &after, &erased, &erasedLive)
 		if err != nil || !wanted(file) {
 			return err
 		}
@@ -141,6 +144,9 @@ func (s *Site) changeEvidence(ctx context.Context, e *evidence, wanted func(site
 			return err
 		}
 		e.seen[file] = true
+		if erased {
+			e.note(file, saved, erasedLive.Bool, erasedLive.Valid)
+		}
 		for _, data := range [][]byte{before, after} {
 			if data != nil {
 				e.add(file, saved, data)
@@ -155,8 +161,13 @@ func (s *Site) changeEvidence(ctx context.Context, e *evidence, wanted func(site
 }
 
 func (e *evidence) add(file sitefiles.Path, at time.Time, data []byte) {
-	e.seen[file] = true
 	live, known := isLive(data)
+	e.note(file, at, live, known)
+}
+
+// note records whether a file was live at a time, if that is known.
+func (e *evidence) note(file sitefiles.Path, at time.Time, live, known bool) {
+	e.seen[file] = true
 	first, exists := e.live[file]
 	switch {
 	case !known:

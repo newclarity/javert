@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/newclarity/javert/frontmatter"
@@ -20,30 +20,53 @@ type Base struct {
 	// Files holds the versions of the files the edit is about, so that saves
 	// of other files do not get in its way. The edit may change no others.
 	Files map[sitefiles.Path]sitefiles.Version
+	// Exact makes a save fail if one of Files changed on disk since it was
+	// loaded. Otherwise the save keeps both changes if it can.
+	Exact bool
 }
 
 // Request describes a save.
 type Request struct {
-	Author  string
+	By      By
 	Message string
-	Base    Base
+	// Reason is why, in the author's words. Most changes need none.
+	Reason string
+	Base   Base
 	// Edit makes the change, with SQL. If it is nil, the edits that are in
 	// the database already are saved. The connection is Edit's alone until it
 	// returns, and its changes are dropped if the save fails.
 	Edit func(ctx context.Context, tx *sql.Tx) error
+	// Files creates, replaces or deletes whole files in the same save. Each
+	// says what the file held before, so Base need not list them.
+	Files []sitefiles.Edit
+	// Override is nil except to take down pages that were published.
+	Override *Override
+}
+
+// UndoRequest describes an undo.
+type UndoRequest struct {
+	By     By
+	Reason string
+	// Override is as in Request, since taking back a change can take a page
+	// down as well.
+	Override *Override
 }
 
 // Change is a save in the history.
 type Change struct {
 	ID      int64
 	Batch   string
-	Author  string
+	By      By
 	Message string
+	Reason  string
 	Time    time.Time
 	// Undoes is the id of the change this one took back, or 0.
 	Undoes int64
 	// Undone reports whether a later change took this one back.
 	Undone bool
+	// Erased reports whether some of what the change did was erased for good.
+	// It cannot be undone then.
+	Erased bool
 	Files  []sitefiles.Path
 }
 
@@ -64,23 +87,25 @@ type Saved struct {
 // means the files are as they were.
 func (s *Site) Save(ctx context.Context, r Request) (saved Saved, err error) {
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
-		err = r.check(ctx, tx)
+		err = r.check(ctx, s.store, tx)
 		if err != nil {
 			goto end
 		}
-		if r.Edit != nil {
+		if r.Edit != nil || len(r.Files) > 0 {
 			// Someone else's unsaved edits must not go out under this name.
 			err = s.checkSaved(ctx, tx)
 			if err != nil {
 				goto end
 			}
+		}
+		if r.Edit != nil {
 			err = r.Edit(ctx, tx)
 			if err != nil {
 				err = NewErr(ErrEditing, err)
 				goto end
 			}
 		}
-		saved.Plan, err = makePlan(ctx, s.store, tx)
+		saved.Plan, err = makePlan(ctx, s.store, tx, r.Files...)
 		if err != nil {
 			goto end
 		}
@@ -88,7 +113,7 @@ func (s *Site) Save(ctx context.Context, r Request) (saved Saved, err error) {
 		if err != nil {
 			goto end
 		}
-		saved.ID, err = s.apply(ctx, tx, saved.Plan, newBatch(r.Author, r.Message))
+		saved.ID, err = s.apply(ctx, tx, saved.Plan, newBatch(r.By, r.Message, r.Reason), r.By, r.Override)
 		if err != nil {
 			goto end
 		}
@@ -100,12 +125,13 @@ func (s *Site) Save(ctx context.Context, r Request) (saved Saved, err error) {
 }
 
 // check checks who is saving, and that the site is as they last saw it.
-func (r Request) check(ctx context.Context, tx *sql.Tx) (err error) {
+func (r Request) check(ctx context.Context, store sitefiles.Store, tx *sql.Tx) (err error) {
+	var now sitefiles.Content
 	var revision Revision
 	var version sitefiles.Version
 
-	if strings.TrimSpace(r.Author) == "" {
-		err = NewErr(ErrNoAuthor)
+	err = r.By.check()
+	if err != nil {
 		goto end
 	}
 	if r.Base.Revision == "" && len(r.Base.Files) == 0 {
@@ -129,6 +155,17 @@ func (r Request) check(ctx context.Context, tx *sql.Tx) (err error) {
 			err = NewErr(ErrStale, "path", file, "started_from", started, "now", version)
 			goto end
 		}
+		if !r.Base.Exact {
+			continue
+		}
+		now, err = read(ctx, store, file)
+		if err != nil {
+			goto end
+		}
+		if now.Version() != started {
+			err = NewErr(ErrStale, "path", file, "started_from", started, "in_the_file", now.Version())
+			goto end
+		}
 	}
 end:
 	return err
@@ -140,6 +177,9 @@ func (r Request) checkFiles(plan *Plan) (err error) {
 		goto end
 	}
 	for _, change := range plan.Changes {
+		if slices.ContainsFunc(r.Files, func(e sitefiles.Edit) bool { return e.Path == change.Path }) {
+			continue
+		}
 		_, listed := r.Base.Files[change.Path]
 		if !listed {
 			err = NewErr(ErrUnlistedFile, "path", change.Path)
@@ -150,12 +190,14 @@ end:
 	return err
 }
 
-func newBatch(author, message string) sitefiles.Batch {
-	return sitefiles.Batch{ID: rand.Text(), Author: author, Message: message, Time: time.Now().UTC()}
+func newBatch(by By, message, reason string) sitefiles.Batch {
+	return sitefiles.Batch{ID: rand.Text(), Author: by.Author, Source: string(by.Source.Kind), SourceID: by.Source.ID,
+		SourceName: by.Source.Name, Message: message, Reason: reason, Time: time.Now().UTC()}
 }
 
-// apply carries out a plan and brings the database up to date.
-func (s *Site) apply(ctx context.Context, tx *sql.Tx, plan *Plan, batch sitefiles.Batch) (id int64, err error) {
+// apply carries out a plan and brings the database up to date. Every change
+// goes through it, so it is where the rule about taking down pages is kept.
+func (s *Site) apply(ctx context.Context, tx *sql.Tx, plan *Plan, batch sitefiles.Batch, by By, o *Override) (id int64, err error) {
 	err = plan.err()
 	if err != nil {
 		goto end
@@ -163,6 +205,10 @@ func (s *Site) apply(ctx context.Context, tx *sql.Tx, plan *Plan, batch sitefile
 	if len(plan.edits) == 0 {
 		// The files may hold these very edits already, made by someone else.
 		err = s.rebuild(ctx, tx)
+		goto end
+	}
+	err = s.checkTakeDowns(ctx, tx, plan.edits, by, batch.Reason, o)
+	if err != nil {
 		goto end
 	}
 	batch.Edits = plan.edits
@@ -209,8 +255,11 @@ func record(ctx context.Context, tx *sql.Tx, batch sitefiles.Batch) (id int64, e
 	var result sql.Result
 	var added int64
 
-	result, err = tx.ExecContext(ctx, `INSERT INTO changes (batch, author, message, saved_at, undoes) VALUES (?, ?, ?, ?, nullif(?, '')) ON CONFLICT (batch) DO NOTHING`,
-		batch.ID, batch.Author, batch.Message, batch.Time.Format(time.RFC3339Nano), batch.Undoes)
+	result, err = tx.ExecContext(ctx, `
+		INSERT INTO changes (batch, author, source, source_id, source_name, message, reason, saved_at, undoes)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) ON CONFLICT (batch) DO NOTHING`,
+		batch.ID, batch.Author, batch.Source, batch.SourceID, batch.SourceName, batch.Message, batch.Reason,
+		batch.Time.Format(time.RFC3339Nano), batch.Undoes)
 	if err != nil {
 		goto end
 	}
@@ -223,8 +272,9 @@ func record(ctx context.Context, tx *sql.Tx, batch sitefiles.Batch) (id int64, e
 		goto end
 	}
 	for _, e := range batch.Edits {
-		_, err = tx.ExecContext(ctx, `INSERT INTO change_files (change_id, path, before, after) VALUES (?, ?, ?, ?)`,
-			id, string(e.Path), blob(e.Before), blob(e.After))
+		_, err = tx.ExecContext(ctx, `INSERT INTO change_files (change_id, path, before, before_mode, after, after_mode)
+			VALUES (?, ?, ?, nullif(?, 0), ?, nullif(?, 0))`,
+			id, string(e.Path), blob(e.Before), int64(e.Before.Mode), blob(e.After), int64(e.After.Mode))
 		if err != nil {
 			goto end
 		}
@@ -249,10 +299,13 @@ func (s *Site) History(ctx context.Context) (changes []Change, err error) {
 	// undone holds the batches that a change still in effect took back.
 	var undone = map[string]bool{}
 
-	err = eachRow(ctx, s.db, `SELECT id, batch, author, message, saved_at, coalesce(undoes, '') FROM changes ORDER BY id DESC`, func(scan scanFunc) error {
+	err = eachRow(ctx, s.db, `
+		SELECT id, batch, author, source, source_id, source_name, message, reason, saved_at, coalesce(undoes, ''),
+			EXISTS (SELECT 1 FROM change_files WHERE change_id = changes.id AND erased = 1)
+		FROM changes ORDER BY id DESC`, func(scan scanFunc) error {
 		var c Change
 		var at, undid string
-		err := scan(&c.ID, &c.Batch, &c.Author, &c.Message, &at, &undid)
+		err := scan(&c.ID, &c.Batch, &c.By.Author, &c.By.Source.Kind, &c.By.Source.ID, &c.By.Source.Name, &c.Message, &c.Reason, &at, &undid, &c.Erased)
 		if err != nil {
 			return err
 		}
@@ -294,17 +347,17 @@ end:
 // undone too. Later edits to other parts of the same files stay; if something
 // the change touched was edited since, Undo returns ErrConflict and saves
 // nothing.
-func (s *Site) Undo(ctx context.Context, id int64, author string) (saved Saved, err error) {
+func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, err error) {
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
 		var p *planner
 		var edits []sitefiles.Edit
 		var batch sitefiles.Batch
 
-		if strings.TrimSpace(author) == "" {
-			err = NewErr(ErrNoAuthor)
+		err = r.By.check()
+		if err != nil {
 			goto end
 		}
-		batch, err = undoBatch(ctx, tx, id, author)
+		batch, err = undoBatch(ctx, tx, id, r)
 		if err != nil {
 			goto end
 		}
@@ -331,7 +384,7 @@ func (s *Site) Undo(ctx context.Context, id int64, author string) (saved Saved, 
 			err = NewErr(ErrNothingToUndo, "change", id)
 			goto end
 		}
-		saved.ID, err = s.apply(ctx, tx, p.plan, batch)
+		saved.ID, err = s.apply(ctx, tx, p.plan, batch, r.By, r.Override)
 		if err != nil {
 			goto end
 		}
@@ -342,7 +395,7 @@ func (s *Site) Undo(ctx context.Context, id int64, author string) (saved Saved, 
 	return s.confirm(ctx, saved, err)
 }
 
-func undoBatch(ctx context.Context, tx *sql.Tx, id int64, author string) (batch sitefiles.Batch, err error) {
+func undoBatch(ctx context.Context, tx *sql.Tx, id int64, r UndoRequest) (batch sitefiles.Batch, err error) {
 	var undone, message string
 	var already bool
 
@@ -369,16 +422,20 @@ func undoBatch(ctx context.Context, tx *sql.Tx, id int64, author string) (batch 
 		err = NewErr(ErrAlreadyUndone, "change", id)
 		goto end
 	}
-	batch = newBatch(author, "Undo: "+message)
+	batch = newBatch(r.By, "Undo: "+message, r.Reason)
 	batch.Undoes = undone
 end:
 	return batch, err
 }
 
 func changeFiles(ctx context.Context, tx *sql.Tx, id int64) (edits []sitefiles.Edit, err error) {
-	err = eachRow(ctx, tx, `SELECT path, before IS NOT NULL, before, after IS NOT NULL, after FROM change_files WHERE change_id = ? ORDER BY path`, func(scan scanFunc) error {
+	err = eachRow(ctx, tx, `SELECT path, before IS NOT NULL, before, coalesce(before_mode, 0), after IS NOT NULL, after, coalesce(after_mode, 0), erased FROM change_files WHERE change_id = ? ORDER BY path`, func(scan scanFunc) error {
 		var e sitefiles.Edit
-		err := scan(&e.Path, &e.Before.Exists, &e.Before.Data, &e.After.Exists, &e.After.Data)
+		var erased bool
+		err := scan(&e.Path, &e.Before.Exists, &e.Before.Data, &e.Before.Mode, &e.After.Exists, &e.After.Data, &e.After.Mode, &erased)
+		if erased {
+			err = NewErr(ErrErased, "change", id, "path", e.Path)
+		}
 		edits = append(edits, e)
 		return err
 	}, id)

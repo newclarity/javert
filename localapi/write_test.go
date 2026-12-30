@@ -33,7 +33,7 @@ func saveTitle(title string) func(ctx context.Context, site *engine.Site) (bool,
 		if err != nil {
 			return false, err
 		}
-		_, err = site.Save(ctx, engine.Request{Author: "Ann", Message: "test", Base: engine.Base{Revision: revision},
+		_, err = site.Save(ctx, engine.Request{By: engine.By{Author: "Ann"}, Message: "test", Base: engine.Base{Revision: revision},
 			Edit: func(ctx context.Context, tx *sql.Tx) error {
 				_, err := tx.ExecContext(ctx, `UPDATE fields SET value = json_quote(?) WHERE key = 'title'`, title)
 				return err
@@ -100,7 +100,7 @@ func TestWriteSettlesALoadThatWasRefused(t *testing.T) {
 		if err != nil {
 			return false, err
 		}
-		_, err = site.Save(ctx, engine.Request{Author: "Ann", Message: "test", Base: engine.Base{Revision: revision}})
+		_, err = site.Save(ctx, engine.Request{By: engine.By{Author: "Ann"}, Message: "test", Base: engine.Base{Revision: revision}})
 		return err == nil, err
 	})
 	if err != nil {

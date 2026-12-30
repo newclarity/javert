@@ -30,6 +30,11 @@ func (p *Plan) Empty() bool {
 	return len(p.edits) == 0 && len(p.Conflicts) == 0
 }
 
+// Edits returns what the plan does to each file, for CheckTakeDowns.
+func (p *Plan) Edits() []sitefiles.Edit {
+	return slices.Clone(p.edits)
+}
+
 func (p *Plan) add(file sitefiles.Path, keys []string, before, after sitefiles.Content) {
 	if before.Version() == after.Version() {
 		return
@@ -106,7 +111,8 @@ func (p *planner) isTaxonomy(language, key string) bool {
 }
 
 // makePlan works out what the edits in the database do to the files.
-func makePlan(ctx context.Context, store sitefiles.Store, tx querier) (plan *Plan, err error) {
+// files are changes of whole files to make as well.
+func makePlan(ctx context.Context, store sitefiles.Store, tx querier, files ...sitefiles.Edit) (plan *Plan, err error) {
 	var p *planner
 	var rows []*pageRow
 
@@ -126,6 +132,10 @@ func makePlan(ctx context.Context, store sitefiles.Store, tx querier) (plan *Pla
 		}
 	}
 	err = p.dataFiles(ctx, tx)
+	if err != nil {
+		goto end
+	}
+	err = p.files(ctx, files)
 	plan = p.plan
 end:
 	return plan, err
@@ -269,6 +279,31 @@ end:
 	return err
 }
 
+// files plans the whole files that a request gives. They must not be edited
+// through the database at the same time.
+func (p *planner) files(ctx context.Context, edits []sitefiles.Edit) (err error) {
+	planned := map[sitefiles.Path]bool{}
+	for _, change := range p.plan.Changes {
+		planned[change.Path] = true
+	}
+	for _, e := range edits {
+		if !e.Path.Valid() {
+			err = NewErr(sitefiles.ErrInvalidPath, "path", e.Path)
+			break
+		}
+		if planned[e.Path] {
+			p.plan.conflict(e.Path, "the change has it twice")
+			continue
+		}
+		planned[e.Path] = true
+		err = p.wholeFile(ctx, e.Path, e.Before, e.After)
+		if err != nil {
+			break
+		}
+	}
+	return err
+}
+
 // wholeFile plans changing a file from base to want without looking inside.
 func (p *planner) wholeFile(ctx context.Context, file sitefiles.Path, base, want sitefiles.Content) (err error) {
 	var now sitefiles.Content
@@ -291,10 +326,16 @@ end:
 // read returns a file's content, whether or not it exists.
 func read(ctx context.Context, store sitefiles.Store, file sitefiles.Path) (c sitefiles.Content, err error) {
 	c.Data, err = store.Read(ctx, file)
-	c.Exists = err == nil
 	if errors.Is(err, sitefiles.ErrNotFound) {
 		err = nil
+		goto end
 	}
+	if err != nil {
+		goto end
+	}
+	c.Exists = true
+	c.Mode, err = store.Mode(ctx, file)
+end:
 	return c, err
 }
 
