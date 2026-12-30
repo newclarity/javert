@@ -53,7 +53,7 @@ func (s *Service) routeList() []route {
 		{method: http.MethodPost, path: "/pairing-codes", answer: s.newGUICode},
 		{method: http.MethodGet, path: "/sites", answer: s.listSites},
 		{method: http.MethodGet, path: "/sites/{site}", answer: s.showSite},
-		{method: http.MethodPost, path: "/sites/{site}/loads", answer: s.loadSite},
+		{method: http.MethodPost, path: "/sites/{site}/load", answer: s.loadSite},
 		{method: http.MethodGet, path: "/sites/{site}/pages", answer: s.listPages, parameters: slices.Concat(windowParams,
 			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramWords})},
 		{method: http.MethodGet, path: "/sites/{site}/pages/{id}", answer: s.showPage},

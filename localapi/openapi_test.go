@@ -498,7 +498,7 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 			}
 		}
 	}
-	if r := p.do("POST", "/sites/ice/loads"); len(r.json["problems"].([]any)) != 1 {
+	if r := p.do("POST", "/sites/ice/load"); len(r.json["problems"].([]any)) != 1 {
 		t.Errorf("the broken file is not in %s", r.text)
 	}
 	for _, o := range d.operations() {

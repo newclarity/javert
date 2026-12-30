@@ -285,7 +285,7 @@ paths:
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
 
-  /sites/{site}/loads:
+  /sites/{site}/load:
     parameters:
       - $ref: "#/components/parameters/site"
     post:

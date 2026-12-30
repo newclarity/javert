@@ -591,7 +591,7 @@ func TestParameters(t *testing.T) {
 	}
 	p.want(p.do("GET", "/sites/ice/terms?archived=true"), 400, CodeUnknownParameter)
 	p.want(p.do("GET", "/sites/ice?limit=1"), 400, CodeUnknownParameter)
-	p.want(p.do("POST", "/sites/ice/loads?force=true"), 400, CodeUnknownParameter)
+	p.want(p.do("POST", "/sites/ice/load?force=true"), 400, CodeUnknownParameter)
 	for _, query := range []string{"limit=0", "limit=501", "limit=-1", "limit=x", "offset=-1", "limit=1&limit=2", "archived=1", "archived=yes", "draft=",
 		"kind=post", "term=mint", "q=", "q=%20", "sort=body", "sort=", "sort=title;drop", "q=%zz"} {
 		p.want(p.do("GET", "/sites/ice/pages?"+query), 400, CodeBadRequest)
@@ -613,7 +613,7 @@ func TestLoads(t *testing.T) {
 	if total() != 2.0 {
 		t.Error("a GET read the files again")
 	}
-	r := p.do("POST", "/sites/ice/loads")
+	r := p.do("POST", "/sites/ice/load")
 	if r.StatusCode != 200 || r.json["state"] != "ready" || total() != 3.0 {
 		t.Errorf("loading: %s; pages: %v", r.text, total())
 	}
@@ -622,7 +622,7 @@ func TestLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = p.do("POST", "/sites/ice/loads")
+	r = p.do("POST", "/sites/ice/load")
 	p.want(r, 409, CodeUnsavedEdits)
 	if !strings.Contains(r.text, `"details":{"conflicts":0,"files":1}`) || strings.Contains(r.text, string(site.listed.Folder)) {
 		t.Errorf("the problem is %s", r.text)
