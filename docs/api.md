@@ -150,6 +150,25 @@ a description or with the same one (`descriptions`), and Hugo's warnings (`hugo`
 
 A site whose languages each have a host is not checked yet.
 
+### Links to other sites
+
+These are never checked while a site is published, and not at all unless the user
+wants it: with `POST /sites/{site}/check-links`, with `javert site check-links`, or
+once a day with `external_links: daily` in the site's `javert.yaml`.
+`GET /sites/{site}/dead-links` lists what was found.
+
+- Javert asks for each link at most once a day, and one after another of each host.
+  It asks with `HEAD`, and with `GET` if that does not work, and does not read what
+  comes.
+- The other site learns that something called `Javert` asks, and this computer's
+  address, as from any visitor. It does not learn which page has the link.
+- Nothing in the network that this computer is in is ever asked, not even if a
+  public site redirects there.
+- A link is dead if the answer is 404 or 410, or if it fails in any other way on two
+  different days. An answer such as 401, 403 or 429 says only that the site does not
+  want programs, so it does not count.
+- If no other site can be reached at all, nothing is taken from that.
+
 ### Settings
 
 A site can have these in its `javert.yaml`. All of them can be left out.

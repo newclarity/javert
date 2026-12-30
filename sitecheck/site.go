@@ -302,6 +302,35 @@ end:
 	return at, ok
 }
 
+// External returns the links to other sites, without the part after #, and the
+// pages that have each, in order.
+func (s *Site) External() (links map[string][]string) {
+	links = map[string][]string{}
+	for _, p := range s.pages {
+		for _, ref := range p.refs {
+			from := &url.URL{Scheme: "https", Host: s.host, Path: p.url}
+			u, err := url.Parse(strings.TrimSpace(ref))
+			if err != nil {
+				continue
+			}
+			to := from.ResolveReference(u)
+			// A name or password in a link is not for Javert to use.
+			if to.Scheme != "https" && to.Scheme != "http" || to.Host == "" || strings.EqualFold(to.Host, s.host) || to.User != nil {
+				continue
+			}
+			to.Fragment, to.RawFragment = "", ""
+			at := to.String()
+			if !slices.Contains(links[at], p.url) {
+				links[at] = append(links[at], p.url)
+			}
+		}
+	}
+	for _, pages := range links {
+		slices.Sort(pages)
+	}
+	return links
+}
+
 // redirect is a rule that the host applies.
 type redirect struct {
 	from *regexp.Regexp

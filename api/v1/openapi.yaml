@@ -992,6 +992,83 @@ paths:
                         properties:
                           state: {$ref: "#/components/schemas/State"}
 
+  /sites/{site}/dead-links:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listDeadLinks
+      tags: [Sites]
+      summary: List links to other sites that do not work
+      description: |
+        This is what the last check found; it asks no other site. `docs/api.md` says when
+        a link counts as dead.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: One part of the list, by URL.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/LinksState"
+                  - type: object
+                    required: [total, items]
+                    properties:
+                      total: {$ref: "#/components/schemas/Total"}
+                      items:
+                        type: array
+                        items: {$ref: "#/components/schemas/DeadLink"}
+              example:
+                state: done
+                finished: "2026-01-02T03:04:05Z"
+                error: null
+                links_total: 210
+                links_checked: 210
+                total: 1
+                items:
+                  - url: https://example.org/gone
+                    reason: 404 Not Found
+                    since: "2026-01-01T03:04:05Z"
+                    pages:
+                      - {id: 18, path: content/ice/cream.md, url: /ice/cream/, title: Cream}
+                    pages_total: 1
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/check-links:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    post:
+      operationId: checkLinks
+      tags: [Sites]
+      summary: Check the links to other sites now
+      description: |
+        The check goes on in the background, and can take many minutes. Ask about it with
+        `GET` of `dead-links`. If one is going on already, the reply tells about that.
+        Each link is asked at most once a day, so a second check soon after has little
+        to do.
+      responses:
+        "202":
+          description: The check that is going on.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LinksState"}
+              example: {state: running, finished: null, error: null, links_total: 0, links_checked: 0}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
   /sites/{site}/types:
     parameters:
       - $ref: "#/components/parameters/site"
@@ -2596,6 +2673,39 @@ components:
         problems_total: {type: integer, minimum: 0, description: How many such problems there are.}
         started: {type: string, format: date-time}
         finished: {type: [string, "null"], format: date-time}
+    LinksState:
+      type: object
+      required: [state, finished, error, links_total, links_checked]
+      properties:
+        state:
+          type: string
+          enum: [never, running, done, failed]
+          description: |
+            `never` if the links were not checked yet. `failed` if the last check could not
+            be done; what was known before is still listed.
+        finished: {type: [string, "null"], format: date-time, description: When the last check ended.}
+        error: {type: [string, "null"], description: Why the last check failed.}
+        links_total: {type: integer, minimum: 0, description: "How many links to other sites there are. While a check begins, this is 0."}
+        links_checked: {type: integer, minimum: 0, description: "How many of them are done, those of the last day included."}
+    DeadLink:
+      type: object
+      required: [url, reason, since, pages, pages_total]
+      properties:
+        url: {type: string}
+        reason: {type: string, description: "What went wrong, for the user."}
+        since: {type: string, format: date-time, description: When it was first seen not to work.}
+        pages:
+          type: array
+          description: Pages that have the link, at most 100.
+          items:
+            type: object
+            required: [id, path, url, title]
+            properties:
+              id: {type: [integer, "null"], description: The page's id; null if it has no content file.}
+              path: {type: [string, "null"], description: The page's content file.}
+              url: {type: string, description: The page's URL as a path.}
+              title: {type: [string, "null"]}
+        pages_total: {type: integer, minimum: 1, description: How many pages have the link.}
     SiteProblem:
       type: object
       required: [check, path, url, message]

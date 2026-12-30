@@ -11,6 +11,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 
+	"github.com/newclarity/javert/deadlinks"
 	"github.com/newclarity/javert/preview"
 	"github.com/newclarity/javert/publish"
 	"github.com/newclarity/javert/sitelist"
@@ -29,6 +30,15 @@ const publishDir = dt.PathSegment("publish")
 // at the same time.
 func PublishFolder(state dt.DirPath, site string) dt.DirPath {
 	return dt.DirPathJoin(dt.DirPathJoin(state, publishDir), dt.PathSegment(site))
+}
+
+// linksDir is the same for the links to other sites.
+const linksDir = dt.PathSegment("links")
+
+// LinksFolder returns the folder with what is known about a site's links to
+// other sites. The command line uses it too.
+func LinksFolder(state dt.DirPath, site string) dt.DirPath {
+	return dt.DirPathJoin(dt.DirPathJoin(state, linksDir), dt.PathSegment(site))
 }
 
 // liveWait is how long a page of a live site is waited for.
@@ -123,6 +133,8 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		end:   end,
 		state: Loading,
 	}
+	site.outside = deadlinks.NewChecker(deadlinks.Args{Dir: listed.Folder, Work: LinksFolder(s.state, listed.Name), Logger: s.log, Local: askLocal})
+	site.tasks.Go(site.checkDaily)
 	site.publisher = publish.NewDesk(publish.Site{
 		Dir:       listed.Folder,
 		Work:      PublishFolder(s.state, listed.Name),

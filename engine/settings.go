@@ -34,7 +34,13 @@ type Settings struct {
 	// Publish says how the site is published. A site that is deployed when a
 	// branch of its Git repository is pushed needs none of it.
 	Publish PublishSettings `yaml:"publish"`
+	// ExternalLinks says when links to other sites are checked: ExternalDaily,
+	// or "" for only when the user asks.
+	ExternalLinks string `yaml:"external_links"`
 }
+
+// ExternalDaily has links to other sites checked once a day.
+const ExternalDaily = "daily"
 
 // PublishSettings are for a site that is published in a way of its own.
 type PublishSettings struct {
@@ -71,6 +77,9 @@ func loadSettings(ctx context.Context, store sitefiles.Store) (settings Settings
 	err = dec.Decode(&settings)
 	if errors.Is(err, io.EOF) {
 		err = nil
+	}
+	if err == nil && settings.ExternalLinks != "" && settings.ExternalLinks != ExternalDaily {
+		err = NewErr(ErrInvalidSettings, "external_links", settings.ExternalLinks, "allowed", ExternalDaily)
 	}
 end:
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 
+	"github.com/newclarity/javert/deadlinks"
 	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/preview"
 	"github.com/newclarity/javert/publish"
@@ -45,7 +46,9 @@ type openSite struct {
 	previews *preview.Site
 	// publisher puts the site online.
 	publisher *publish.Desk
-	log       *slog.Logger
+	// outside checks the links to other sites.
+	outside *deadlinks.Checker
+	log     *slog.Logger
 	// hugo limits how many run at once. It is shared by all sites.
 	hugo chan struct{}
 
@@ -340,6 +343,7 @@ func notReady(state State) *Problem {
 func (s *openSite) close() (err error) {
 	s.end()
 	s.publisher.Close()
+	s.outside.Close()
 	s.loading.Lock()
 	s.mu.Lock()
 	s.closed = true

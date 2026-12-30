@@ -236,3 +236,17 @@ func Sections(ctx context.Context, q Querier) ([]SectionCount, error) {
 	}, `SELECT p.section, sum(NOT p.archived), sum(p.archived)
 		FROM pages p WHERE p.kind = ? GROUP BY 1 ORDER BY 1`, engine.KindPage)
 }
+
+// PageName says which page a content file is.
+type PageName struct {
+	ID    int64
+	Title *string
+}
+
+// NameByPath returns what a content file is called, or ErrNotFound.
+func NameByPath(ctx context.Context, q Querier, path string) (PageName, error) {
+	return one(ctx, q, func(scan scanFunc) (n PageName, err error) {
+		err = scan(&n.ID, &n.Title)
+		return n, err
+	}, `SELECT id, title FROM v_pages WHERE path = ?`, path)
+}

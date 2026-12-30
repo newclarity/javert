@@ -134,6 +134,14 @@ type config struct {
 	} `json:"module"`
 }
 
+// BaseURL returns the base URL in the site's config.
+func (s Source) BaseURL(ctx context.Context) (base string, err error) {
+	var site config
+
+	site, err = s.readConfig(ctx)
+	return site.BaseURL, err
+}
+
 // languages returns the names of the site's languages, in lowercase.
 func (c config) languages() (names []string) {
 	names = []string{strings.ToLower(c.DefaultLanguage)}
