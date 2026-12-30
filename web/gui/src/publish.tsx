@@ -1,11 +1,15 @@
 // The button that publishes a site, with its progress.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { doubtOf, runInTheWay, SiteWrites, yesTo, type Confirmed, type Doubt, type Publication, type VanishingPage } from '@javert/shared/writes';
+import { doubtOf, isGoing, runInTheWay, SiteWrites, yesTo, type Confirmed, type Doubt, type Publication, type SiteProblem } from '@javert/shared/writes';
+import { hasUnsaved } from './handover';
 import { useFeature } from './hooks';
+import { count } from './labels';
 import { NotYet, Problem } from './parts';
 import { api, noticeExpiry } from './session';
 
+/** How often to ask how it goes: while it runs, and while the host builds the site. */
 const ASK_EVERY = 500;
+const LOOK_EVERY = 7000;
 
 export function Publish({ site }: { site: string }) {
   const there = useFeature('POST /sites/{site}/publications');
@@ -14,6 +18,8 @@ export function Publish({ site }: { site: string }) {
   const [starting, setStarting] = useState(false);
   const [doubt, setDoubt] = useState<Doubt | null>(null);
   const [askedBefore, setAskedBefore] = useState(false);
+  /** Whether to ask first, since what is being typed would not go out. */
+  const [unsaved, setUnsaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const writes = new SiteWrites(api, site);
   const output = useRef<HTMLPreElement>(null);
@@ -42,7 +48,7 @@ export function Publish({ site }: { site: string }) {
 
   const running = run?.state === 'running';
   useEffect(() => {
-    if (!running) return;
+    if (!run || !isGoing(run)) return;
     let current = true;
     const timer = setTimeout(async () => {
       try {
@@ -56,7 +62,7 @@ export function Publish({ site }: { site: string }) {
         // A new object, so that it is asked again.
         setRun({ ...run });
       }
-    }, ASK_EVERY);
+    }, running ? ASK_EVERY : LOOK_EVERY);
     return () => {
       current = false;
       clearTimeout(timer);
@@ -68,19 +74,35 @@ export function Publish({ site }: { site: string }) {
     dialog.current!.showModal();
     if (there && !running && !starting) {
       setDoubt(null);
-      void start({});
+      setRun(null);
+      setError(null);
+      setUnsaved(hasUnsaved());
+      if (!hasUnsaved()) void start({});
     }
   };
   return (
     <>
       <button class="main publish" onClick={open}>
-        {running ? 'Publishing…' : 'Publish'}
+        {running || starting ? 'Publishing…' : 'Publish'}
       </button>
       <dialog ref={dialog}>
         <h2>Publish {site}</h2>
         {there === false && <NotYet what="Publishing" />}
         <Problem error={error} />
-        {starting && <p aria-live="polite">Building the site…</p>}
+        {unsaved && (
+          <>
+            <p>What you are editing is not saved yet, so it would not be published.</p>
+            <button
+              onClick={() => {
+                setUnsaved(false);
+                void start({});
+              }}
+            >
+              Publish without it
+            </button>
+          </>
+        )}
+        {starting && <p aria-live="polite">Building the site, which can take a while…</p>}
         {doubt && <Ask doubt={doubt} again={askedBefore} busy={starting} yes={() => start(yesTo(doubt))} />}
         {run && (
           <>
@@ -100,11 +122,12 @@ export function Publish({ site }: { site: string }) {
                 </ul>
               </div>
             )}
+            <Noticed problems={run.problems ?? []} total={run.problems_total ?? run.problems?.length ?? 0} />
             {run.output && <pre ref={output} class="output">{run.output}</pre>}
           </>
         )}
         <form method="dialog">
-          <button>{running ? 'Hide' : 'Close'}</button>
+          <button>{running || starting ? 'Hide' : 'Close'}</button>
         </form>
       </dialog>
     </>
@@ -115,13 +138,40 @@ const STEPS = {
   build: 'Building the site…', commit: 'Committing the changes…', check: 'Checking the site…', push: 'Sending it to the host…', deploy: 'Deploying…',
 };
 
-function resultOf({ state, step, live, pushed }: Publication): string {
-  if (state === 'running') return STEPS[step];
-  if (state === 'failed') return pushed ? 'Something went wrong after the changes were sent.' : 'Nothing was published.';
-  return live ? 'Published. It is live.' : 'Sent. Your host is building the site, which can take a few minutes.';
+function resultOf(run: Publication): string {
+  if (run.state === 'running') return STEPS[run.step];
+  if (run.state === 'failed') return run.pushed ? 'Something went wrong after the changes were sent.' : 'Nothing was published.';
+  if (run.live || run.live_check === 'seen') return 'Published. It is live.';
+  if (run.live_check === 'waiting') return 'Sent. Your host is building the site. Javert is waiting to see it online…';
+  if (run.live_check === 'unconfirmed') return 'Sent. Javert has not seen it online yet, which can just mean that your host takes longer.';
+  return 'Sent. Your host is building the site, which can take a few minutes.';
 }
 
-const WHY: Record<VanishingPage['reason'], string> = {
+function ProblemItem({ problem }: { problem: SiteProblem }) {
+  const where = problem.path ?? problem.url;
+  return (
+    <li>
+      {problem.message}
+      {where && <div class="quiet path">{where}</div>}
+    </li>
+  );
+}
+
+/** What Javert noticed besides. It is advice, so it is not in the way. */
+function Noticed({ problems, total }: { problems: SiteProblem[]; total: number }) {
+  if (total === 0) return null;
+  return (
+    <details class="quiet">
+      <summary>Javert noticed {count(total, 'thing')} about the site</summary>
+      <ul class="asked">
+        {problems.map((p, i) => <ProblemItem key={i} problem={p} />)}
+      </ul>
+      {total > problems.length && <p>…and {(total - problems.length).toLocaleString()} more.</p>}
+    </details>
+  );
+}
+
+const WHY: Record<string, string> = {
   deleted: 'was deleted', draft: 'is a draft now', future: 'has a date in the future', expired: 'has expired',
   never: 'is set to have no page', link: 'is set to have no page', moved: 'has another address now',
 };
@@ -135,7 +185,7 @@ interface AskProps {
 }
 
 /** Shows what publishing would do besides, and asks whether all of that is right. */
-function Ask({ doubt: { pages, commits, incomplete }, again, busy, yes }: AskProps) {
+function Ask({ doubt: { pages, commits, incomplete, problems }, again, busy, yes }: AskProps) {
   return (
     <>
       {again && <p><strong>This changed since you said yes. Please look again.</strong></p>}
@@ -146,7 +196,7 @@ function Ask({ doubt: { pages, commits, incomplete }, again, busy, yes }: AskPro
           <ul class="asked">
             {pages.map((p) => (
               <li key={p.path}>
-                <strong>{p.title || p.url || p.path}</strong> {WHY[p.reason]}
+                <strong>{p.title || p.url || p.path}</strong> {WHY[p.reason] ?? 'would have no page at its address any more'}
                 {p.published === 'unknown' && '; it may be live, Javert cannot tell'}
                 <div class="quiet path">{p.url ?? p.path}</div>
               </li>
@@ -164,6 +214,14 @@ function Ask({ doubt: { pages, commits, incomplete }, again, busy, yes }: AskPro
                 <div class="quiet">{c.author}, {new Date(c.date).toLocaleString()}, <span class="path">{c.id.slice(0, 9)}</span></div>
               </li>
             ))}
+          </ul>
+        </>
+      )}
+      {problems.length > 0 && (
+        <>
+          <p><strong>Your changes would cause these problems:</strong></p>
+          <ul class="asked">
+            {problems.map((p) => <ProblemItem key={p.id} problem={p} />)}
           </ul>
         </>
       )}

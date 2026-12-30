@@ -58,7 +58,11 @@ test-gui-preview shots="":
 test-gui-plans shots="":
     node web/e2e/plans.mjs {{shots}}
 
-# Publish in the GUI, with a mock of the requests that the service does not have yet
+# Check that copies of sites cannot reach the real ones, and that others are refused
+test-safety:
+    node web/e2e/safety.mjs
+
+# Publish in the GUI, from copies that push only to a temporary folder
 test-gui-publish shots="":
     node web/e2e/publish.mjs {{shots}}
 

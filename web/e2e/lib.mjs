@@ -2,10 +2,11 @@
 // temporary folder: Javert's own files, copies of the sites, and the browser's
 // profile. The user's own are never touched.
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { assertSafe, copySite, safeEnv } from './safe-copy.mjs';
 
 export const REPO = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 const CHROME = process.env.JAVERT_TEST_BROWSER ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -44,15 +45,14 @@ export function tempFolder() {
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) };
 }
 
-/** Copies of the test sites that were fetched, without their Git history. */
-export function copySites(to) {
+/**
+ * Copies of the test sites that were fetched. Each has a repository of its own,
+ * and one in the temporary folder to push to; see safe-copy.mjs.
+ */
+export function copySites(temp, wanted = () => true) {
   const from = join(REPO, '.work/test-sites');
-  const names = existsSync(from) ? readdirSync(from).filter((n) => !n.startsWith('.')) : [];
-  return names.map((name) => {
-    const site = existsSync(join(from, name, 'content')) ? join(from, name) : join(from, name, 'site');
-    cpSync(site, join(to, name), { recursive: true, filter: (path) => !/\/(\.git|node_modules|public|resources)$/.test(path) });
-    return { name, dir: join(to, name) };
-  });
+  const names = existsSync(from) ? readdirSync(from).filter((n) => !n.startsWith('.') && wanted(n)) : [];
+  return names.map((name) => copySite(temp, existsSync(join(from, name, 'content')) ? join(from, name) : join(from, name, 'site'), name));
 }
 
 export function makeSite(dir, files) {
@@ -63,13 +63,19 @@ export function makeSite(dir, files) {
   return dir;
 }
 
-/** A Javert with a state folder of its own. */
+/**
+ * A Javert with a state folder of its own. It takes only sites that cannot reach
+ * anything outside the temporary folder.
+ */
 export function javert(dir) {
   const exe = join(dir, 'javert');
   execFileSync('go', ['build', '-o', exe, './cmd/javert'], { cwd: REPO, stdio: 'inherit' });
-  const env = { ...process.env, JAVERT_STATE_DIR: join(dir, 'state') };
+  const env = { ...safeEnv(dir), JAVERT_STATE_DIR: join(dir, 'state') };
   const log = join(dir, 'serve.log');
-  const run = (...args) => execFileSync(exe, args, { env, encoding: 'utf8' });
+  const run = (...args) => {
+    if (args[0] === 'site' && args[1] === 'add') assertSafe(dir, args[2]);
+    return execFileSync(exe, args, { env, encoding: 'utf8' });
+  };
   let child;
   let gone;
   const j = {

@@ -39,7 +39,7 @@ try {
     ...Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`content/news/p${i}.md`,
       `---\ntitle: News ${i} # remark\ncategories: [${i % 2 ? 'Odd' : 'Even'}]\ntags: [All, ${i % 3 ? 'Some' : 'Few'}]\n---\nText, and [even ones](/categories/even/).\r\n`])),
   });
-  const sites = [{ name: 'made', dir: made }, ...copySites(join(temp.dir, 'sites')).filter((s) => everySite || /example/.test(s.name))];
+  const sites = [{ name: 'made', dir: made }, ...copySites(temp.dir, (name) => everySite || /example/.test(name))];
   for (const s of sites) j.run('site', 'add', s.dir, '--name', s.name);
   await j.start();
   const { token } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test browser' } })).body;

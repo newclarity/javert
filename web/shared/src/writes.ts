@@ -1,9 +1,5 @@
 // The requests that change a site, and their replies.
-//
-// Publications are not in api/v1/openapi.yaml yet. What is here was agreed with
-// those who build them. Once the document has them, it is right and this file
-// has to follow. Nothing outside this file, and the mock of the tests, knows
-// the shapes.
+// api/v1/openapi.yaml describes them; only what the programs here use is repeated.
 import type { PageDetail, Part } from './types';
 import { ApiError, sitePath, type Api, type Reply } from './api';
 
@@ -72,14 +68,33 @@ export interface Publication {
   live: boolean;
   /** Changed files that did not go out. */
   left_out: { path: string; reason: string }[];
+  /** What Javert noticed about the site: some of it, the new ones first. Missing if it did not look. */
+  problems?: SiteProblem[];
+  problems_total?: number;
+  /** Whether Javert has seen the pages online. It can be waiting after state is done. */
+  live_check?: 'none' | 'waiting' | 'seen' | 'unconfirmed';
 }
+
+/** Something wrong with the site, such as a link that leads nowhere. */
+export interface SiteProblem {
+  check: string;
+  path: string | null;
+  url: string | null;
+  message: string;
+  /** Whether it was not there before. */
+  new?: boolean;
+}
+
+/** Whether anything about a publication can still change. */
+export const isGoing = (p: Publication) => p.state === 'running' || p.live_check === 'waiting';
 
 /** A live page that publishing would take away. */
 export interface VanishingPage {
   path: string;
   url: string | null;
   title: string | null;
-  reason: 'deleted' | 'draft' | 'future' | 'expired' | 'never' | 'link' | 'moved';
+  /** deleted, draft, future, expired, never, link or moved; a later version may have more. */
+  reason: string;
   published: 'yes' | 'unknown';
 }
 
@@ -97,6 +112,8 @@ export interface Doubt {
   commits: OtherCommit[];
   /** Why Javert cannot see the whole history, or null. */
   incomplete: string | null;
+  /** What the user's own changes would do wrong. */
+  problems: (SiteProblem & { id: string })[];
 }
 
 /** A yes to all of a doubt. Each list must be just what the refusal listed. */
@@ -104,13 +121,14 @@ export interface Confirmed {
   confirm_removed?: string[];
   confirm_commits?: string[];
   confirm_incomplete?: true;
+  confirm_problems?: string[];
 }
 
 /** Reads what a refusal to publish asks, or returns null if there is nothing to say yes to. */
 export function doubtOf(error: unknown): Doubt | null {
   if (!(error instanceof ApiError) || error.code !== 'needs_confirmation') return null;
-  const { pages, commits, incomplete } = error.details as Partial<Doubt>;
-  return { pages: pages ?? [], commits: commits ?? [], incomplete: incomplete ?? null };
+  const { pages, commits, incomplete, problems } = error.details as Partial<Doubt>;
+  return { pages: pages ?? [], commits: commits ?? [], incomplete: incomplete ?? null, problems: problems ?? [] };
 }
 
 export function yesTo(doubt: Doubt): Confirmed {
@@ -118,10 +136,11 @@ export function yesTo(doubt: Doubt): Confirmed {
     ...(doubt.pages.length > 0 && { confirm_removed: doubt.pages.map((p) => p.path) }),
     ...(doubt.commits.length > 0 && { confirm_commits: doubt.commits.map((c) => c.id) }),
     ...(doubt.incomplete !== null && { confirm_incomplete: true as const }),
+    ...(doubt.problems.length > 0 && { confirm_problems: doubt.problems.map((p) => p.id) }),
   };
 }
 
-/** Returns the id of the run that is in the way of another, or null. */
+/** Returns the id of the run that is in the way of another, or null if there is none or it is the command line's. */
 export function runInTheWay(error: unknown): string | null {
   const id = error instanceof ApiError && error.code === 'already_publishing' ? error.details.id : null;
   return typeof id === 'string' ? id : null;

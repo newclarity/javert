@@ -23,7 +23,7 @@ try {
     'content/news/long.md': `---\ntitle: Long\ndate: 2025-01-02\n---\n${paragraphs}`,
   });
   j.run('site', 'add', dir, '--name', 'made');
-  const others = idle ? [] : copySites(join(temp.dir, 'sites')).filter((s) => /example/.test(s.name));
+  const others = idle ? [] : copySites(temp.dir, (name) => /example/.test(name));
   for (const s of others) j.run('site', 'add', s.dir, '--name', s.name);
   await j.start();
   const { token } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body;

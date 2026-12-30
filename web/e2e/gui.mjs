@@ -17,7 +17,7 @@ const { check, failed } = checks();
 const j = javert(temp.dir);
 let browser;
 try {
-  const sites = copySites(join(temp.dir, 'sites'));
+  const sites = copySites(temp.dir);
   const long = Array.from({ length: 6000 }, (_, i) => `Paragraph ${i} of a long post, with a [link](https://example.com/${i}) in it.\n`).join('\n');
   const posts = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`content/news/p${i}.md`,
     `---\ntitle: News ${String(i).padStart(2, '0')}\ndate: 2025-01-${String((i % 28) + 1).padStart(2, '0')}\ncategories: [${i % 2 ? 'Odd' : 'Even'}]\ntags: [All${i === 3 ? ', "<b>bold</b>"' : ''}]\n${i % 10 === 0 ? 'archived: true\n' : ''}${i === 5 ? 'draft: true\n' : ''}---\nText ${i}.\n`]));

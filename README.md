@@ -306,13 +306,16 @@ just try ~/Sites/example.com
 ```
 
 It opens a Chrome window with an empty profile, on a copy of the site. The copy
-and the profile are deleted at the end.
+and the profile are deleted at the end. Publish can be tried too: the copy
+has a Git repository of its own, which pushes only to one in the same temporary
+folder. The site's own `check` and `deploy` commands are taken out of the copy.
+`web/e2e/safe-copy.mjs` refuses a copy from which anything could get out, and
+`just test-safety` tests that.
 
 `just test-gui-saving` writes, saves and deletes posts, and `just test-gui-preview`
 previews them with Hugo. `just test-gui-plans` changes
 topics, tags and many posts at once, and undoes it all. `just test-gui-publish`
-tests publishing. The service does not have those requests yet, so
-`web/e2e/mock.mjs` stands in for them. Only that test uses it.
+publishes.
 
 If Javert is restarted on another port, choosing "Open Javert" in the extension
 takes the open tabs along, with the text in them that is not saved. The text goes

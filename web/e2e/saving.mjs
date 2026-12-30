@@ -1,10 +1,10 @@
 // Writes, saves, archives and deletes posts in a real Chrome, with the real
 // service, on a site made for it that is in a throwaway Git repository.
 //   node e2e/saving.mjs [folder for screenshots]
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checks, chrome, copySites, javert, makeSite, sleep, tempFolder, until } from './lib.mjs';
+import { commit, makeRepository } from './safe-copy.mjs';
 
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
@@ -13,14 +13,6 @@ const { check, failed } = checks();
 const j = javert(temp.dir);
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64');
 let browser;
-/** Commits a site, as if everything in it was published then. */
-function commit(dir, when) {
-  const git = (...args) => execFileSync('git', args, { cwd: dir, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when,
-    GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' }, stdio: 'pipe' });
-  if (!existsSync(join(dir, '.git'))) git('init', '-q');
-  git('add', '-A');
-  git('commit', '-qm', 'Publish');
-}
 try {
   const dir = makeSite(join(temp.dir, 'made'), {
     'hugo.yaml': 'baseURL: https://made.test/\ntitle: Made\n',
@@ -28,11 +20,11 @@ try {
     'content/news/two.md': '---\ntitle: Two\n---\nText.\n',
   });
   writeFileSync(join(dir, 'content/news/one/a.png'), PNG);
-  commit(dir, '2025-01-02T00:00:00Z');
+  makeRepository(temp.dir, dir, { when: '2025-01-02T00:00:00Z' });
   makeSite(dir, { 'content/news/recent.md': '---\ntitle: Recent\n---\nJust published.\n' });
-  commit(dir, new Date(Date.now() - 36e5).toISOString());
+  commit(temp.dir, dir, 'Recent', new Date(Date.now() - 36e5).toISOString());
   j.run('site', 'add', dir, '--name', 'made');
-  const others = copySites(join(temp.dir, 'sites'));
+  const others = copySites(temp.dir);
   for (const s of others) j.run('site', 'add', s.dir, '--name', s.name);
   await j.start();
   const { token } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body;

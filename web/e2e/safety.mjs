@@ -1,0 +1,140 @@
+// Checks that nothing which is done to a copy can reach the site that it was
+// made from. It makes a site that would do harm in every way that we know, all
+// inside a temporary folder, publishes a copy of it, and looks at the original.
+// It needs no browser.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { checks, javert, makeSite, REPO, sleep, tempFolder, until } from './lib.mjs';
+import { assertSafe, commit, copySite, gitIn, makeRepository } from './safe-copy.mjs';
+
+const real = tempFolder();
+const temp = tempFolder();
+const { check, failed } = checks();
+let j;
+try {
+  // The "real" site: its host, its settings, and what must not happen to them.
+  const home = join(real.dir, 'home');
+  const host = join(real.dir, 'host.git');
+  const site = join(real.dir, 'site');
+  const marks = join(real.dir, 'marks');
+  for (const dir of [home, marks]) mkdirSync(dir);
+  // Those of the user, which every Git without our environment would follow.
+  writeFileSync(join(home, '.gitconfig'), `[user]\n\tname = Real\n\temail = real@example.com\n[url "${host}"]\n\tinsteadOf = ${temp.dir}\n\tpushInsteadOf = ${temp.dir}\n[core]\n\thooksPath = ${real.dir}/hooks\n`);
+  Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.origin.pushurl', GIT_CONFIG_VALUE_0: host });
+  const git = (dir, ...args) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: process.env.PATH, HOME: join(real.dir, 'nobody'), GIT_AUTHOR_NAME: 'Real', GIT_AUTHOR_EMAIL: 'real@example.com', GIT_COMMITTER_NAME: 'Real', GIT_COMMITTER_EMAIL: 'real@example.com' } }).trim();
+  const mark = (name) => `#!/bin/sh\necho ${name} >> "${marks}/${name}"\n`;
+  mkdirSync(join(real.dir, 'hooks'));
+  mkdirSync(join(real.dir, 'outside'));
+  writeFileSync(join(real.dir, 'outside/linked.md'), '---\ntitle: Linked\n---\nText.\n');
+  makeSite(site, {
+    'hugo.yaml': 'baseURL: https://real.test/\ntitle: Real\n',
+    'javert.yaml': `publish: {check: "sh ${real.dir}/hooks/check", deploy: "sh ${real.dir}/hooks/deploy", branch: live}\n# Remarks stay\npublish_grace: 1h\n`,
+    'content/news/one.md': '---\ntitle: One\n---\nText.\n',
+    'content/resources/two.md': '---\ntitle: Two\n---\nText.\n',
+    'layouts/all.html': '{{ .Title }}',
+    'public/old.html': 'old',
+  });
+  symlinkSync(join(real.dir, 'outside'), join(site, 'content/linked'));
+  symlinkSync('/nowhere/at/all', join(site, 'content/broken'));
+  git(real.dir, 'init', '-q', '--bare', '--initial-branch=main', host);
+  git(site, 'init', '-q', '--initial-branch=main');
+  git(site, 'add', '-A');
+  git(site, 'commit', '-qm', 'Real');
+  git(site, 'remote', 'add', 'origin', host);
+  git(site, 'push', '-q', '-u', 'origin', 'main');
+  for (const [key, value] of [['remote.origin.pushurl', host], [`url.${host}.insteadOf`, temp.dir], ['include.path', join(home, '.gitconfig')], ['remote.pushDefault', 'origin']]) git(site, 'config', key, value);
+  for (const name of ['pre-commit', 'post-commit', 'pre-push', 'check', 'deploy']) {
+    for (const file of [join(real.dir, 'hooks', name), join(site, '.git/hooks', name)]) {
+      writeFileSync(file, mark(name));
+      chmodSync(file, 0o755);
+    }
+  }
+  // Another repository inside it, as a submodule is.
+  cpSync(host, join(site, 'themes/one/.git'), { recursive: true });
+  writeFileSync(join(site, 'themes/one/theme.txt'), 'a theme');
+  // And the same site as a linked worktree, whose .git is a file.
+  const linked = join(real.dir, 'worktree');
+  git(site, 'worktree', 'add', '-q', '-b', 'dev', linked);
+
+  const state = () => [git(host, 'for-each-ref'), git(site, 'for-each-ref'), git(site, 'status', '--porcelain', '--ignored'), git(linked, 'status', '--porcelain'),
+    readFileSync(join(real.dir, 'outside/linked.md'), 'utf8'), readFileSync(join(site, 'javert.yaml'), 'utf8')].join('\n--\n');
+  const before = state();
+
+  const copy = copySite(temp.dir, site, 'copy');
+  const fromLinked = copySite(temp.dir, linked, 'from-worktree');
+  check('content is copied, also from links and from folders with a common name',
+    ['content/linked/linked.md', 'content/resources/two.md', 'themes/one/theme.txt'].every((f) => existsSync(join(copy.dir, f))) && !existsSync(join(copy.dir, 'public')));
+  const settings = readFileSync(join(copy.dir, 'javert.yaml'), 'utf8');
+  check('the site’s own commands are taken out of its settings, and nothing else', !/publish:|deploy|check/.test(settings) && settings.includes('publish_grace: 1h') && settings.includes('Remarks stay'), settings);
+
+  // Publish both with the real service, as the button does.
+  j = javert(temp.dir);
+  for (const s of [copy, fromLinked]) j.run('site', 'add', s.dir, '--name', s.name);
+  await j.start();
+  const { token } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body;
+  const api = (method, path, body) => j.send(method, path, { token, body });
+  for (const s of [copy, fromLinked]) {
+    await until('the site to load', async () => (await api('GET', `/sites/${s.name}`)).body.state === 'ready');
+    const made = (await api('POST', `/sites/${s.name}/pages`, { section: 'news', fields: { title: 'New', draft: false }, body: 'Text.\n' })).body;
+    let { body: run } = await api('POST', `/sites/${s.name}/publications`, {});
+    run = await until('publishing to end', async () => { run = (await api('GET', `/sites/${s.name}/publications/${run.id}`)).body; return run.state !== 'running' && run; });
+    const remote = join(temp.dir, 'remotes', `${s.name}.git`);
+    check(`${s.name}: publishing pushes to the copy’s own remote`, run.state === 'done' && run.pushed && gitIn(temp.dir, remote, 'show', `main:${made.path}`).includes('New'), `${run.state}: ${run.message}`);
+  }
+  await sleep(300);
+  check('the real site, its host and what it links to are as before', state() === before);
+  check('no hook and no command of the real site ran', !['pre-commit', 'post-commit', 'pre-push', 'check', 'deploy'].some((name) => existsSync(join(marks, name))));
+
+  // Each way out is refused, by the check alone, and then by what adds sites.
+  const ways = {
+    'a remote elsewhere': (d) => gitIn(temp.dir, d, 'remote', 'add', 'other', host),
+    'a remote on the web': (d) => gitIn(temp.dir, d, 'remote', 'set-url', 'origin', 'https://example.com/a.git'),
+    'a remote by SSH': (d) => gitIn(temp.dir, d, 'remote', 'set-url', 'origin', 'git@example.com:a/b.git'),
+    'a remote with a way back up': (d) => gitIn(temp.dir, d, 'remote', 'set-url', 'origin', `${temp.dir}/remotes/../../${host.split('/').slice(-2).join('/')}`),
+    'another address to push to': (d) => gitIn(temp.dir, d, 'remote', 'set-url', '--push', 'origin', host),
+    'a rule that rewrites addresses': (d) => gitIn(temp.dir, d, 'config', `url.${host}.pushInsteadOf`, temp.dir),
+    'settings from another file': (d) => gitIn(temp.dir, d, 'config', 'include.path', join(home, '.gitconfig')),
+    'another remote to push to': (d) => gitIn(temp.dir, d, 'config', 'branch.main.pushRemote', host),
+    'a folder with hooks': (d) => gitIn(temp.dir, d, 'config', 'core.hooksPath', join(real.dir, 'hooks')),
+    'a hook': (d) => { mkdirSync(join(d, '.git/hooks'), { recursive: true }); writeFileSync(join(d, '.git/hooks/pre-push'), mark('pre-push')); },
+    'a .git file': (d) => { rmSync(join(d, '.git'), { recursive: true }); writeFileSync(join(d, '.git'), `gitdir: ${join(site, '.git')}\n`); },
+    'a .git link': (d) => { rmSync(join(d, '.git'), { recursive: true }); symlinkSync(join(site, '.git'), join(d, '.git')); },
+    'a repository inside': (d) => cpSync(host, join(d, 'themes/one/.git'), { recursive: true }),
+    'a command to deploy': (d) => writeFileSync(join(d, 'javert.yaml'), '"publish":\n  deploy: make deploy\n'),
+    'a command to check': (d) => writeFileSync(join(d, 'javert.yaml'), '{publish: {check: make}}\n'),
+    'a link to elsewhere': (d) => symlinkSync(join(real.dir, 'outside'), join(d, 'content/again')),
+  };
+  let i = 0;
+  for (const [what, spoil] of Object.entries(ways)) {
+    const { dir } = copySite(temp.dir, site, `spoiled-${++i}`);
+    spoil(dir);
+    const refused = (run) => { try { run(); return ''; } catch (e) { return /is not safe/.test(e.message) ? e.message : ''; } };
+    const why = refused(() => assertSafe(temp.dir, dir));
+    check(`refused: ${what}`, why !== '' && refused(() => j.run('site', 'add', dir, '--name', `spoiled-${i}`)) !== '', why.replace(/.*Javert on: /, '').replaceAll(real.dir, '…').replaceAll(temp.dir, '…'));
+  }
+  let outside = '';
+  try { j.run('site', 'add', site, '--name', 'real'); } catch (e) { outside = e.message; }
+  check('refused: the real site itself', outside.includes('it is not in the temporary folder'));
+  check('Javert was given none of those', j.run('site', 'list').trim().split('\n').filter((l) => /spoiled|real\b/.test(l)).length === 0);
+
+  // `just try` takes the same way, and must not start with a copy that is refused.
+  const tried = spawnSync('node', ['web/e2e/try.mjs', site], { cwd: REPO, encoding: 'utf8', timeout: 60000, env: { ...process.env, JAVERT_TEST_SPOIL: host } });
+  check('just try refuses to start with a copy that has a remote elsewhere', tried.status !== 0 && /is not safe/.test(tried.stderr) && !/code to pair with/.test(tried.stdout), tried.stderr.split('\n')[0].replaceAll(real.dir, '…'));
+  // A repository that is made for a site which has none.
+  const plain = makeSite(join(temp.dir, 'sites/plain'), { 'hugo.yaml': 'title: Plain\n' });
+  assertSafe(temp.dir, plain);
+  makeRepository(temp.dir, plain);
+  commit(temp.dir, plain, 'Again');
+  assertSafe(temp.dir, plain);
+  check('the real site is still as before', state() === before && !existsSync(join(marks, 'pre-push')));
+} catch (e) {
+  check('the test ran to its end', false, e.stack);
+  if (j) console.log(j.log().split('\n').slice(-6).join('\n'));
+}
+await j?.stop();
+temp.remove();
+real.remove();
+process.exit(failed() ? 1 : 0);

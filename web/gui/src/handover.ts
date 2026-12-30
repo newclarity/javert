@@ -31,6 +31,9 @@ let isLeaving = false;
 /** Whether the page is on its way to the new address, with its text safe. */
 export const leaving = () => isLeaving;
 
+/** Whether an editor has text that is not saved. */
+export const hasUnsaved = () => unsaved() !== null;
+
 /** Sets what has the text that is not saved. Returns how to undo that. */
 export function offerUnsaved(get: () => Carried | null): () => void {
   unsaved = get;
