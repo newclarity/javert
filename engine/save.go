@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -202,6 +203,10 @@ func (s *Site) apply(ctx context.Context, tx *sql.Tx, plan *Plan, batch sitefile
 	if err != nil {
 		goto end
 	}
+	if len(plan.relabeled) > 0 {
+		err = NewErr(ErrNeedsPlan, "term", plan.relabeled[0].slug, "label", plan.relabeled[0].label)
+		goto end
+	}
 	if len(plan.edits) == 0 {
 		// The files may hold these very edits already, made by someone else.
 		err = s.rebuild(ctx, tx)
@@ -293,6 +298,13 @@ func blob(c sitefiles.Content) (v any) {
 
 // History returns the changes saved, newest first.
 func (s *Site) History(ctx context.Context) (changes []Change, err error) {
+	changes, _, err = s.HistoryPart(ctx, math.MaxInt, 0)
+	return changes, err
+}
+
+// HistoryPart returns at most limit changes, newest first, after leaving out
+// the first offset ones. total is how many there are in all.
+func (s *Site) HistoryPart(ctx context.Context, limit, offset int) (changes []Change, total int, err error) {
 	var undoes []string
 	var index = map[int64]int{}
 	var ids = map[string]int64{}
@@ -326,21 +338,27 @@ func (s *Site) History(ctx context.Context) (changes []Change, err error) {
 	for i := range changes {
 		changes[i].Undoes = ids[undoes[i]]
 	}
-	err = eachRow(ctx, s.db, `SELECT change_id, path FROM change_files ORDER BY change_id, path`, func(scan scanFunc) error {
+	total = len(changes)
+	offset = min(offset, total)
+	changes = changes[offset : offset+min(limit, total-offset)]
+	if len(changes) == 0 {
+		goto end
+	}
+	err = eachRow(ctx, s.db, `SELECT change_id, path FROM change_files WHERE change_id BETWEEN ? AND ? ORDER BY change_id, path`, func(scan scanFunc) error {
 		var id int64
 		var file sitefiles.Path
 		err := scan(&id, &file)
 		i, exists := index[id]
 		if exists {
-			changes[i].Files = append(changes[i].Files, file)
+			changes[i-offset].Files = append(changes[i-offset].Files, file)
 		}
 		return err
-	})
+	}, changes[len(changes)-1].ID, changes[0].ID)
 end:
 	if err != nil {
 		err = NewErr(ErrDatabase, err)
 	}
-	return changes, err
+	return changes, total, err
 }
 
 // Undo takes back a saved change, as a new change of its own that can be
@@ -350,14 +368,9 @@ end:
 func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, err error) {
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
 		var p *planner
-		var edits []sitefiles.Edit
 		var batch sitefiles.Batch
 
 		err = r.By.check()
-		if err != nil {
-			goto end
-		}
-		batch, err = undoBatch(ctx, tx, id, r)
 		if err != nil {
 			goto end
 		}
@@ -365,25 +378,11 @@ func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, 
 		if err != nil {
 			goto end
 		}
-		edits, err = changeFiles(ctx, tx, id)
+		p, batch, err = planUndo(ctx, s.store, tx, id, r)
 		if err != nil {
 			goto end
-		}
-		p, err = newPlanner(ctx, s.store, tx)
-		if err != nil {
-			goto end
-		}
-		for _, e := range edits {
-			err = p.undo(ctx, tx, e)
-			if err != nil {
-				goto end
-			}
 		}
 		saved.Plan = p.plan
-		if p.plan.Empty() {
-			err = NewErr(ErrNothingToUndo, "change", id)
-			goto end
-		}
 		saved.ID, err = s.apply(ctx, tx, p.plan, batch, r.By, r.Override)
 		if err != nil {
 			goto end
@@ -393,6 +392,35 @@ func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, 
 		return err
 	})
 	return s.confirm(ctx, saved, err)
+}
+
+// planUndo works out how to take back a change.
+func planUndo(ctx context.Context, store sitefiles.Store, tx *sql.Tx, id int64, r UndoRequest) (p *planner, batch sitefiles.Batch, err error) {
+	var edits []sitefiles.Edit
+
+	batch, err = undoBatch(ctx, tx, id, r)
+	if err != nil {
+		goto end
+	}
+	edits, err = changeFiles(ctx, tx, id)
+	if err != nil {
+		goto end
+	}
+	p, err = newPlanner(ctx, store, tx)
+	if err != nil {
+		goto end
+	}
+	for _, e := range edits {
+		err = p.undo(ctx, tx, e)
+		if err != nil {
+			goto end
+		}
+	}
+	if p.plan.Empty() {
+		err = NewErr(ErrNothingToUndo, "change", id)
+	}
+end:
+	return p, batch, err
 }
 
 func undoBatch(ctx context.Context, tx *sql.Tx, id int64, r UndoRequest) (batch sitefiles.Batch, err error) {

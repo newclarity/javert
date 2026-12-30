@@ -16,6 +16,16 @@ type Plan struct {
 	Changes   []FileChange
 	Conflicts []Conflict
 	edits     []sitefiles.Edit
+	// relabeled and inserted are the terms whose label was changed in the
+	// database, and those that were added there and that pages have.
+	relabeled []relabeled
+	inserted  []termKey
+}
+
+// relabeled is a term with another label than when it was loaded.
+type relabeled struct {
+	termKey
+	was, label string
 }
 
 // FileChange is one file a save changes.
@@ -27,7 +37,7 @@ type FileChange struct {
 
 // Empty reports whether there is nothing to save, and nothing in conflict.
 func (p *Plan) Empty() bool {
-	return len(p.edits) == 0 && len(p.Conflicts) == 0
+	return len(p.edits) == 0 && len(p.Conflicts) == 0 && len(p.relabeled) == 0
 }
 
 // Edits returns what the plan does to each file, for CheckTakeDowns.
@@ -92,11 +102,13 @@ type planner struct {
 	store sitefiles.Store
 	// taxonomies holds the names of each language's taxonomies, in lowercase.
 	taxonomies map[string][]string
-	plan       *Plan
+	// labels counts how the pages wrote each term when they were loaded.
+	labels map[termKey]map[string]int
+	plan   *Plan
 }
 
 func newPlanner(ctx context.Context, store sitefiles.Store, tx querier) (p *planner, err error) {
-	p = &planner{store: store, taxonomies: map[string][]string{}, plan: &Plan{}}
+	p = &planner{store: store, taxonomies: map[string][]string{}, labels: map[termKey]map[string]int{}, plan: &Plan{}}
 	err = eachRow(ctx, tx, `SELECT language, name FROM taxonomies`, func(scan scanFunc) error {
 		var language, name string
 		err := scan(&language, &name)
@@ -130,6 +142,10 @@ func makePlan(ctx context.Context, store sitefiles.Store, tx querier, files ...s
 			err = WithErr(err, "path", row.path)
 			goto end
 		}
+	}
+	err = p.terms(ctx, tx)
+	if err != nil {
+		goto end
 	}
 	err = p.dataFiles(ctx, tx)
 	if err != nil {
@@ -202,6 +218,7 @@ func (p *planner) page(ctx context.Context, row *pageRow) (err error) {
 	if err != nil {
 		goto end
 	}
+	p.countLabels(row.language, base)
 	s = sides{base: base.Get, want: row.want, baseBody: base.Body(), wantBody: row.body}
 	for _, key := range slices.Concat(base.Keys(), row.keys, []string{archivedKey}) {
 		if !containsFold(s.keys, key) && p.differs(row.language, key, base.Get(key), row.want(key)) {
@@ -233,6 +250,42 @@ func (p *planner) page(ctx context.Context, row *pageRow) (err error) {
 	p.plan.add(row.path, changed, before, sitefiles.FileContent(now.Bytes()))
 end:
 	return err
+}
+
+// countLabels counts how a page, as it was loaded, writes its terms.
+func (p *planner) countLabels(language string, base *frontmatter.Doc) {
+	for _, taxonomy := range p.taxonomies[language] {
+		labels, _ := termLabels(base.Get(taxonomy))
+		for _, label := range labels {
+			key := termKey{language, taxonomy, TermSlug(label)}
+			if p.labels[key] == nil {
+				p.labels[key] = map[string]int{}
+			}
+			p.labels[key][label]++
+		}
+	}
+}
+
+// terms finds the terms that were given another label, or added.
+func (p *planner) terms(ctx context.Context, tx querier) error {
+	return eachRow(ctx, tx, `SELECT language, lower(taxonomy), slug, coalesce(label, ''), page_id IS NOT NULL,
+			EXISTS (SELECT 1 FROM page_terms WHERE term_id = terms.id)
+		FROM terms ORDER BY language, taxonomy, slug`, func(scan scanFunc) error {
+		var t relabeled
+		var hasPage, used bool
+		err := scan(&t.language, &t.taxonomy, &t.slug, &t.label, &hasPage, &used)
+		t.was = usualLabel(p.labels[t.termKey]).String
+		switch {
+		case err != nil:
+		case !hasPage && p.labels[t.termKey] == nil:
+			if used {
+				p.plan.inserted = append(p.plan.inserted, t.termKey)
+			}
+		case t.label != "" && t.label != t.was:
+			p.plan.relabeled = append(p.plan.relabeled, t)
+		}
+		return err
+	})
 }
 
 func (p *planner) differs(language, key string, a, b frontmatter.Value) bool {

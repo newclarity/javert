@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"path"
 	"slices"
 	"strconv"
@@ -31,7 +32,7 @@ type term struct {
 // draft is an edit being worked out. It holds the files it changes in memory.
 type draft struct {
 	store  sitefiles.Store
-	tx     querier
+	tx     *sql.Tx
 	config *hugoconf.Config
 	now    *addresses
 	// files holds what was read or changed, as it was and as it will be.
@@ -46,12 +47,25 @@ type draft struct {
 	// heirs says which term takes the place of another one, and gets its
 	// address. A term that is removed for good has a heir without a slug: the
 	// taxonomy's own page.
-	heirs    map[termKey]termKey
-	leaving  []termKey
-	pages    map[termKey]sitefiles.Path
-	removal  bool
+	heirs   map[termKey]termKey
+	leaving []termKey
+	pages   map[termKey]sitefiles.Path
+	removal bool
+	// settled says that the edit has dealt with addresses already, as an undo
+	// has: everything goes back to what it was.
+	settled  bool
+	undoes   string
 	summary  string
 	warnings []Warning
+}
+
+// take puts in the draft what a plan does.
+func (d *draft) take(plan *Plan) (err error) {
+	err = plan.err()
+	for _, e := range plan.edits {
+		d.files[e.Path] = &e
+	}
+	return err
 }
 
 func (d *draft) warn(code, message string, file sitefiles.Path) {

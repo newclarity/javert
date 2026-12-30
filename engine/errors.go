@@ -37,5 +37,7 @@ var (
 	ErrOverrideRefused    = errors.New("only the command line can take down a published page, and only with a reason")
 	ErrNoPlace            = errors.New("the site does not read content files there")
 	ErrNoLanguage         = errors.New("the site has no such language")
+	ErrNoPlan             = errors.New("no such plan; it may have expired")
+	ErrNeedsPlan          = errors.New("a changed label in terms renames the term, which is saved by planning it")
 	ErrErased             = errors.New("what the change did was erased for good, so it cannot be undone")
 )

@@ -68,6 +68,18 @@ type EditPages struct {
 	RemoveTerms []int64
 }
 
+// DatabaseEdits is what someone changed in the database with SQL and did not
+// save. A term whose label was changed is renamed.
+type DatabaseEdits struct{}
+
+// UndoChange takes back a change in the history, as Undo does.
+type UndoChange struct {
+	Change int64
+}
+
+func (DatabaseEdits) Kind() string { return "database_edits" }
+func (UndoChange) Kind() string    { return "undo" }
+
 func (RenameTerm) Kind() string { return "rename_term" }
 func (MergeTerms) Kind() string { return "merge_terms" }
 func (SplitTerm) Kind() string  { return "split_term" }
@@ -79,14 +91,17 @@ func (EditPages) Kind() string  { return "edit_pages" }
 // one changes nothing.
 type Proposal struct {
 	Kind string
-	// Summary says in a few words what the edit does. It has names of terms,
-	// but nothing else that is in a page.
+	// Summary says in a few words what the edit does, and becomes the message
+	// in the history. It has names of terms, but nothing else that is in a
+	// page.
 	Summary   string
 	Files     []ProposedFile
 	Redirects []Redirect
 	Warnings  []Warning
 
 	edits []sitefiles.Edit
+	// undoes is the batch that an undo takes back.
+	undoes string
 	// madeFrom identifies what the site was like.
 	madeFrom string
 }
@@ -151,6 +166,9 @@ const (
 	WarnAddressesUnknown = "addresses_unknown"
 	// WarnPageMayMove: a key changes that a page's address can depend on.
 	WarnPageMayMove = "page_may_move"
+	// WarnFilesChanged: the files changed since the edits in the database were
+	// begun, and what is new in them was not looked at.
+	WarnFilesChanged = "files_changed"
 )
 
 // ProposeOptions says how to work out an edit.
@@ -158,4 +176,9 @@ type ProposeOptions struct {
 	// NoRedirects leaves out the aliases for addresses that change. Hugo is
 	// still asked for the addresses, but it is no error if it cannot answer.
 	NoRedirects bool
+	// By, Reason and Override are as in Request. They matter to whether the
+	// edit may take down pages.
+	By       By
+	Reason   string
+	Override *Override
 }

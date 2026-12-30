@@ -78,17 +78,26 @@ func (a *addresses) of(key termKey) (p siteurls.Page) {
 // Hugo is asked twice, which takes a while, so others can use the database
 // meanwhile. If the site changes in that time, the error is ErrStale.
 func (s *Site) Propose(ctx context.Context, edit Edit, opts ProposeOptions) (p *Proposal, err error) {
+	return s.propose(ctx, edit, opts, func(*sql.Tx, *Proposal) error { return nil })
+}
+
+// propose is Propose, with something to do with the result while nobody else
+// can change the site.
+func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep func(tx *sql.Tx, p *Proposal) error) (p *Proposal, err error) {
 	var d *draft
+	var _, isUndo = edit.(UndoChange)
 	var before, after *addresses
 	var seen string
 
-	before, err = s.addressesAfter(ctx, nil)
+	if !isUndo {
+		before, err = s.addressesAfter(ctx, nil)
+	}
 	if err != nil && !opts.NoRedirects {
 		err = NewErr(ErrURLsUnknown, err)
 		goto end
 	}
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
-		d, seen, err = s.begin(ctx, tx)
+		d, seen, err = s.begin(ctx, tx, edit)
 		if err != nil {
 			goto end
 		}
@@ -134,16 +143,26 @@ func (s *Site) Propose(ctx context.Context, edit Edit, opts ProposeOptions) (p *
 			goto end
 		}
 		d.tx = tx
-		if before == nil || after == nil {
+		switch {
+		case d.settled:
+		case before == nil || after == nil:
 			d.warn(WarnAddressesUnknown, "Hugo could not be asked for the addresses, so links were not changed.", "")
-		} else {
+		default:
 			err = d.readdress(ctx, before, after, opts, p)
 		}
 		if err != nil {
 			goto end
 		}
-		p.Summary, p.Warnings, p.edits = d.summary, d.warnings, d.edits()
-		p.Files, err = d.describe(ctx, p.edits)
+		p.Summary, p.Warnings, p.edits, p.undoes = d.summary, d.warnings, d.edits(), d.undoes
+		p.Files, err = describe(ctx, tx, p.edits)
+		if err != nil {
+			goto end
+		}
+		err = s.checkTakeDowns(ctx, tx, p.edits, opts.By, opts.Reason, opts.Override)
+		if err != nil {
+			goto end
+		}
+		err = keep(tx, p)
 	end:
 		return err
 	})
@@ -155,10 +174,13 @@ end:
 }
 
 // begin starts a draft on the site's files as they are now.
-func (s *Site) begin(ctx context.Context, tx *sql.Tx) (d *draft, seen string, err error) {
+func (s *Site) begin(ctx context.Context, tx *sql.Tx, edit Edit) (d *draft, seen string, err error) {
 	var revision, loaded Revision
+	var _, isUnsaved = edit.(DatabaseEdits)
 
-	err = s.checkSaved(ctx, tx)
+	if !isUnsaved {
+		err = s.checkSaved(ctx, tx)
+	}
 	if err != nil {
 		goto end
 	}
@@ -170,7 +192,7 @@ func (s *Site) begin(ctx context.Context, tx *sql.Tx) (d *draft, seen string, er
 	if err != nil {
 		goto end
 	}
-	if loaded != revision {
+	if loaded != revision && !isUnsaved {
 		err = s.rebuild(ctx, tx)
 		if err != nil {
 			goto end
@@ -180,6 +202,9 @@ func (s *Site) begin(ctx context.Context, tx *sql.Tx) (d *draft, seen string, er
 	d.config, err = hugoconf.Load(ctx, s.store, s.environment)
 	if err != nil {
 		goto end
+	}
+	if loaded != revision && isUnsaved {
+		d.warn(WarnFilesChanged, "Files changed since they were loaded. Your edits are merged with that, but pages that are new are not looked at.", "")
 	}
 	err = d.readTerms(ctx)
 end:
@@ -230,6 +255,12 @@ func (s *Site) fingerprint(ctx context.Context, tx *sql.Tx) (seen string, revisi
 	}
 	for _, e := range plan.edits {
 		sum.Write([]byte("\n" + string(e.Path) + " " + string(e.Before.Version()) + " " + string(e.After.Version())))
+	}
+	for _, r := range plan.relabeled {
+		sum.Write([]byte("\n" + r.language + " " + r.taxonomy + " " + r.slug + " " + r.label))
+	}
+	for _, key := range plan.inserted {
+		sum.Write([]byte("\n" + key.language + " " + key.taxonomy + " " + key.slug))
 	}
 	seen = hex.EncodeToString(sum.Sum(nil))
 end:
@@ -497,12 +528,12 @@ end:
 }
 
 // describe says what the edits do to each file.
-func (d *draft) describe(ctx context.Context, edits []sitefiles.Edit) (files []ProposedFile, err error) {
+func describe(ctx context.Context, q querier, edits []sitefiles.Edit) (files []ProposedFile, err error) {
 	var pages = map[sitefiles.Path]int64{}
 	var terms = map[sitefiles.Path]int64{}
 	var f ProposedFile
 
-	err = eachRow(ctx, d.tx, `SELECT p.path, p.id, coalesce(t.id, 0) FROM pages p LEFT JOIN terms t ON t.page_id = p.id`, func(scan scanFunc) error {
+	err = eachRow(ctx, q, `SELECT p.path, p.id, coalesce(t.id, 0) FROM pages p LEFT JOIN terms t ON t.page_id = p.id`, func(scan scanFunc) error {
 		var file sitefiles.Path
 		var page, term int64
 		err := scan(&file, &page, &term)

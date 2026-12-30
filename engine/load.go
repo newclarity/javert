@@ -384,13 +384,7 @@ end:
 func (l *loader) finishTerms(ctx context.Context) (err error) {
 	for _, key := range l.order {
 		info := l.terms[key]
-		label := sql.NullString{}
-		most := 0
-		for text, n := range info.labels {
-			if n > most || (n == most && text < label.String) {
-				label, most = sql.NullString{String: text, Valid: true}, n
-			}
-		}
+		label := usualLabel(info.labels)
 		_, err = l.tx.ExecContext(ctx, `INSERT INTO terms (id, language, taxonomy, slug, label, page_id) VALUES (?, ?, ?, ?, ?, ?)`,
 			info.id, key.language, key.taxonomy, key.slug, label, info.pageID)
 		if err != nil {
@@ -398,6 +392,17 @@ func (l *loader) finishTerms(ctx context.Context) (err error) {
 		}
 	}
 	return err
+}
+
+// usualLabel returns how most pages write a term, or NULL if none does.
+func usualLabel(labels map[string]int) (label sql.NullString) {
+	most := 0
+	for text, n := range labels {
+		if n > most || (n == most && text < label.String) {
+			label, most = sql.NullString{String: text, Valid: true}, n
+		}
+	}
+	return label
 }
 
 // dataFiles loads the other files that the site's settings name.

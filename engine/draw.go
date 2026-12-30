@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -33,15 +34,22 @@ func (e RenameTerm) draw(ctx context.Context, d *draft) (err error) {
 		goto end
 	}
 	d.summary = "Rename " + quoted(old) + " to " + strconv.Quote(strings.TrimSpace(e.Name)) + " in " + old[0].taxonomy
-	if heir == old[0] {
-		err = d.retitle(ctx, heir, strings.TrimSpace(e.Name))
+	err = d.rename(ctx, old[0], heir, strings.TrimSpace(e.Name))
+end:
+	return err
+}
+
+// rename puts heir, the term with the new name, in the place of a term.
+func (d *draft) rename(ctx context.Context, old, heir *term, name string) (err error) {
+	if heir == old {
+		err = d.retitle(ctx, old, name)
 		goto end
 	}
-	err = d.replace(ctx, old, func(pageRef) []*term { return []*term{heir} })
+	err = d.replace(ctx, []*term{old}, func(pageRef) []*term { return []*term{heir} })
 	if err != nil {
 		goto end
 	}
-	err = d.succeed(ctx, heir, old...)
+	err = d.succeed(ctx, heir, old)
 end:
 	return err
 }
@@ -68,7 +76,9 @@ func (d *draft) retitle(ctx context.Context, t *term, name string) (err error) {
 		}
 	}
 	if t.page == "" {
-		d.now = nil // The name is the new one, whatever Hugo shows now.
+		// As a new term, so that its name is the new one, whatever Hugo shows
+		// for it now.
+		renamed.id = 0
 		err = d.needPage(ctx, renamed)
 		goto end
 	}
@@ -523,6 +533,68 @@ func (e EditPages) setKeys(d *draft, page pageRef, doc *frontmatter.Doc) (err er
 	case doc.Get(archivedKey).Equal(yes):
 		err = doc.Set(archivedKey, frontmatter.Absent)
 	}
+end:
+	return err
+}
+
+func (DatabaseEdits) draw(ctx context.Context, d *draft) (err error) {
+	var plan *Plan
+	var t, heir *term
+	var labels []relabeled
+
+	plan, err = makePlan(ctx, d.store, d.tx)
+	if err != nil {
+		goto end
+	}
+	err = d.take(plan)
+	if err != nil {
+		goto end
+	}
+	labels = plan.relabeled
+	for _, r := range labels {
+		// The database has the new label, and this is about the old one.
+		t = d.terms[r.termKey]
+		if t.page == "" {
+			t.name = cmp.Or(r.was, t.slug)
+		}
+		t.label = cmp.Or(r.was, t.name)
+	}
+	for _, r := range labels {
+		t = d.terms[r.termKey]
+		heir, err = d.named(r.language, r.taxonomy, r.label)
+		if err != nil {
+			goto end
+		}
+		if slices.ContainsFunc(labels, func(o relabeled) bool { return o.termKey == heir.termKey && heir != t }) {
+			err = NewErr(ErrInvalidEdit, "term", t.slug, "reason", "it gets the name of a term that is renamed itself; do one after the other")
+			goto end
+		}
+		err = d.rename(ctx, t, heir, r.label)
+		if err != nil {
+			goto end
+		}
+	}
+	for _, key := range plan.inserted {
+		err = d.needPage(ctx, d.terms[key])
+		if err != nil {
+			goto end
+		}
+	}
+	d.summary = "Save the edits made in the database, in " + strconv.Itoa(len(d.edits())) + " files"
+end:
+	return err
+}
+
+func (e UndoChange) draw(ctx context.Context, d *draft) (err error) {
+	var p *planner
+	var batch sitefiles.Batch
+
+	p, batch, err = planUndo(ctx, d.store, d.tx, e.Change, UndoRequest{})
+	if err != nil {
+		goto end
+	}
+	err = d.take(p.plan)
+	d.settled, d.summary, d.undoes = true, batch.Message, batch.Undoes
 end:
 	return err
 }
