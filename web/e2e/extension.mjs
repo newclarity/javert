@@ -127,9 +127,10 @@ try {
   const opener = await browser.open(page('popup'), { width: 272, height: 200 });
   await opener.until('the button', 'document.querySelector("button.main:not(:disabled)")');
   await opener.run('document.querySelector("button.main").click()').catch(() => {});
+  const movedFrom = Date.now();
   await gui.until('the tab to move along', `location.port === "${j.port}" && document.querySelector(".body")`);
   const now = await gui.run('({ body: document.querySelector(".body").value, title: document.querySelector("[name=title]").value, hash: location.hash, bar: !!document.querySelector(".bar") })');
-  check('after another move, the open tab comes along with its unsaved text', before !== j.port && now.body.startsWith('Not saved yet. Text.') && now.title === 'Another title', `${before}, then ${j.port}: ${JSON.stringify(now)}`);
+  check('after another move, the open tab comes along with its unsaved text', before !== j.port && now.body.startsWith('Not saved yet. Text.') && now.title === 'Another title', `${before}, then ${j.port}, ${Date.now() - movedFrom} ms: ${JSON.stringify(now)}`);
   check('it is signed in, without a question or a second tab', !now.bar && dialogs === 0 && (await browser.targets()).filter((t) => t.type === 'page' && t.url.startsWith('http://127')).length === 1, `${tabsBefore} tabs before`);
   check('it still counts as not saved', await gui.run('document.querySelector(".editor-bar").innerText.includes("Not saved")'));
   check('the service heard nothing of the ticket or the text', !/ticket|Not%20saved|Not saved/.test(j.log()));

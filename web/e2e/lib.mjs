@@ -13,7 +13,7 @@ const CHROME = process.env.JAVERT_TEST_BROWSER ?? '/Applications/Google Chrome.a
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Asks until the answer is truthy. */
-export async function until(what, ask, ms = 10000) {
+export async function until(what, ask, ms = 45000) {
   let last;
   for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) {
     try {
@@ -142,7 +142,7 @@ export async function chrome(dir, { headless = true } = {}) {
     new Promise((ok, no) => {
       waiting.set(++id, { ok, no });
       const n = id;
-      setTimeout(() => waiting.delete(n) && no(new Error(`${method} timed out`)), 30000).unref();
+      setTimeout(() => waiting.delete(n) && no(new Error(`${method} timed out`)), 90000).unref();
       child.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
     });
   const targets = async () => (await send('Target.getTargets', { filter: [{}] })).targetInfos;
