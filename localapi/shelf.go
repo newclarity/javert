@@ -9,8 +9,14 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 
+	"github.com/newclarity/javert/preview"
 	"github.com/newclarity/javert/sitelist"
+	"github.com/newclarity/javert/siteurls/localhugo"
 )
+
+// previewsDir is where, in the state folder, Hugo keeps what it can use again
+// for the previews of a site.
+const previewsDir = dt.PathSegment("previews")
 
 // maxHugos is how many sites may have Hugo working at once.
 const maxHugos = 2
@@ -69,11 +75,18 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		listed:   listed,
 		database: func() (dt.Filepath, error) { return s.list.Database(listed) },
 		scrub:    newScrubber(listed.Folder, s.state),
-		log:      s.log,
-		hugo:     s.hugo,
-		life:     life,
-		end:      end,
-		state:    Loading,
+		previews: preview.NewSite(preview.Args{
+			Hugo: localhugo.Preview{
+				Source: localhugo.Source{Dir: listed.Folder},
+				Work:   dt.DirPathJoin(dt.DirPathJoin(s.state, previewsDir), dt.PathSegment(listed.Name)),
+			},
+			Logger: s.log,
+		}),
+		log:   s.log,
+		hugo:  s.hugo,
+		life:  life,
+		end:   end,
+		state: Loading,
 	}
 	s.tasks.Go(func() {
 		// The site keeps the error, and has logged it.

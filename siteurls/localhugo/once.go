@@ -53,6 +53,7 @@ func (o *Once) Refresh(ctx context.Context, drafts []Draft) (shown map[string]Sh
 	}
 	_, err = o.preview.run(ctx, append(o.args(), "--destination", o.public(), "--logLevel", "error")...)
 	if err != nil {
+		err = NewErr(ErrRunning, "message", o.explain(Message(err)))
 		goto end
 	}
 	data, err = findList(o.public(), previewName)

@@ -131,13 +131,13 @@ func (s *Server) waitForStart(ctx context.Context, drafts []Draft) (shown map[st
 		select {
 		case <-time.After(pollEvery):
 		case <-s.done:
-			err = NewErr(ErrRunning, "message", s.log.all())
+			err = NewErr(ErrRunning, "message", s.explain(s.log.all()))
 			if strings.Contains(s.log.all(), "multihost") {
 				err = NewErr(ErrHostPerLanguage)
 			}
 			goto end
 		case <-ctx.Done():
-			err = NewErr(ErrNotShown, "message", s.log.all(), ctx.Err())
+			err = NewErr(ErrNotShown, "message", s.explain(s.log.all()), ctx.Err())
 			goto end
 		}
 	}
@@ -192,14 +192,14 @@ func (s *Server) Refresh(ctx context.Context, drafts []Draft) (shown map[string]
 			break
 		}
 		if builds > before && message != "" {
-			err = NewErr(ErrRunning, "message", message)
+			err = NewErr(ErrRunning, "message", s.explain(message))
 			break
 		}
 		select {
 		case <-time.After(pollEvery):
 			continue
 		case <-s.done:
-			err = NewErr(ErrStopped, "message", s.log.all())
+			err = NewErr(ErrStopped, "message", s.explain(s.log.all()))
 		case <-ctx.Done():
 			err = NewErr(ErrNotShown, ctx.Err())
 		}

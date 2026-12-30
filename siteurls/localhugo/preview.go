@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,6 +73,8 @@ type layout struct {
 	// language is where the list can be if it is not at the top.
 	language string
 	files    []string
+	// added is how many lines the mark adds to each draft.
+	added map[string]int
 }
 
 func (l *layout) draftFile(file string) string {
@@ -86,7 +89,7 @@ func (p Preview) arrange(ctx context.Context, drafts []Draft) (l *layout, err er
 	var data []byte
 	var baseURL *url.URL
 
-	l = &layout{preview: p}
+	l = &layout{preview: p, added: map[string]int{}}
 	// Hugo takes a comma in the name of a config file for the start of another
 	// one, so this is not in Work, whose name can have one.
 	l.dir, err = os.MkdirTemp("", "javert-preview-")
@@ -191,6 +194,8 @@ end:
 	return err
 }
 
+var newline = []byte("\n")
+
 // within reports whether a folder is dir, or in it.
 func within(dir, folder string) bool {
 	rel, err := filepath.Rel(dir, folder)
@@ -270,6 +275,7 @@ func (l *layout) write(d Draft) (err error) {
 	if err != nil {
 		goto end
 	}
+	l.added[d.File] = bytes.Count(doc.Bytes(), newline) - bytes.Count(d.Text, newline)
 	err = os.MkdirAll(filepath.Dir(name), 0o700)
 	if err != nil {
 		goto end
@@ -281,6 +287,33 @@ func (l *layout) write(d Draft) (err error) {
 	err = os.Rename(temp, name)
 end:
 	return err
+}
+
+// explain puts a message from Hugo in terms of the site's own files.
+func (l *layout) explain(message string) string {
+	message = strings.TrimPrefix(message, "ERROR ")
+	for _, file := range l.files {
+		place := regexp.MustCompile(regexp.QuoteMeta(l.draftFile(file)) + `(:\d+)?`)
+		message = place.ReplaceAllStringFunc(message, func(found string) string {
+			found = strings.TrimPrefix(found, l.draftFile(file))
+			line, err := strconv.Atoi(strings.TrimPrefix(found, ":"))
+			if err == nil {
+				found = ":" + strconv.Itoa(max(1, line-l.added[file]))
+			}
+			return file + found
+		})
+	}
+	return message
+}
+
+// Message returns what Hugo said, if that is what the error is about, or else
+// the error's own text.
+func Message(err error) (message string) {
+	message, ok := ErrValue[string](err, "message")
+	if !ok || message == "" {
+		message = err.Error()
+	}
+	return message
 }
 
 func (l *layout) remove(file string) (err error) {

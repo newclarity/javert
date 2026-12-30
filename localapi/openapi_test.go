@@ -513,6 +513,9 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	file := p.do("GET", path+"/files/a%2Fb.bin")
 	p.with("DELETE", path+"/files/a%2Fb.bin", "", "If-Match", file.Header.Get("ETag"))
 	p.with("DELETE", path, "", "If-Match", page.Header.Get("ETag"))
+	p.draft("PUT", 1, `{"fields": {"title": "New"}, "terms": {"moods": ["Cold"]}, "archived": true, "body": "New.\n"}`)
+	p.draft("GET", 1, "")
+	p.draft("DELETE", 1, "")
 	if r := p.do("POST", "/sites/ice/load"); len(r.json["problems"].([]any)) != 1 {
 		t.Errorf("the broken file is not in %s", r.text)
 	}

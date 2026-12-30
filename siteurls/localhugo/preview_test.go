@@ -138,7 +138,7 @@ func TestServerRefreshes(t *testing.T) {
 	broken := draftOf(a, "A3", 3)
 	broken.Text = append(broken.Text, "{{< nothing >}}"...)
 	shown, err = s.Refresh(t.Context(), []Draft{broken})
-	if !errors.Is(err, ErrRunning) || !strings.Contains(err.Error(), `shortcode "nothing" not found`) || shown[a].Revision != 2 {
+	if !errors.Is(err, ErrRunning) || !strings.Contains(Message(err), `"content/a.md:5:1"`) || !strings.Contains(Message(err), `shortcode "nothing" not found`) || shown[a].Revision != 2 {
 		t.Errorf("broken: %+v, %v", shown, err)
 	}
 	if got := body(t, s, "/a/"); !strings.HasPrefix(got, "A2|") {

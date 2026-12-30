@@ -10,6 +10,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/engine"
+	"github.com/newclarity/javert/preview"
 	"github.com/newclarity/javert/sitefiles/localdir"
 	"github.com/newclarity/javert/sitehistory/localgit"
 	"github.com/newclarity/javert/sitelist"
@@ -39,6 +40,8 @@ type openSite struct {
 	listed   sitelist.Site
 	database func() (dt.Filepath, error)
 	scrub    scrubber
+	// previews shows pages with edits that are not saved.
+	previews *preview.Site
 	log      *slog.Logger
 	// hugo limits how many run at once. It is shared by all sites.
 	hugo chan struct{}
@@ -305,10 +308,11 @@ func (s *openSite) close() (err error) {
 	s.mu.Unlock()
 	s.loading.Unlock()
 	s.tasks.Wait()
+	err = s.previews.Close()
 	s.inUse.Lock()
 	defer s.inUse.Unlock()
 	if s.engine != nil {
-		err = CombineErrs([]error{s.engine.Close(), s.store.Close()})
+		err = CombineErrs([]error{err, s.engine.Close(), s.store.Close()})
 	}
 	return err
 }

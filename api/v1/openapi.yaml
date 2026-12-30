@@ -368,6 +368,106 @@ paths:
         "500": {$ref: "#/components/responses/Internal"}
         "503": {$ref: "#/components/responses/SiteNotReady"}
 
+  /sites/{site}/pages/{id}/draft:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the page.
+        schema: {$ref: "#/components/schemas/Id"}
+    put:
+      operationId: putDraft
+      tags: [Pages]
+      summary: Preview a page with edits that are not saved
+      description: |
+        The body is the same as for `PATCH` of the page, but nothing is saved: the
+        page's file stays as it is. What the body leaves out is as in the file when
+        it was loaded, and `{}` previews the page as it is. Each draft replaces the one
+        before; it does not add to it.
+
+        The reply comes at once, and does not wait for Hugo. Ask with `GET` until
+        `up_to_date` is true or `error_revision` is `revision`. A preview takes about
+        half a second once Hugo is running, so there is no need to send every
+        keystroke.
+
+        The first draft of a page starts Hugo again, with every page that has a draft.
+        The previews there are stay at their URLs meanwhile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PageChange"}
+            example: {fields: {title: Ice Cream}, body: "Cold.\n"}
+      responses:
+        "202":
+          description: The draft was taken.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Draft"}
+              example: {url: "http://localhost:51234/ice/cream/", up_to_date: false, error: null, error_revision: null, revision: 5, shown_revision: 4}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "`conflict`: the front matter cannot be changed without changing more."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [conflict]}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    get:
+      operationId: getDraft
+      tags: [Pages]
+      summary: Get the preview of a draft
+      description: |
+        The preview is on `localhost`, not on `127.0.0.1` like this service, so that it
+        does not share cookies with it. If Hugo cannot make a page of the draft,
+        `error` says why, and `url` still shows the last one that was good.
+
+        Hugo stops when nobody asked for a draft or a preview for 15 minutes. The
+        drafts stay, and Hugo starts again when it is needed.
+      responses:
+        "200":
+          description: The preview.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Draft"}
+              example:
+                url: "http://localhost:51234/ice/cream/"
+                up_to_date: false
+                error: 'Rebuild failed: "content/ice/cream.md:7:1": failed to extract shortcode: template for shortcode "cone" not found'
+                error_revision: 5
+                revision: 5
+                shown_revision: 4
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+    delete:
+      operationId: deleteDraft
+      tags: [Pages]
+      summary: Drop a draft
+      description: The page's file stays as it is. Hugo stops with the last draft of a site.
+      responses:
+        "204":
+          description: The draft is gone.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
   /sites/{site}/types:
     parameters:
       - $ref: "#/components/parameters/site"
@@ -1556,6 +1656,26 @@ components:
         terms: {$ref: "#/components/schemas/Terms"}
         archived: {type: boolean, default: false}
         body: {type: string, description: The text after the front matter.}
+    Draft:
+      type: object
+      required: [url, up_to_date, error, error_revision, revision, shown_revision]
+      properties:
+        url:
+          type: [string, "null"]
+          description: |
+            The last good preview. It is null if there is none yet, or if Hugo gives the
+            page no URL.
+        up_to_date: {type: boolean, description: Whether `shown_revision` is `revision`.}
+        error: {type: [string, "null"], description: What Hugo says is wrong with the draft.}
+        error_revision: {type: [integer, "null"], description: The revision that `error` is about.}
+        revision:
+          type: integer
+          description: |
+            The last draft received. A later draft has a higher number, but not always
+            the next.
+        shown_revision:
+          type: [integer, "null"]
+          description: The one that the preview at `url` shows. Load the preview again when it changes.
     PageChange:
       type: object
       additionalProperties: false
