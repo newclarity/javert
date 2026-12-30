@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, sitePath } from '@javert/shared/api';
 import type { PageDetail, Site } from '@javert/shared/types';
-import { SiteWrites, takeDownOf, type Allowed } from '@javert/shared/writes';
+import { movedOf, SiteWrites, takeDownOf, type Allowed, type PageChanges, type Redirect } from '@javert/shared/writes';
 import { BodyEditor, type BodyHandle } from './body';
 import { canEdit, changesIn, OWN_FIELDS, valuesOf, type FormValues } from './changes';
 import { Files } from './files';
@@ -10,10 +10,12 @@ import { carriedFor, dropCarried, leaving, offerUnsaved } from './handover';
 import { useFeature, useLoad, useSettled } from './hooks';
 import { KINDS, taxonomyLabel } from './labels';
 import { allTerms } from './lists';
+import { Moved, NoAddress, Redirected, TakenBy } from './moved';
 import { NotYet, Problem } from './parts';
 import { Preview } from './preview';
 import { guardLeaving, linkTo } from './route';
 import { api, noticeExpiry } from './session';
+import { whyDown } from './words';
 
 const MODES = { markdown: 'Markdown', preview: 'Preview', both: 'Side by side' };
 type Mode = keyof typeof MODES;
@@ -46,6 +48,20 @@ export function Editor({ site, id, reload }: { site: Site; id: number; reload: (
   return <PageForm key={round} site={site} opened={first.current} typed={round === 0 ? (carried?.values ?? null) : null} reload={reload} startOver={startOver} />;
 }
 
+/** What was sent to be saved. */
+interface Attempt {
+  /** The version that it is saved over. */
+  version: string;
+  changes: PageChanges;
+  /** Which edit it has. What was typed later is not in it. */
+  at: number;
+  redirect: boolean;
+}
+
+/** Whether two saves differ in the text at most, which has no say in a page's address. */
+const sameSettings = (a: PageChanges | null, b: PageChanges) =>
+  JSON.stringify({ ...a, body: undefined }) === JSON.stringify({ ...b, body: undefined });
+
 interface PageFormProps {
   site: Site;
   /** The page as it was when the form opened. */
@@ -72,6 +88,8 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   const [error, setError] = useState<unknown>(null);
   const [theirs, setTheirs] = useState<PageDetail | null>(null);
   const [message, setMessage] = useState('');
+  const [redirects, setRedirects] = useState<Redirect[]>([]);
+  const attempt = useRef<Attempt | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const body = useRef<BodyHandle>(null);
   const canSave = useFeature('PATCH /sites/{site}/pages/{id}');
@@ -131,18 +149,33 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   /** Saves what differs from base, which is the page that it is saved over. */
   const save = async (base = page) => {
     const now = changes();
-    const at = edits;
     if (saving || !canSave) return;
-    if (now === null) return setSavedAt(at);
+    if (now === null) return setSavedAt(edits);
+    await send({ version: base.version, changes: now, at: edits, redirect: false });
+  };
+  /**
+   * Sends what was refused once more. If a setting was changed since, the
+   * refusal was about something else, so that is a new save.
+   */
+  const sendAgain = async (redirect: boolean) => {
+    const last = attempt.current!;
+    if (saving) return;
+    if (sameSettings(changes(), last.changes)) await send({ ...last, redirect });
+    else await save();
+  };
+  const send = async (now: Attempt) => {
+    attempt.current = now;
     setSaving(true);
     setError(null);
     setMessage('');
+    setRedirects([]);
     try {
-      const saved = await writes.savePage(page.id, base.version, now);
+      const saved = await writes.savePage(page.id, now.version, now.changes, now.redirect);
       setPage(saved);
       setTheirs(null);
+      setRedirects(saved.redirects ?? []);
       // What was typed meanwhile is not saved yet.
-      setSavedAt(at);
+      setSavedAt(now.at);
       dropCarried();
       setMessage('Saved');
       reload();
@@ -191,6 +224,11 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
     setMode(chosen);
     localStorage.setItem(MODE_KEY, chosen);
   };
+  const code = error instanceof ApiError ? error.code : '';
+  const moved = movedOf(error);
+  const down = attempt.current && whyDown(error, attempt.current.changes);
+  // Any other refusal says more than that the page was changed.
+  const conflict = theirs !== null && (error === null || code === 'page_changed');
   const names = Object.keys(page.terms);
   const others = Object.entries(page.fields).filter(([key]) => !OWN_FIELDS.includes(key.toLowerCase()));
   const deleting = takeDownOf(page, 'delete');
@@ -223,7 +261,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
           ))}
         </fieldset>
         <span class="quiet" aria-live="polite">
-          {saving ? 'Saving…' : dirty ? 'Not saved' : message}
+          {saving ? <Saving /> : dirty ? 'Not saved' : message}
         </span>
         <button class="main" disabled={!canSave || !dirty || saving} title="Ctrl+S, or ⌘S">
           Save
@@ -231,8 +269,22 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
       </div>
       <div class="notes">
         {canSave === false && <NotYet what="Saving" />}
-        {!theirs && <Problem error={error} />}
-        {theirs && (
+        {moved && (
+          <Moved pages={moved} title="This would change an address that is online, so nothing was saved yet." action="Save and redirect the old URL"
+            busy={saving} redirect={() => sendAgain(true)} cancel={() => setError(null)}>
+            Your text is still here.
+          </Moved>
+        )}
+        {code === 'urls_unknown' && <NoAddress site={site} reload={reload} busy={saving} again={() => sendAgain(attempt.current!.redirect)} />}
+        {down && (
+          <div class="problem" role="alert">
+            <strong>This would take the page offline, so it was not saved.</strong>
+            <span>{down} Your text is still here.</span>
+          </div>
+        )}
+        {!moved && !conflict && !down && code !== 'urls_unknown' && <Problem error={error}>{code === 'url_taken' && <TakenBy site={site.name} error={error as ApiError} />}</Problem>}
+        <Redirected redirects={redirects} />
+        {conflict && (
           <div class="problem" role="alert">
             <strong>This page was changed since you opened it.</strong>
             <span>Your text is still here, and is not saved.</span>
@@ -323,6 +375,16 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
       </aside>
     </form>
   );
+}
+
+/** Says that a page is being saved, and after a while that it still is. */
+function Saving() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 1500);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? <span title="Hugo may be working out the address. You can go on typing.">Still saving… <progress aria-label="Saving" /></span> : <>Saving…</>;
 }
 
 function DeletePart({ allowed, why, until, remove }: Allowed & { remove: () => void }) {

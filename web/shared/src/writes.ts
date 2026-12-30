@@ -27,6 +27,32 @@ export interface Changed {
   change: number;
 }
 
+/** An old address that leads to a new one. */
+export interface Redirect {
+  from: string;
+  to: string;
+}
+
+/** A page after it was saved. */
+export interface SavedPage extends PageDetail, Changed {
+  /** The redirects that the save added. Missing in an earlier version of the service. */
+  redirects?: Redirect[];
+}
+
+/** A page whose address a change would move. An address that is not known is empty. */
+export interface MovedPage {
+  path: string;
+  from: string;
+  to: string;
+}
+
+/** Reads which addresses a refused change would move, or returns null if it was refused for something else. */
+export function movedOf(error: unknown): MovedPage[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'url_would_change') return null;
+  const pages = (error.details.refused_pages ?? []) as { path?: string; old_url?: string | null; new_url?: string | null }[];
+  return pages.map((p) => ({ path: p.path ?? '', from: p.old_url ?? '', to: p.new_url ?? '' }));
+}
+
 /** A file in the page's folder. */
 export interface PageFile {
   name: string;
@@ -191,7 +217,8 @@ export type PlanRequest =
       remove_terms?: number[];
     }
   | { kind: 'database_edits' }
-  | { kind: 'undo'; change: number };
+  /** With redirect, an address that the undo moves leads to the one it gets. */
+  | { kind: 'undo'; change: number; redirect?: true };
 
 export interface PlannedFile {
   path: string;
@@ -217,7 +244,7 @@ export interface Plan {
   expires: string;
   change: number | null;
   files: Part<PlannedFile>;
-  redirects: { from: string; to: string }[];
+  redirects: Redirect[];
   warnings: { code: string; message: string; path: string | null }[];
 }
 
@@ -249,8 +276,9 @@ export class SiteWrites {
     return this.api.send<T>(method, sitePath(this.site, path), options);
   }
 
-  savePage = async (id: number, version: string, changes: PageChanges) =>
-    (await this.send<PageDetail & Changed>('PATCH', `/pages/${id}`, { body: changes, ifMatch: `"${version}"` })).data;
+  /** With redirect, an address that the changes move leads to the new one. */
+  savePage = async (id: number, version: string, changes: PageChanges, redirect = false) =>
+    (await this.send<SavedPage>('PATCH', `/pages/${id}`, { body: { ...changes, ...(redirect && { redirect }) }, ifMatch: `"${version}"` })).data;
   createPage = async (page: NewPage) => (await this.send<PageDetail & Changed>('POST', '/pages', { body: page })).data;
   deletePage = async (id: number, version: string) =>
     (await this.send<Changed>('DELETE', `/pages/${id}`, { ifMatch: `"${version}"` })).data;

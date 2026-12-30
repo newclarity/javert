@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { ApiError } from './api';
-import { doubtOf, isGoing, runInTheWay, yesTo, type Publication } from './writes';
+import { doubtOf, isGoing, movedOf, runInTheWay, yesTo, type Publication } from './writes';
 
 const refusal = (code: string, details: Record<string, unknown>) => new ApiError(409, code, '', '', details);
 
@@ -26,4 +26,13 @@ test('asks on while the host is building, if Javert looks', () => {
   const run = (more: Partial<Publication>) => ({ state: 'done', ...more }) as Publication;
   expect([run({ state: 'running' }), run({ live_check: 'waiting' })].every(isGoing)).toBe(true);
   expect([run({}), run({ live_check: 'none' }), run({ live_check: 'seen' }), run({ live_check: 'unconfirmed' }), run({ state: 'failed' })].some(isGoing)).toBe(false);
+});
+
+test('reads the addresses that would move, also if some are missing', () => {
+  expect(movedOf(refusal('url_would_change', { refused_pages: [{ path: 'content/a.md', old_url: '/a/', new_url: '/b/' }, { path: 'content/c.md', old_url: null }] }))).toEqual([
+    { path: 'content/a.md', from: '/a/', to: '/b/' },
+    { path: 'content/c.md', from: '', to: '' },
+  ]);
+  expect(movedOf(refusal('url_would_change', {}))).toEqual([]);
+  expect(movedOf(refusal('was_published', { refused_pages: [{ path: 'content/a.md' }] }))).toBeNull();
 });

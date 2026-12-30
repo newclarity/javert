@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact';
 import { explain } from './words';
 
 /** Says what went wrong, in words for the user. */
-export function Problem({ error, again }: { error: unknown; again?: () => void }) {
+export function Problem({ error, again, children }: { error: unknown; again?: () => void; children?: ComponentChildren }) {
   if (!error) return null;
   // The bar at the top says it already.
   if (error instanceof ApiError && error.status === 401) return null;
@@ -13,6 +13,7 @@ export function Problem({ error, again }: { error: unknown; again?: () => void }
     <div class="problem" role="alert">
       <strong>{title}.</strong>
       <span>{more}</span>
+      {children}
       {again && <button type="button" onClick={again}>Try again</button>}
     </div>
   );

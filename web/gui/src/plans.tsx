@@ -1,12 +1,13 @@
 // Plans: what a change would do to the site's files, shown before it is
 // carried out; and the history of what was changed, to undo it.
-import { useState } from 'preact/hooks';
-import { sitePath } from '@javert/shared/api';
+import { useRef, useState } from 'preact/hooks';
+import { ApiError, sitePath } from '@javert/shared/api';
 import type { Page, Site } from '@javert/shared/types';
-import { SiteWrites, type Plan, type PlannedFile, type PlanRequest } from '@javert/shared/writes';
+import { movedOf, SiteWrites, type Plan, type PlannedFile, type PlanRequest } from '@javert/shared/writes';
 import { useFeature, useLoad } from './hooks';
 import { count } from './labels';
 import { getAll } from './lists';
+import { Moved } from './moved';
 import { NotYet, Pager, Problem } from './parts';
 import { linkTo, replaceQuery } from './route';
 import { api, noticeExpiry } from './session';
@@ -14,12 +15,17 @@ import { api, noticeExpiry } from './session';
 const FILES = 100;
 const CHANGES = 50;
 
+/** Whether the same request can work a moment later. */
+const canRetry = (error: unknown) => error instanceof ApiError && error.code === 'urls_unknown';
+
 /** Makes a plan and shows it. Nothing is changed by that. */
 export function usePlanner(site: string) {
   const there = useFeature('POST /sites/{site}/plans');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const last = useRef<PlanRequest | null>(null);
   const plan = async (request: PlanRequest) => {
+    last.current = request;
     setBusy(true);
     setError(null);
     try {
@@ -31,7 +37,7 @@ export function usePlanner(site: string) {
     }
     setBusy(false);
   };
-  return { there, busy, error, plan, clear: () => setError(null) };
+  return { there, busy, error, plan, clear: () => setError(null), again: canRetry(error) ? () => void plan(last.current!) : undefined };
 }
 
 const ACTIONS = { created: 'New', changed: 'Changed', deleted: 'Deleted' };
@@ -71,7 +77,7 @@ export function PlanPage({ site, id, reload }: { site: Site; id: string; reload:
           <a href={linkTo(['sites', site.name, 'history'])}>History</a>.
         </p>
       )}
-      <Problem error={error} />
+      <Problem error={error} again={canRetry(error) ? carryOut : undefined} />
       {done === null && (
         <p class="row">
           <button class="main" disabled={busy || plan.files.total === 0} onClick={carryOut}>
@@ -176,6 +182,12 @@ function Changes({ site, query }: { site: Site; query: URLSearchParams }) {
   const offset = Math.max(0, Math.floor(Number(query.get('offset'))) || 0);
   const list = useLoad((signal) => new SiteWrites(api, site.name).changes(CHANGES, offset, signal), [site.name, site.revision, offset]);
   const planner = usePlanner(site.name);
+  const [undoing, setUndoing] = useState(0);
+  const moved = movedOf(planner.error);
+  const undo = (change: number) => {
+    setUndoing(change);
+    void planner.plan({ kind: 'undo', change });
+  };
   return (
     <main>
       <h1>History</h1>
@@ -186,7 +198,14 @@ function Changes({ site, query }: { site: Site; query: URLSearchParams }) {
         </div>
       )}
       <Problem error={list.error} again={list.again} />
-      <Problem error={planner.error} />
+      {moved ? (
+        <Moved pages={moved} title="Undoing this would change an address that is online, so nothing was undone." action="Undo and redirect the old URL…"
+          busy={planner.busy} redirect={() => planner.plan({ kind: 'undo', change: undoing, redirect: true })} cancel={planner.clear}>
+          You will see what changes first.
+        </Moved>
+      ) : (
+        <Problem error={planner.error} again={planner.again} />
+      )}
       {list.data?.total === 0 && <p>Nothing was changed with Javert yet.</p>}
       {list.data && list.data.total > 0 && (
         <table class="list">
@@ -206,7 +225,7 @@ function Changes({ site, query }: { site: Site; query: URLSearchParams }) {
                 <td>{c.message}{c.undone && <span class="badge">undone</span>}{c.reason && <div class="quiet">{c.reason}</div>}</td>
                 <td class="number" title={c.files.join('\n')}>{c.files.length}</td>
                 <td>{c.author}<div class="quiet">{c.source?.name || c.source?.kind}</div></td>
-                <td>{!c.undone && !c.erased && <button disabled={planner.busy} onClick={() => planner.plan({ kind: 'undo', change: c.id })}>Undo…</button>}</td>
+                <td>{!c.undone && !c.erased && <button disabled={planner.busy} onClick={() => undo(c.id)}>Undo…</button>}</td>
               </tr>
             ))}
           </tbody>
