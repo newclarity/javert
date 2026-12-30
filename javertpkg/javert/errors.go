@@ -18,6 +18,7 @@ var (
 	ErrNoTerm       = errors.New("the site has no such term")
 	ErrWhichPages   = errors.New("say which pages: some by id or file, or all with --section, --type or --with-term")
 	ErrNoHugo       = errors.New("Hugo could not be asked for the site's addresses; --no-redirects does without it, and then old addresses stop working")
+	ErrURLUnknown   = errors.New("this could change the page's URL, and Hugo could not be asked; --no-redirect goes on all the same, and needs a reason and your password")
 	ErrSQLEdits     = errors.New("the site's database has edits that are not saved; `javert change save-sql` saves them")
 	ErrPlanStale    = errors.New("the site changed after this was worked out, so nothing was done; run the command again")
 	ErrStartingUp   = errors.New("the service is just starting; try again")

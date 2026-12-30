@@ -359,6 +359,14 @@ paths:
         Hugo's `aliases`, and links in the text of pages are changed. With
         `redirects: false` there are no aliases, and it is no error if Hugo cannot be
         asked.
+
+        The same goes for `edit_pages` and `database_edits` that change the URL of a
+        published page, except that links to it stay, with a `links_left` warning for
+        each page that has one. With `redirects: false` such a plan is refused if the
+        page was published longer ago than the grace period.
+
+        An `undo` is the other way around: it restores the files exactly, and adds
+        redirects only with `redirect: true`.
       requestBody:
         required: true
         content:
@@ -433,6 +441,11 @@ paths:
             `nothing_to_change`: no file would change.
             `was_published`, `publication_unknown`: the change would take down pages that
             have to stay.
+            `url_would_change`: the URL of a published page would change, and the old one
+            would not lead to the new one. Send the request again with redirects: for
+            an undo that is `redirect: true`, and for other kinds leave out `redirects`.
+            `url_taken`: another page has the new URL, or the old one that is to redirect,
+            as its own or as an alias. A redirect does not solve that.
             `unsaved_edits`: the database has edits that are not in the files yet. Only
             `database_edits` can be planned then.
             `conflict`: the files changed in the same places.
@@ -447,7 +460,7 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Problem"
                   - properties:
-                      code: {enum: [nothing_to_change, was_published, publication_unknown, unsaved_edits, conflict, no_redirect, already_exists, already_undone, erased, plan_stale]}
+                      code: {enum: [nothing_to_change, was_published, publication_unknown, url_would_change, url_taken, unsaved_edits, conflict, no_redirect, already_exists, already_undone, erased, plan_stale]}
                       details:
                         properties:
                           refused_pages:
@@ -461,8 +474,9 @@ paths:
                             type: array
                             description: What changed in two places.
                             items: {$ref: "#/components/schemas/Conflicting"}
-                          url: {type: string, description: The address that would go away.}
-                          path: {type: string, description: The file that is in the way.}
+                          url: {type: string, description: "The address that would go away, or with `url_taken` the one that is in use."}
+                          path: {type: string, description: "The file that is in the way, or with `url_taken` the page that would move."}
+                          taken_by: {type: string, description: "With `url_taken`, the file of the page that has the URL, as its own or as an alias, from the site's root. Empty if that page has no file."}
         "413": {$ref: "#/components/responses/TooLarge"}
         "421": {$ref: "#/components/responses/WrongHost"}
         "422": {$ref: "#/components/responses/SiteUnreadable"}
@@ -575,6 +589,10 @@ paths:
         An undo is a change of its own, and can be undone too. Edits made since to
         other parts of the files stay. To see its files first, make a plan of kind
         `undo`.
+
+        Undoing a change that moved a published page is refused with
+        `url_would_change` once the change is older than the grace period, unless
+        `redirect` is true.
       requestBody:
         required: true
         content:
@@ -586,6 +604,13 @@ paths:
                 plan: {type: string, description: The id of a plan.}
                 undo: {$ref: "#/components/schemas/Id"}
                 reason: {type: string, description: Why. It is kept in the history.}
+                redirect:
+                  type: boolean
+                  default: false
+                  description: |
+                    For an `undo` only: where it changes the URL of a published page, the
+                    old one leads to the new one. A plan has its redirects already, so
+                    with a `plan` this is a 400.
             example: {plan: 5TQKJ3XN7WZL2RBVY4MCHD6PFA}
       responses:
         "200":
@@ -609,9 +634,15 @@ paths:
             `plan_stale`: something in the site changed since the plan was made.
             `was_published`, `publication_unknown`: the change would take down pages that
             have to stay.
+            `url_would_change`: the URL of a published page would change, and the old one
+            would not lead to the new one. Send the request again with `redirect: true`,
+            or keep the URL.
+            `url_taken`: another page has the new URL, or the old one that is to redirect,
+            as its own or as an alias. A redirect does not solve that.
             `unsaved_edits`: the database has edits that are not in the files yet.
             `conflict`: what the undo would change was changed since.
             `already_undone`, `erased`: the change cannot be undone.
+            `no_redirect`: the old URL cannot lead to the new one.
             `nothing_to_change`: the files already are as they were before the change.
           content:
             application/problem+json:
@@ -619,7 +650,7 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Problem"
                   - properties:
-                      code: {enum: [plan_stale, was_published, publication_unknown, unsaved_edits, conflict, already_undone, erased, nothing_to_change]}
+                      code: {enum: [plan_stale, was_published, publication_unknown, url_would_change, url_taken, no_redirect, unsaved_edits, conflict, already_undone, erased, nothing_to_change]}
                       details:
                         properties:
                           refused_pages:
@@ -627,6 +658,9 @@ paths:
                             description: The pages that have to stay.
                             items: {$ref: "#/components/schemas/RefusedPage"}
                           grace_seconds: {type: integer, minimum: 0, description: How long after its publication a page can be taken down.}
+                          path: {type: string, description: "With `url_taken`, the page that would move."}
+                          url: {type: string, description: "With `url_taken`, the URL that is in use."}
+                          taken_by: {type: string, description: "With `url_taken`, the file of the page that has it, as its URL or an alias, from the site's root. Empty if that page has no file."}
                           files: {type: integer, minimum: 0, description: How many files have edits.}
                           conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
                           conflicting:
@@ -637,7 +671,22 @@ paths:
         "421": {$ref: "#/components/responses/WrongHost"}
         "422": {$ref: "#/components/responses/SiteUnreadable"}
         "500": {$ref: "#/components/responses/Internal"}
-        "503": {$ref: "#/components/responses/SiteNotReady"}
+        "503":
+          description: |
+            `site_not_ready`: the site was never loaded; its `load_error` says why, if it
+            failed.
+            `urls_unknown`: the change could move a published page, and Hugo could not be
+            asked. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [site_not_ready, urls_unknown]}
+                      details:
+                        properties:
+                          state: {$ref: "#/components/schemas/State"}
 
   /sites/{site}/taxonomies:
     parameters:
@@ -1268,6 +1317,7 @@ paths:
                   delete: {allowed: true, code: null, until: null}
                   make_draft: {allowed: true, code: null, until: null}
                 change: 7
+                redirects: []
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
@@ -1277,6 +1327,9 @@ paths:
             `already_exists`: there is a page of that name, perhaps as another file with
             the same URL.
             `conflict`: a file got in the way meanwhile.
+            `was_published`, `publication_unknown`, `url_would_change`, `url_taken`: the
+            new page is that of a section, and what its `cascade` sets would take down or
+            move pages below it that have to stay.
             `unsaved_edits`: the database has edits that are not in the files yet.
           content:
             application/problem+json:
@@ -1284,17 +1337,39 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Problem"
                   - properties:
-                      code: {enum: [already_exists, conflict, unsaved_edits]}
+                      code: {enum: [already_exists, was_published, publication_unknown, url_would_change, url_taken, conflict, unsaved_edits]}
                       details:
                         properties:
-                          path: {type: string, description: The file that is there.}
+                          path: {type: string, description: "The file that is there, or with `url_taken` the page that would move."}
+                          refused_pages:
+                            type: array
+                            description: The pages that have to stay.
+                            items: {$ref: "#/components/schemas/RefusedPage"}
+                          grace_seconds: {type: integer, minimum: 0, description: How long after its publication a page can be taken down.}
+                          url: {type: string, description: "With `url_taken`, the URL that is in use."}
+                          taken_by: {type: string, description: "With `url_taken`, the file of the page that has it, as its URL or an alias, from the site's root. Empty if that page has no file."}
                           files: {type: integer, minimum: 0, description: How many files have edits.}
                           conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
         "413": {$ref: "#/components/responses/TooLarge"}
         "421": {$ref: "#/components/responses/WrongHost"}
         "422": {$ref: "#/components/responses/SiteUnreadable"}
         "500": {$ref: "#/components/responses/Internal"}
-        "503": {$ref: "#/components/responses/SiteNotReady"}
+        "503":
+          description: |
+            `site_not_ready`: the site was never loaded; its `load_error` says why, if it
+            failed.
+            `urls_unknown`: the change could move a published page, and Hugo could not be
+            asked. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [site_not_ready, urls_unknown]}
+                      details:
+                        properties:
+                          state: {$ref: "#/components/schemas/State"}
 
   /sites/{site}/pages/{id}:
     parameters:
@@ -1358,6 +1433,10 @@ paths:
       description: |
         Only what is sent changes, and only its lines in the file. The rest of the
         file stays as it is.
+
+        If front matter changes that a URL can depend on, such as `slug`, `url`, a
+        date, the title or a section's `cascade`, and the page was published, Hugo is
+        asked for the URLs before and after, which takes as long as Hugo does.
       parameters:
         - $ref: "#/components/parameters/ifMatch"
       requestBody:
@@ -1398,13 +1477,22 @@ paths:
                   delete: {allowed: true, code: null, until: null}
                   make_draft: {allowed: true, code: null, until: null}
                 change: 7
+                redirects: []
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: |
-            `was_published`, `publication_unknown`: the page may not become a draft.
+            `was_published`, `publication_unknown`: the page may not become a draft,
+            and its URL may not disappear for another reason, such as an `expiryDate` in the
+            past or a date in the future.
+            `url_would_change`: the URL of a published page would change, and the old one
+            would not lead to the new one. Send the request again with `redirect: true`,
+            or keep the URL.
+            `url_taken`: another page has the new URL, or the old one that is to redirect,
+            as its own or as an alias. A redirect does not solve that.
+            `no_redirect`: the old URL cannot lead to the new one.
             `conflict`: the front matter cannot be changed without changing more.
             `unsaved_edits`: the database has edits that are not in the files yet.
           content:
@@ -1413,7 +1501,7 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Problem"
                   - properties:
-                      code: {enum: [was_published, publication_unknown, conflict, unsaved_edits]}
+                      code: {enum: [was_published, publication_unknown, url_would_change, url_taken, no_redirect, conflict, unsaved_edits]}
                       details:
                         properties:
                           refused_pages:
@@ -1421,6 +1509,9 @@ paths:
                             description: The pages that have to stay.
                             items: {$ref: "#/components/schemas/RefusedPage"}
                           grace_seconds: {type: integer, minimum: 0, description: How long after its publication a page can be taken down.}
+                          path: {type: string, description: "With `url_taken`, the page that would move."}
+                          url: {type: string, description: "With `url_taken`, the URL that is in use."}
+                          taken_by: {type: string, description: "With `url_taken`, the file of the page that has it, as its URL or an alias, from the site's root. Empty if that page has no file."}
                           files: {type: integer, minimum: 0, description: How many files have edits.}
                           conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
         "412": {$ref: "#/components/responses/PageChanged"}
@@ -1429,7 +1520,22 @@ paths:
         "422": {$ref: "#/components/responses/SiteUnreadable"}
         "428": {$ref: "#/components/responses/VersionMissing"}
         "500": {$ref: "#/components/responses/Internal"}
-        "503": {$ref: "#/components/responses/SiteNotReady"}
+        "503":
+          description: |
+            `site_not_ready`: the site was never loaded; its `load_error` says why, if it
+            failed.
+            `urls_unknown`: the change could move a published page, and Hugo could not be
+            asked. Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [site_not_ready, urls_unknown]}
+                      details:
+                        properties:
+                          state: {$ref: "#/components/schemas/State"}
     delete:
       operationId: deletePage
       tags: [Pages]
@@ -2025,6 +2131,8 @@ components:
         - already_exists
         - was_published
         - publication_unknown
+        - url_would_change
+        - url_taken
         - not_deletable
         - no_folder
         - plan_stale
@@ -2395,10 +2503,26 @@ components:
           properties:
             kind: {enum: [undo]}
             change: {$ref: "#/components/schemas/Id"}
+            redirect:
+              type: boolean
+              default: false
+              description: |
+                Whether an old URL leads to the new one where the undo changes the URL of
+                a published page. Without it, the files become as they were, or the plan
+                is refused.
     Redirecting:
       type: boolean
       default: true
-      description: Whether addresses that go away lead to the new ones.
+      description: |
+        Whether addresses that go away lead to the new ones. It is on unless it is
+        false, unlike `redirect` of a change to one page and of an undo, which is off
+        unless it is true.
+    Redirect:
+      type: object
+      required: [from, to]
+      properties:
+        from: {type: string, description: "The old address, a path on the site."}
+        to: {type: string}
     Plan:
       type: object
       required: [id, kind, summary, created, expires, change, files, redirects, warnings]
@@ -2422,12 +2546,7 @@ components:
               items: {$ref: "#/components/schemas/PlannedFile"}
         redirects:
           type: array
-          items:
-            type: object
-            required: [from, to]
-            properties:
-              from: {type: string, description: "The old address, a path on the site."}
-              to: {type: string}
+          items: {$ref: "#/components/schemas/Redirect"}
         warnings:
           type: array
           items: {$ref: "#/components/schemas/PlanWarning"}
@@ -2479,7 +2598,7 @@ components:
             - `links_left`: a page links to an address that changes, and the link stays
               as it is.
             - `addresses_unknown`: Hugo could not be asked, so links were not changed.
-            - `page_may_move`: a key changes that a page's address can depend on.
+            - `page_may_move`: a key changes that a page's address can depend on, and Hugo could not be asked.
             - `files_changed`: files changed since the edits in the database were begun.
         message: {type: string}
         path: {type: [string, "null"], description: The file it is about. Null if it is about no single file.}
@@ -2535,9 +2654,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/PageReply"
         - type: object
-          required: [change]
+          required: [change, redirects]
           properties:
             change: {$ref: "#/components/schemas/ChangeId"}
+            redirects:
+              type: array
+              description: The redirects that were made because `redirect` was true.
+              items: {$ref: "#/components/schemas/Redirect"}
     Allowance:
       type: object
       required: [allowed, code, until]
@@ -2553,14 +2676,22 @@ components:
           description: When it stops being allowed, for a page that was published a short while ago.
     RefusedPage:
       type: object
-      required: [path, code, first_published]
+      required: [path, code, first_published, old_url, new_url]
       properties:
         path: {type: string}
-        code: {type: string, enum: [was_published, publication_unknown]}
+        code: {type: string, enum: [was_published, publication_unknown, url_would_change]}
         first_published:
           type: [string, "null"]
           format: date-time
           description: When the page was first published, as far as Javert can see.
+        old_url:
+          type: [string, "null"]
+          description: |
+            The page's URL now, a path on the site. Null if the page would be deleted or
+            become a draft by its own file.
+        new_url:
+          type: [string, "null"]
+          description: The URL that it would get. Null if it would have none.
     Terms:
       type: object
       description: |
@@ -2783,6 +2914,13 @@ components:
         terms: {$ref: "#/components/schemas/Terms"}
         archived: {type: boolean}
         body: {type: string, description: All of the text after the front matter.}
+        redirect:
+          type: boolean
+          default: false
+          description: |
+            Where the change moves a published page, have the old URL lead to the new
+            one, by Hugo's `aliases`. With a section's `cascade` that can change the files
+            of other pages too.
     File:
       type: object
       required: [name, size, content_type, etag]

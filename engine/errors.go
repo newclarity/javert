@@ -34,6 +34,8 @@ var (
 	ErrFileInTheWay       = errors.New("there already is a file that Javert did not load")
 	ErrWasPublished       = errors.New("the page was published too long ago to take it down; archive it instead")
 	ErrPublicationUnknown = errors.New("it is not certain whether or when the page was published, so it cannot be taken down; archive it instead")
+	ErrURLChange          = errors.New("the page was published, so its URL cannot change unless the old one redirects to the new one")
+	ErrURLTaken           = errors.New("another page has that URL, or an alias there")
 	ErrOverrideRefused    = errors.New("only the command line can take down a published page, and only with a reason")
 	ErrNoPlace            = errors.New("the site does not read content files there")
 	ErrNoLanguage         = errors.New("the site has no such language")

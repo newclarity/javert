@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/newclarity/javert/engine"
-	"github.com/newclarity/javert/internal/owner"
 	"github.com/newclarity/javert/pageedit"
 	"github.com/newclarity/javert/sitefiles"
 	"github.com/newclarity/javert/sitehistory/localgit"
@@ -66,8 +65,7 @@ func DeletePage(args Args, which string, r PageRemoval) error {
 		}
 		describe(args, page, may.Delete)
 		if may.Delete.Err != nil || r.EraseCopy || r.EraseGit {
-			args.Writer.Printf("%s\n", ownerText)
-			err = owner.Confirm(args.Context, "delete "+page.Path)
+			err = a.showOwner("delete " + page.Path)
 			if err != nil {
 				goto end
 			}
@@ -411,18 +409,16 @@ end:
 
 // confirmDraft asks what it takes to make a live page a draft, by the same
 // rules as for deleting one.
-func (w *workspace) confirmDraft(args Args, page sitequery.PageDetail, yes bool, p *pageedit.Permission) (err error) {
+func (w *workspace) confirmDraft(a *asker, page sitequery.PageDetail, yes bool, p *pageedit.Permission) (err error) {
 	var may pageedit.Allowances
 
-	a := newAsker(args)
-	may, err = w.MayTakeDown(args.Context, page)
+	may, err = w.MayTakeDown(a.args.Context, page)
 	if err != nil || may.MakeDraft.Err == nil {
 		goto end
 	}
-	args.Writer.Printf("%s\n%s\nAs a draft its URL returns 404 (Not Found) on most web hosts.\nArchiving it instead keeps its URL: javert page archive %d\n", page.Path,
+	a.args.Writer.Printf("%s\n%s\nAs a draft its URL returns 404 (Not Found) on most web hosts.\nArchiving it instead keeps its URL: javert page archive %d\n", page.Path,
 		publishedText(may.MakeDraft.Publication), page.ID)
-	args.Writer.Printf("%s\n", ownerText)
-	err = owner.Confirm(args.Context, "make "+page.Path+" a draft")
+	err = a.showOwner("make " + page.Path + " a draft")
 	if err != nil {
 		goto end
 	}

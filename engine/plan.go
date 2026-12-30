@@ -16,6 +16,8 @@ type Plan struct {
 	Changes   []FileChange
 	Conflicts []Conflict
 	edits     []sitefiles.Edit
+	// urls has the URLs of published pages that change.
+	urls []URLChange
 	// relabeled and inserted are the terms whose label was changed in the
 	// database, and those that were added there and that pages have.
 	relabeled []relabeled

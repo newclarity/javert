@@ -154,8 +154,10 @@ type PageEdit struct {
 	// BodyFile is a file with the text, or - for the standard input.
 	BodyFile       string
 	Draft, Publish bool
-	Reason         string
-	Yes            bool
+	// Redirect and NoRedirect say what is to be at a URL that changes.
+	Redirect, NoRedirect bool
+	Reason               string
+	Yes                  bool
 }
 
 func (p PageEdit) fields() (fields pageedit.Fields, err error) {
@@ -279,7 +281,13 @@ func CreatePage(args Args, p PageNew) error {
 func EditPage(args Args, which string, p PageEdit) error {
 	return withPage(args, p.Site, which, func(w *workspace, page sitequery.PageDetail) (err error) {
 		var c pageedit.Change
+		var old = oldURLs{redirect: p.Redirect, noRedirect: p.NoRedirect, yes: p.Yes}
 
+		a := newAsker(args)
+		err = old.check()
+		if err != nil {
+			goto end
+		}
 		c.Fields, err = p.fields()
 		if err != nil {
 			goto end
@@ -294,12 +302,19 @@ func EditPage(args Args, which string, p PageEdit) error {
 		}
 		c.Reason = p.Reason
 		if p.Draft && !page.Draft {
-			err = w.confirmDraft(args, page, p.Yes, &c.Permission)
+			err = w.confirmDraft(a, page, p.Yes, &c.Permission)
 			if err != nil {
 				goto end
 			}
 		}
+		err = w.confirmURLs(a, page, old, &c)
+		if err != nil {
+			goto end
+		}
 		err = w.change(args, page, c)
+		if err == nil {
+			w.showExpiry(args, page, c.Fields)
+		}
 	end:
 		return err
 	})
@@ -322,6 +337,9 @@ func (w *workspace) change(args Args, page sitequery.PageDetail, c pageedit.Chan
 		args.Writer.Printf("Nothing to change: %s has these values already.\n", page.Path)
 	default:
 		args.Writer.Printf("Saved %s (change %d)\n", page.Path, done.Change)
+		for _, r := range done.Redirects {
+			args.Writer.Printf("%s redirects to %s\n", w.address(args.Context, r.From), w.address(args.Context, r.To))
+		}
 	}
 	return err
 }

@@ -73,6 +73,8 @@ type pageReply struct {
 type savedPage struct {
 	pageReply
 	changeReply
+	// Redirects are those that were asked for.
+	Redirects []planRedirect `json:"redirects"`
 }
 
 // changeReply has the id of a change in the history, to undo it with, or null
@@ -204,6 +206,7 @@ end:
 
 func savedReply(ctx context.Context, editor pageedit.Editor, done pageedit.Done) (reply savedPage, err error) {
 	reply.changeReply = newChange(done.Change)
+	reply.Redirects = newRedirects(done.Redirects)
 	reply.pageReply, err = replyOf(context.WithoutCancel(ctx), editor, *done.Page)
 	return reply, err
 }
@@ -213,6 +216,7 @@ type changeRequest struct {
 	Terms    map[string][]string `json:"terms"`
 	Archived *bool               `json:"archived"`
 	Body     *string             `json:"body"`
+	Redirect bool                `json:"redirect"`
 }
 
 func (s *Service) changePage(c *call) (result any, err error) {
@@ -236,7 +240,7 @@ func (s *Service) changePage(c *call) (result any, err error) {
 	}
 	err = s.edit(c, site, func(ctx context.Context, editor pageedit.Editor) (err error) {
 		var done pageedit.Done
-		done, err = editor.Change(ctx, id, *version, pageedit.Change{Fields: in.Fields, Terms: in.Terms, Archived: in.Archived, Body: in.Body})
+		done, err = editor.Change(ctx, id, *version, pageedit.Change{Fields: in.Fields, Terms: in.Terms, Archived: in.Archived, Body: in.Body, Redirect: in.Redirect})
 		if err == nil {
 			reply, err = savedReply(ctx, editor, done)
 		}
@@ -519,8 +523,11 @@ func fileProblem(c *call, err error, site *openSite, id int64, version *sitefile
 // refusalCode returns the code for why a page has to stay.
 func refusalCode(err error) (code string) {
 	code = CodePublicationUnknown
-	if errors.Is(err, engine.ErrWasPublished) {
+	switch {
+	case errors.Is(err, engine.ErrWasPublished):
 		code = CodeWasPublished
+	case errors.Is(err, engine.ErrURLChange):
+		code = CodeURLWouldChange
 	}
 	return code
 }
@@ -531,23 +538,38 @@ type refusedPage struct {
 	Code string `json:"code"`
 	// FirstPublished is null if it is not known.
 	FirstPublished *time.Time `json:"first_published"`
+	// OldURL and NewURL are paths. Both are null if the page would be deleted
+	// or a draft, and NewURL if Hugo would leave it out for another reason.
+	OldURL *string `json:"old_url"`
+	NewURL *string `json:"new_url"`
 }
 
 // refusedProblem lists every page that a change may not take down.
 func refusedProblem(refused *engine.RefusedError) *Problem {
-	code := CodePublicationUnknown
+	var code string
+	var advice = "Its URL would stop working. Archive it instead."
 	pages := []refusedPage{}
 	for _, r := range refused.Refusals {
 		page := refusedPage{Path: string(r.Path), Code: refusalCode(r.Err)}
 		if !r.Publication.First.IsZero() {
 			page.FirstPublished = new(r.Publication.First.UTC().Truncate(time.Second))
 		}
-		if page.Code == CodeWasPublished {
-			code = CodeWasPublished
+		if r.From != "" {
+			page.OldURL = &r.From
+		}
+		if r.To != "" {
+			page.NewURL = &r.To
+		}
+		// What a redirect cannot solve comes first.
+		if code == "" || page.Code == CodeWasPublished || code == CodeURLWouldChange {
+			code = page.Code
 		}
 		pages = append(pages, page)
 	}
-	return newProblem(code, "Its URL would stop working. Archive it instead.", refused).
+	if code == CodeURLWouldChange {
+		advice = "The old URL has to redirect to the new one."
+	}
+	return newProblem(code, advice, refused).
 		with("refused_pages", pages).with("grace_seconds", int64(refused.Grace/time.Second))
 }
 
@@ -561,6 +583,12 @@ var badRequests = []error{pageedit.ErrInvalidName, pageedit.ErrInvalidField, pag
 func editProblem(err error) error {
 	switch {
 	case err == nil:
+	case errors.Is(err, engine.ErrURLTaken):
+		err = takenProblem(err)
+	case errors.Is(err, engine.ErrURLsUnknown):
+		err = newProblem(CodeURLsUnknown, "The change could move a published page, so nothing was saved.", err)
+	case errors.Is(err, engine.ErrNoRedirect):
+		err = newProblem(CodeNoRedirect, "Nothing was saved.", err)
 	case errors.Is(err, sitequery.ErrNotFound):
 		err = newProblem(CodeNotFound, "The site has nothing with that id.", err)
 	case errors.Is(err, pageedit.ErrNoFile):
@@ -591,6 +619,18 @@ func editProblem(err error) error {
 		}
 	}
 	return err
+}
+
+// takenProblem says which page has a URL already.
+func takenProblem(err error) error {
+	p := newProblem(CodeURLTaken, "Nothing was changed.", err)
+	file, _ := engine.ErrValue[sitefiles.Path](err, "path")
+	p.with("path", file)
+	for _, name := range []string{"url", "taken_by"} {
+		value, _ := engine.ErrValue[string](err, name)
+		p.with(name, value)
+	}
+	return p
 }
 
 // badEdit says what is wrong with a request, and with which part of it.

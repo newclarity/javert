@@ -39,6 +39,8 @@ type Done struct {
 	Change int64
 	// Page is the page after it, or nil if it is gone.
 	Page *sitequery.PageDetail
+	// Redirects are those that were asked for.
+	Redirects []engine.Redirect
 }
 
 // Fields are keys of the front matter to set, in order.
@@ -121,7 +123,7 @@ end:
 func (e Editor) done(ctx context.Context, saved engine.Saved, file sitefiles.Path) (d Done, err error) {
 	var page sitequery.PageDetail
 
-	d.Change = saved.ID
+	d.Change, d.Redirects = saved.ID, saved.Redirects
 	// The change is made, even if whoever asked has gone.
 	page, err = e.pageAt(context.WithoutCancel(ctx), file)
 	if err == nil {

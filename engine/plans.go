@@ -34,6 +34,10 @@ type planNotes struct {
 	Redirects []Redirect `json:"redirects,omitempty"`
 	Warnings  []Warning  `json:"warnings,omitempty"`
 	Undoes    string     `json:"undoes,omitempty"`
+	// URLs are those that change without a redirect, and Moved the files whose
+	// page goes on in another file.
+	URLs  []URLChange      `json:"urls,omitempty"`
+	Moved []sitefiles.Path `json:"moved,omitempty"`
 	// Modes holds the permissions of the files that the plan creates, if they
 	// come from other files.
 	Modes map[sitefiles.Path]fs.FileMode `json:"modes,omitempty"`
@@ -58,13 +62,22 @@ func (s *Site) MakePlan(ctx context.Context, edit Edit, opts ProposeOptions) (pl
 func (plan StoredPlan) store(ctx context.Context, tx *sql.Tx) (err error) {
 	var notes []byte
 	var modes = map[sitefiles.Path]fs.FileMode{}
+	var unredirected []URLChange
+	var moved []sitefiles.Path
 
 	for _, e := range plan.edits {
 		if !e.Before.Exists && e.After.Mode != 0 {
 			modes[e.Path] = e.After.Mode
 		}
 	}
-	notes, err = json.Marshal(planNotes{Redirects: plan.Redirects, Warnings: plan.Warnings, Undoes: plan.undoes, Modes: modes})
+	for _, u := range plan.urls {
+		if u.Redirected {
+			moved = append(moved, u.Path)
+		} else {
+			unredirected = append(unredirected, u)
+		}
+	}
+	notes, err = json.Marshal(planNotes{Redirects: plan.Redirects, Warnings: plan.Warnings, Undoes: plan.undoes, Modes: modes, URLs: unredirected, Moved: moved})
 	if err != nil {
 		goto end
 	}
@@ -134,7 +147,10 @@ func readPlan(ctx context.Context, tx *sql.Tx, id string) (plan StoredPlan, err 
 	if err != nil {
 		goto end
 	}
-	plan.Redirects, plan.Warnings, plan.undoes = notes.Redirects, notes.Warnings, notes.Undoes
+	plan.Redirects, plan.Warnings, plan.undoes, plan.urls = notes.Redirects, notes.Warnings, notes.Undoes, notes.URLs
+	for _, file := range notes.Moved {
+		plan.urls = append(plan.urls, URLChange{Path: file, Redirected: true})
+	}
 	if plan.Change != 0 {
 		plan.edits, err = changeFiles(ctx, tx, plan.Change)
 	} else {
@@ -239,7 +255,7 @@ func (s *Site) CarryOut(ctx context.Context, id string, r CarryOutRequest) (save
 
 // plan returns the proposal as a save has it.
 func (p *Proposal) plan() (plan *Plan) {
-	plan = &Plan{edits: p.edits}
+	plan = &Plan{edits: p.edits, urls: p.urls}
 	for _, f := range p.Files {
 		change := FileChange{Path: f.Path}
 		for _, k := range f.Keys {

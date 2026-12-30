@@ -345,7 +345,7 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 
 	// A save while Hugo is busy: its answer may be about the old files.
 	ts.urls = fakeSource(func() ([]siteurls.Page, error) {
-		ts.mustSave(setField, cream, "rating", "2")
+		ts.mustSave(setField, cream, "weight", "2")
 		return answer, nil
 	})
 	err = ts.LoadURLs(t.Context())

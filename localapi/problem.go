@@ -26,6 +26,8 @@ const (
 	CodeAlreadyExists      = "already_exists"
 	CodeWasPublished       = "was_published"
 	CodePublicationUnknown = "publication_unknown"
+	CodeURLWouldChange     = "url_would_change"
+	CodeURLTaken           = "url_taken"
 	CodeNotDeletable       = "not_deletable"
 	CodeNoFolder           = "no_folder"
 	CodePlanStale          = "plan_stale"
@@ -80,6 +82,8 @@ var problemKinds = map[string]problemKind{
 	CodeAlreadyExists:      {http.StatusConflict, "There is one of that name already"},
 	CodeWasPublished:       {http.StatusConflict, "The page was published too long ago to take it down"},
 	CodePublicationUnknown: {http.StatusConflict, "It is not certain whether the page was published"},
+	CodeURLWouldChange:     {http.StatusConflict, "The URL of a published page would change"},
+	CodeURLTaken:           {http.StatusConflict, "Another page has that URL"},
 	CodeNotDeletable:       {http.StatusConflict, "This kind of page cannot be deleted"},
 	CodeNoFolder:           {http.StatusConflict, "The page has no folder for files"},
 	CodePlanStale:          {http.StatusConflict, "The site changed since the plan was made"},

@@ -208,7 +208,12 @@ func TestPlanProblems(t *testing.T) {
 		t.Errorf("refused: %s", r.text)
 	}
 
-	for name, body := range map[string]string{"neither": `{}`, "both": `{"plan": "x", "undo": 1}`} {
+	// Without redirects, nor may their URL change.
+	r = e.with("POST", "/sites/ice/plans", fmt.Sprintf(`{"kind": "edit_pages", "pages": {"ids": [%s]}, "set": {"slug": "x"}, "redirects": false}`, page))
+	e.want(r, 409, CodeURLWouldChange)
+	e.want(e.with("POST", "/sites/ice/plans", fmt.Sprintf(`{"kind": "edit_pages", "pages": {"ids": [%s]}, "set": {"slug": "flavours"}}`, page)), 409, CodeURLTaken)
+
+	for name, body := range map[string]string{"neither": `{}`, "both": `{"plan": "x", "undo": 1}`, "a redirect for a plan": `{"plan": "x", "redirect": false}`} {
 		r := e.with("POST", "/sites/ice/changes", body)
 		if r.StatusCode != 400 {
 			t.Errorf("%s: %s", name, r.text)

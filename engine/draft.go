@@ -55,6 +55,7 @@ type draft struct {
 	// has: everything goes back to what it was.
 	settled  bool
 	undoes   string
+	keepURLs bool
 	summary  string
 	warnings []Warning
 }

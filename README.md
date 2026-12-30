@@ -45,6 +45,12 @@ does). `page delete` asks why, and what is to be at the old URL: a redirect to
 another page, a page that says it was removed, or nothing, which is a 404 on most
 web hosts.
 
+`page edit` also protects the URL of a page that was published. If an edit would
+change it, with a new `slug` for example, it shows both URLs and offers to redirect
+the old one to the new one (`--redirect`). Without a redirect (`--no-redirect`), and
+for an edit that takes the page offline, such as a date in the future, the rules are
+those for deleting. `change undo` asks the same.
+
 Two flags are for pages that may not be kept, for legal reasons say. Each is
 explained and has to be agreed to by itself:
 
@@ -235,8 +241,10 @@ the state is `PublishUnknown` unless something shows that the page was published
 
 ## Taking down a page
 
-Deleting a page breaks its URL, and so does making it a draft. The engine lets a
-change do either only if
+Deleting a page breaks its URL, and so does making it a draft, or anything else
+that makes Hugo leave it out, such as an `expiryDate` in the past or a date in the
+future. So does changing the URL, unless the page gets the old one as an alias. The
+engine lets a change do any of that only if
 
 - the page was never published, or
 - it was first published no longer ago than the site's `publish_grace`, or
@@ -248,6 +256,17 @@ If nobody can tell whether or when the page was published, it stays. `Save` and
 `RefusedError` that lists every page they may not take down. `CheckTakeDowns`
 checks without saving. Deleting the file of a term, a taxonomy or the home page
 is always allowed, as Hugo makes those pages without one.
+
+What happens to the URLs is up to Hugo, which is asked for them before and after the
+change, if front matter changes that a URL can depend on. A `cascade` can change the
+URLs of many pages, and all of them are looked at. If Hugo cannot say, a change that
+could break a URL is refused with `ErrURLsUnknown`. A site that was opened without
+`Options.URLs` is not checked for this.
+
+`Request.KeepURLs` adds the aliases, and `PreviewURLs` tells what a save would do. A
+change to `edit_pages` or `database_edits` adds them by itself, unless it is told not
+to. An undo within the grace period of what it takes back is always allowed. If
+another page has the new URL, or an alias there, the error is `ErrURLTaken`.
 
 ## Settings for one site
 

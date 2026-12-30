@@ -517,7 +517,7 @@ func (e EditPages) setKeys(d *draft, page pageRef, doc *frontmatter.Doc) (err er
 			goto end
 		}
 		if containsFold(movingKeys, key) && !doc.Get(key).Equal(set[key]) {
-			d.warn(WarnPageMayMove, "The address of the page can depend on "+strings.ToLower(key)+". No redirect is made.", page.path)
+			d.warn(WarnPageMayMove, "The address of the page can depend on "+strings.ToLower(key)+", and Hugo could not be asked. No redirect is made.", page.path)
 		}
 		err = doc.Set(key, set[key])
 		if err != nil {
@@ -594,7 +594,7 @@ func (e UndoChange) draw(ctx context.Context, d *draft) (err error) {
 		goto end
 	}
 	err = d.take(p.plan)
-	d.settled, d.summary, d.undoes = true, batch.Message, batch.Undoes
+	d.settled, d.summary, d.undoes, d.keepURLs = true, batch.Message, batch.Undoes, e.KeepURLs
 end:
 	return err
 }

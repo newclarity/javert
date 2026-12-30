@@ -322,6 +322,65 @@ func TestDeleteOldPage(t *testing.T) {
 	c.wantTree(before, "after going back")
 }
 
+func TestEditThatMovesAPage(t *testing.T) {
+	_, err := exec.LookPath("hugo")
+	if err != nil {
+		t.Skip("Hugo is not installed")
+	}
+	c := newIce(t)
+	before := c.tree()
+	const cone = "content/cone/index.md"
+	move := []string{"page", "edit", cone, "--field", "slug=waffle"}
+	with := func(flags ...string) []string { return append(slices.Clone(move), flags...) }
+	c.refused("--redirect or --no-redirect", "", move...)
+	c.refused("only one of", "", with("--redirect", "--no-redirect")...)
+	c.refused("not confirmed", "2\nyes\n", move...)
+	c.refused("another page has that URL", "", "page", "edit", cone, "--field", "slug=cream", "--redirect")
+	c.wantTree(before, "after refusals")
+
+	text := c.ok("https://ice.test/cone/ redirects to https://ice.test/waffle/", "\n", move...)
+	for _, want := range []string{"from  https://ice.test/cone/\n  to    https://ice.test/waffle/", "1  redirect to the new one (recommended)"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("want %q in\n%s", want, text)
+		}
+	}
+	if !strings.Contains(c.tree()[cone], "- /cone/") {
+		t.Errorf("no redirect:\n%s", c.tree()[cone])
+	}
+	// Long after, an undo asks the same.
+	c.withEngine(func(site *engine.Site) error {
+		_, err := site.DB().ExecContext(t.Context(), `UPDATE changes SET saved_at = '2020-01-01T00:00:00Z'`)
+		return err
+	})
+	c.isOwner = true
+	c.refused("--redirect or --no-redirect", "", "change", "undo", "1")
+	c.ok("Done", "1\nyes\n", "change", "undo", "1")
+	if text := c.tree()[cone]; !strings.Contains(text, "- /waffle/") || strings.Contains(text, "slug") {
+		t.Errorf("undone:\n%s", text)
+	}
+	c.ok("Done", "", "change", "undo", "2", "--yes")
+	c.ok("Done", "2\nyes\nBack\nyes\n", "change", "undo", "1")
+	c.wantTree(before, "after undoing it without a redirect")
+
+	asked := c.asked
+	text = c.ok("Saved", "2\nback\n2\nyes\nNobody read it\nbreak\n", move...)
+	if c.asked != asked+1 || strings.Contains(c.tree()[cone], "aliases") || !strings.Contains(text, "https://ice.test/cone/ will return 404") {
+		t.Errorf("without a redirect, asked %d times:\n%s", c.asked-asked, text)
+	}
+	c.undo(text)
+	c.ok("Saved", "", with("--yes")...)
+	c.ok("Done", "", "change", "undo", "7", "--yes")
+	c.wantTree(before, "after undoing it at once")
+	c.ok("because its expiry date would be in the past", "Old\nbreak\n", "page", "edit", "content/cream.md", "--field", "expiryDate=2020-01-01")
+	c.ok("The page expires on 1 January 2099", "", "page", "edit", "content/draft/index.md", "--field", "expiryDate=2099-01-01T12:00:00Z")
+	c.ok("Saved", "", "page", "edit", cone, "--field", "rating=5")
+
+	// What Hugo fails on can still be repaired.
+	c.git.Write("content/draft/index.md", "---\ntitle: Draft\ndate: never\n---\n")
+	c.refused("Hugo could not be asked", "", move...)
+	c.ok("Saved", "Repair\nbreak\n", with("--no-redirect")...)
+}
+
 func TestLegalRemovalAsks(t *testing.T) {
 	c := newIce(t)
 	before := c.tree()
@@ -409,6 +468,17 @@ func TestSitesFromTheCommandLine(t *testing.T) {
 			text = c.ok("Saved", "", "page", "edit", page, "--draft", "--reason", "Test", "--yes")
 			c.undo(text)
 			c.wantTree(published, "after undoing the draft")
+
+			// Its URL can change if the old one redirects.
+			text = c.ok("redirects to", "", "page", "edit", page, "--field", "slug=javert-moved", "--redirect")
+			wantAtOldURL(t, c, page, page, "url=")
+			c.undo(text)
+			c.wantTree(published, "after undoing the move")
+			c.isOwner = false
+			c.refused("not confirmed", "", "page", "edit", page, "--field", "slug=javert-moved", "--no-redirect", "--reason", "Test")
+			c.refused("not confirmed", "", "page", "edit", page, "--field", "expiryDate=2020-01-01", "--reason", "Test")
+			c.isOwner = true
+			c.wantTree(published, "after refusing to break the URL")
 
 			c.ok("a live page", "", "page", "create", "--title", "Javert Heir", "--section", "javert-test", "--publish")
 			const heir = "content/javert-test/javert-heir/index.md"

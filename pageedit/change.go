@@ -19,6 +19,9 @@ type Change struct {
 	Terms    map[string][]string
 	Archived *bool
 	Body     *string
+	// Redirect has the old URL lead to the new one wherever the change moves a
+	// published page.
+	Redirect bool
 	Permission
 }
 
@@ -27,11 +30,13 @@ type Change struct {
 type Permission struct {
 	Reason   string
 	Override bool
+	// Pages are other pages that the change takes down too.
+	Pages []sitefiles.Path
 }
 
 func (p Permission) override(file sitefiles.Path) (o *engine.Override) {
 	if p.Override {
-		o = &engine.Override{Pages: []sitefiles.Path{file}}
+		o = &engine.Override{Pages: append([]sitefiles.Path{file}, p.Pages...)}
 	}
 	return o
 }
@@ -39,11 +44,39 @@ func (p Permission) override(file sitefiles.Path) (o *engine.Override) {
 // Change saves a change to a page, if the page's file still is as it was at
 // version. If not, the error is engine.ErrStale.
 func (e Editor) Change(ctx context.Context, id int64, version sitefiles.Version, c Change) (d Done, err error) {
+	var request engine.Request
+	var saved engine.Saved
+	var file sitefiles.Path
+
+	request, file, err = e.request(ctx, id, version, c)
+	if err != nil {
+		goto end
+	}
+	saved, err = e.Site.Save(ctx, request)
+	if err != nil {
+		goto end
+	}
+	d, err = e.done(ctx, saved, file)
+end:
+	return d, err
+}
+
+// URLs tells what Change would do to the URLs of published pages.
+func (e Editor) URLs(ctx context.Context, id int64, version sitefiles.Version, c Change) (changes []engine.URLChange, err error) {
+	var request engine.Request
+
+	request, _, err = e.request(ctx, id, version, c)
+	if err == nil {
+		changes, err = e.Site.PreviewURLs(ctx, request)
+	}
+	return changes, err
+}
+
+// request checks a change and turns it into one for the engine.
+func (e Editor) request(ctx context.Context, id int64, version sitefiles.Version, c Change) (request engine.Request, file sitefiles.Path, err error) {
 	var page sitequery.PageDetail
 	var taxonomies []string
 	var terms map[string][]string
-	var saved engine.Saved
-	var file sitefiles.Path
 
 	if len(c.Fields) == 0 && len(c.Terms) == 0 && c.Archived == nil && c.Body == nil {
 		err = NewErr(ErrNothingToSave)
@@ -66,9 +99,10 @@ func (e Editor) Change(ctx context.Context, id int64, version sitefiles.Version,
 	if err != nil {
 		goto end
 	}
-	saved, err = e.Site.Save(ctx, engine.Request{
+	request = engine.Request{
 		By: e.By, Message: c.message() + " " + page.Path, Reason: c.Reason,
 		Base:     exactly(file, version),
+		KeepURLs: c.Redirect,
 		Override: c.override(file),
 		Edit: func(ctx context.Context, tx *sql.Tx) (err error) {
 			err = setFields(ctx, tx, id, c.Fields)
@@ -93,13 +127,9 @@ func (e Editor) Change(ctx context.Context, id int64, version sitefiles.Version,
 		end:
 			return err
 		},
-	})
-	if err != nil {
-		goto end
 	}
-	d, err = e.done(ctx, saved, file)
 end:
-	return d, err
+	return request, file, err
 }
 
 // exactly is the base of a change to one file, which must not have changed.

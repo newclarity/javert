@@ -24,6 +24,7 @@ type addresses struct {
 	// pages counts the pages at each address.
 	pages map[string]int
 	homes map[string]string
+	all   []siteurls.Page
 }
 
 // pagesAfter asks Hugo what pages there are after some edits.
@@ -44,7 +45,7 @@ func (s *Site) addressesAfter(ctx context.Context, edits []sitefiles.Edit) (a *a
 	if err != nil {
 		goto end
 	}
-	a = &addresses{terms: map[termKey]siteurls.Page{}, taxonomies: map[termKey]siteurls.Page{}, pages: map[string]int{}, homes: map[string]string{}}
+	a = &addresses{terms: map[termKey]siteurls.Page{}, taxonomies: map[termKey]siteurls.Page{}, pages: map[string]int{}, homes: map[string]string{}, all: pages}
 	for _, p := range pages {
 		key := termKey{language: strings.ToLower(p.Language), taxonomy: strings.ToLower(p.Taxonomy)}
 		a.homes[key.language] = p.Home
@@ -153,12 +154,17 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 		if err != nil {
 			goto end
 		}
-		p.Summary, p.Warnings, p.edits, p.undoes = d.summary, d.warnings, d.edits(), d.undoes
+		p.Summary, p.undoes = d.summary, d.undoes
+		err = s.settleProposal(ctx, d, before, after, opts, p)
+		if err != nil {
+			goto end
+		}
+		p.Warnings = d.warnings
 		p.Files, err = describe(ctx, tx, p.edits)
 		if err != nil {
 			goto end
 		}
-		err = s.checkTakeDowns(ctx, tx, p.edits, opts.By, opts.Reason, opts.Override)
+		err = s.checkTakeDowns(ctx, tx, p.edits, p.urls, opts.By, opts.Reason, opts.Override)
 		if err != nil {
 			goto end
 		}
@@ -171,6 +177,99 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 	}
 end:
 	return p, err
+}
+
+// settleProposal looks at the URLs of the pages that the draft changes. The
+// old ones redirect, unless opts say otherwise, but an undo only makes the
+// redirects that it was asked for.
+func (s *Site) settleProposal(ctx context.Context, d *draft, before, after *addresses, opts ProposeOptions, p *Proposal) (err error) {
+	var plan = &Plan{edits: d.edits()}
+	var redirects []Redirect
+	var w = urlWishes{keep: !opts.NoRedirects, always: true, noTerms: true, excused: opts.Override.counts(opts.By, opts.Reason)}
+
+	if before != nil && after != nil {
+		w.before, w.after = before.all, after.all
+	}
+	if d.undoes != "" {
+		w.keep, w.always, w.noTerms = d.keepURLs, false, false
+		redirects, err = s.settleUndo(ctx, d.tx, plan, d.undoes, w)
+	} else {
+		redirects, err = s.settlePlan(ctx, d.tx, plan, w)
+	}
+	if err != nil {
+		goto end
+	}
+	p.edits, p.urls = plan.edits, plan.urls
+	for _, r := range redirects {
+		if !slices.Contains(p.Redirects, r) {
+			p.Redirects = append(p.Redirects, r)
+		}
+	}
+	if before != nil && after != nil {
+		// Whether the page moves is known now.
+		d.warnings = slices.DeleteFunc(d.warnings, func(w Warning) bool { return w.Code == WarnPageMayMove })
+	}
+	err = d.warnOfLinks(ctx, plan)
+end:
+	return err
+}
+
+// warnOfLinks says which pages link to a URL that changes. The links stay, as
+// a redirect is enough for readers.
+func (d *draft) warnOfLinks(ctx context.Context, plan *Plan) (err error) {
+	var baseURL string
+	var moves []pagelinks.Move
+	var rewriter *pagelinks.Rewriter
+	var files []sitefiles.Path
+
+	for _, u := range plan.urls {
+		if u.To != "" {
+			moves = append(moves, pagelinks.Move{From: u.From, To: u.To})
+		}
+	}
+	if len(moves) == 0 {
+		goto end
+	}
+	err = d.tx.QueryRowContext(ctx, `SELECT base_url FROM site`).Scan(&baseURL)
+	if err != nil {
+		goto end
+	}
+	rewriter = pagelinks.NewRewriter(baseURL, "/", moves)
+	err = eachRow(ctx, d.tx, `SELECT path FROM pages ORDER BY path`, func(scan scanFunc) error {
+		var file sitefiles.Path
+		err := scan(&file)
+		files = append(files, file)
+		return err
+	})
+	if err != nil {
+		goto end
+	}
+	for _, file := range files {
+		var now sitefiles.Content
+		var doc *frontmatter.Doc
+		i := slices.IndexFunc(plan.edits, func(e sitefiles.Edit) bool { return e.Path == file })
+		if i >= 0 {
+			now = plan.edits[i].After
+		} else {
+			now, err = read(ctx, d.store, file)
+		}
+		if err != nil {
+			goto end
+		}
+		if !now.Exists {
+			continue
+		}
+		doc, err = frontmatter.Parse(now.Data)
+		if err != nil {
+			goto end
+		}
+		result := rewriter.Rewrite(doc.Body(), pagelinks.MarkupOf(string(file)))
+		if result.Changed > 0 || len(result.Unsure) > 0 {
+			d.warn(WarnLinksLeft, "The page links to a URL that changes. The link stays as it is.", file)
+		}
+	}
+end:
+	return err
 }
 
 // begin starts a draft on the site's files as they are now.
@@ -359,26 +458,31 @@ end:
 
 // changeAliases edits the aliases of a page, and keeps each once.
 func (d *draft) changeAliases(ctx context.Context, file sitefiles.Path, do func(aliases []string) []string) error {
-	return d.change(ctx, file, func(doc *frontmatter.Doc) error {
-		var kept []string
-		now := doc.Get(aliasesKey)
-		old, isTexts := now.Texts()
-		if !isTexts {
-			return NewErr(ErrInvalidEdit, "key", aliasesKey, "reason", "it is not a list of texts")
+	return d.change(ctx, file, func(doc *frontmatter.Doc) error { return editAliases(doc, do) })
+}
+
+func editAliases(doc *frontmatter.Doc, do func(aliases []string) []string) (err error) {
+	var kept []string
+
+	old, isTexts := doc.Get(aliasesKey).Texts()
+	if !isTexts {
+		err = NewErr(ErrInvalidEdit, "key", aliasesKey, "reason", "it is not a list of texts")
+		goto end
+	}
+	for _, alias := range do(slices.Clone(old)) {
+		if !slices.ContainsFunc(kept, func(k string) bool { return sameAlias(k, alias) }) {
+			kept = append(kept, alias)
 		}
-		for _, alias := range do(slices.Clone(old)) {
-			if !slices.ContainsFunc(kept, func(k string) bool { return sameAlias(k, alias) }) {
-				kept = append(kept, alias)
-			}
-		}
-		if slices.Equal(kept, old) {
-			return nil
-		}
-		if len(kept) == 0 {
-			return doc.Set(aliasesKey, frontmatter.Absent)
-		}
-		return doc.Set(aliasesKey, frontmatter.ListValue(kept))
-	})
+	}
+	switch {
+	case slices.Equal(kept, old):
+	case len(kept) == 0:
+		err = doc.Set(aliasesKey, frontmatter.Absent)
+	default:
+		err = doc.Set(aliasesKey, frontmatter.ListValue(kept))
+	}
+end:
+	return err
 }
 
 func sameAlias(a, b string) bool {

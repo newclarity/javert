@@ -75,6 +75,9 @@ type DatabaseEdits struct{}
 // UndoChange takes back a change in the history, as Undo does.
 type UndoChange struct {
 	Change int64
+	// KeepURLs is as in UndoRequest. ProposeOptions.NoRedirects does not matter
+	// to an undo.
+	KeepURLs bool
 }
 
 func (DatabaseEdits) Kind() string { return "database_edits" }
@@ -100,6 +103,8 @@ type Proposal struct {
 	Warnings  []Warning
 
 	edits []sitefiles.Edit
+	// urls has the URLs of published pages that change.
+	urls []URLChange
 	// undoes is the batch that an undo takes back.
 	undoes string
 	// madeFrom identifies what the site was like.

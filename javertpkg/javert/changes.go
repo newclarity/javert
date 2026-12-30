@@ -23,6 +23,10 @@ type ChangeFlags struct {
 	Yes bool
 	// PlanOnly shows the change and keeps it for `javert change save`.
 	PlanOnly bool
+	// override lets the change break URLs, once the user has shown who they are.
+	override *engine.Override
+	// asker asked something already, and may have read ahead.
+	asker *asker
 }
 
 // RenameTerm gives a term another name.
@@ -160,15 +164,25 @@ func SaveDatabaseEdits(args Args, flags ChangeFlags) error {
 }
 
 // UndoChange takes back a change of the history.
-func UndoChange(args Args, id string, flags ChangeFlags) error {
-	return change(args, flags, func(*workspace) (e engine.Edit, err error) {
+func UndoChange(args Args, id string, redirect, noRedirect bool, flags ChangeFlags) (err error) {
+	var old = oldURLs{redirect: redirect, noRedirect: noRedirect, yes: flags.Yes}
+
+	err = old.check()
+	if err == nil {
+		err = undo(args, id, old, flags)
+	}
+	return err
+}
+
+func undo(args Args, id string, old oldURLs, flags ChangeFlags) error {
+	return changeURLs(args, flags, old, func(*workspace) (e engine.Edit, err error) {
 		var change int64
 
 		change, err = strconv.ParseInt(id, 10, 64)
 		if err != nil {
 			err = NewErr(engine.ErrNoChange, "change", id)
 		}
-		return engine.UndoChange{Change: change}, err
+		return engine.UndoChange{Change: change, KeepURLs: old.redirect}, err
 	})
 }
 
@@ -242,15 +256,38 @@ func ListChanges(args Args, site string, limit, offset int) error {
 
 // change works out an edit, shows it, asks, and makes it.
 func change(args Args, flags ChangeFlags, edit func(w *workspace) (engine.Edit, error)) error {
+	return changeURLs(args, flags, oldURLs{}, edit)
+}
+
+// changeURLs is change for an edit that is worked out again if it is an undo
+// that moves a published page, with what the user wants at the old URL.
+func changeURLs(args Args, flags ChangeFlags, old oldURLs, edit func(w *workspace) (engine.Edit, error)) error {
 	return withUnloadedSite(args, flags.Site, func(w *workspace) (err error) {
 		var e engine.Edit
 		var plan engine.StoredPlan
+		var moves []engine.URLChange
+		var undo engine.UndoChange
+		var isUndo bool
 
 		e, err = edit(w)
 		if err != nil {
 			goto end
 		}
 		plan, err = w.Site.MakePlan(args.Context, e, engine.ProposeOptions{NoRedirects: flags.NoRedirects, By: w.By, Reason: flags.Reason})
+		undo, isUndo = e.(engine.UndoChange)
+		moves = movesOf(err)
+		if isUndo && len(moves) > 0 {
+			flags.asker = newAsker(args)
+			undo.KeepURLs, err = w.askMoves(flags.asker, moves, old)
+			if err == nil && !undo.KeepURLs {
+				err = flags.asker.overrideFor(moves, &flags)
+			}
+			if err != nil {
+				goto end
+			}
+			args.Writer.Printf("\n")
+			plan, err = w.Site.MakePlan(args.Context, undo, engine.ProposeOptions{By: w.By, Reason: flags.Reason, Override: flags.override})
+		}
 		if errors.Is(err, engine.ErrURLsUnknown) {
 			err = NewErr(ErrNoHugo, err)
 		}
@@ -268,10 +305,14 @@ func change(args Args, flags ChangeFlags, edit func(w *workspace) (engine.Edit, 
 // finish shows a plan, and carries it out if the user agrees.
 func finish(args Args, w *workspace, plan engine.StoredPlan, flags ChangeFlags) (err error) {
 	var saved engine.Saved
+	var moves []engine.URLChange
 
+	if flags.asker == nil {
+		flags.asker = newAsker(args)
+	}
 	printPlan(args, plan)
 	if !flags.PlanOnly && !flags.Yes {
-		err = newAsker(args).agree("Make this change?", "yes", "--yes")
+		err = flags.asker.agree("Make this change?", "yes", "--yes")
 	}
 	if flags.PlanOnly || errors.Is(err, ErrNoAnswer) {
 		args.Writer.Printf("Nothing was changed. To make this change within a day, run:\n\n  javert change save %s --site %s\n", plan.ID, w.listed.Name)
@@ -281,7 +322,16 @@ func finish(args Args, w *workspace, plan engine.StoredPlan, flags ChangeFlags) 
 	if err != nil {
 		goto end
 	}
-	saved, err = w.Site.CarryOut(args.Context, plan.ID, engine.CarryOutRequest{By: w.By, Reason: flags.Reason})
+	saved, err = w.Site.CarryOut(args.Context, plan.ID, engine.CarryOutRequest{By: w.By, Reason: flags.Reason, Override: flags.override})
+	moves = movesOf(err)
+	if len(moves) > 0 && flags.override == nil {
+		// The plan was kept for later, without a redirect.
+		err = flags.asker.overrideFor(moves, &flags)
+		if err != nil {
+			goto end
+		}
+		saved, err = w.Site.CarryOut(args.Context, plan.ID, engine.CarryOutRequest{By: w.By, Reason: flags.Reason, Override: flags.override})
+	}
 	if errors.Is(err, engine.ErrStale) {
 		err = NewErr(ErrPlanStale, err)
 	}

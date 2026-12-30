@@ -15,8 +15,9 @@ func init() {
 // ChangeUndoCmd is `javert change undo`.
 type ChangeUndoCmd struct {
 	*cliutil.CmdBase
-	id    string
-	flags javert.ChangeFlags
+	id                   string
+	redirect, noRedirect bool
+	flags                javert.ChangeFlags
 }
 
 // NewChangeUndoCmd builds the command.
@@ -35,6 +36,8 @@ func NewChangeUndoCmd() cliutil.Command {
 			{Name: "yes", Shortcut: 'y', Usage: "Make the change without asking", Bool: &c.flags.Yes},
 			{Name: "plan-only", Usage: "Only show the change, and keep it for `javert change save`", Bool: &c.flags.PlanOnly},
 			{Name: "reason", Usage: "Why, for the history", String: &c.flags.Reason},
+			{Name: "redirect", Usage: "If the URL of a published page changes: redirect the old one to the new one", Bool: &c.redirect},
+			{Name: "no-redirect", Usage: "If the URL of a published page changes: let the old one return 404 (Not Found) on most web hosts; you may have to show who you are", Bool: &c.noRedirect},
 		}}},
 	})
 	return c
@@ -42,5 +45,5 @@ func NewChangeUndoCmd() cliutil.Command {
 
 // Handle runs the command.
 func (c *ChangeUndoCmd) Handle(args cliutil.HandleArgs) error {
-	return javert.UndoChange(argsOf(args), c.id, c.flags)
+	return javert.UndoChange(argsOf(args), c.id, c.redirect, c.noRedirect, c.flags)
 }

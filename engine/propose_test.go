@@ -376,10 +376,13 @@ func TestEditPages(t *testing.T) {
 		AddTerms:    map[string][]string{"tags": {"Plain Tag"}},
 		RemoveTerms: []int64{ts.term("en", "tags", "c")},
 	}, ProposeOptions{})
-	ts.wantCodes(p, WarnPageMayMove, WarnPageMayMove)
+	ts.wantCodes(p)
+	if want := []Redirect{{From: "/sub/a/", To: "/sub/x/"}, {From: "/sub/de/a/", To: "/sub/de/x/"}}; !slices.Equal(p.Redirects, want) {
+		t.Errorf("redirects are %v, want %v", p.Redirects, want)
+	}
 	for name, want := range map[string]string{
-		"content/a.md":    `tags:["C#","What?","ajax","Café","plain-tag"]; slug:"x"; weight:3; archived:true`,
-		"content/a.de.md": `tags:["C#","ajax","Plain Tag"]; slug:"x"; weight:3; archived:true`,
+		"content/a.md":    `tags:["C#","What?","ajax","Café","plain-tag"]; slug:"x"; weight:3; archived:true; aliases:["/a/"]`,
+		"content/a.de.md": `tags:["C#","ajax","Plain Tag"]; slug:"x"; weight:3; archived:true; aliases:["/a/"]`,
 	} {
 		doc, err := frontmatter.Parse([]byte(ts.read(name)))
 		if err != nil {
@@ -391,7 +394,7 @@ func TestEditPages(t *testing.T) {
 		}
 		for _, part := range strings.Split(want, "; ") {
 			key, value, _ := strings.Cut(part, ":")
-			if len(got) != 4 || got[key] != value {
+			if len(got) != 5 || got[key] != value {
 				t.Errorf("%s has %v, want %s", name, got, want)
 			}
 		}

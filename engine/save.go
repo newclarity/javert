@@ -40,6 +40,9 @@ type Request struct {
 	// Files creates, replaces or deletes whole files in the same save. Each
 	// says what the file held before, so Base need not list them.
 	Files []sitefiles.Edit
+	// KeepURLs adds a redirect, as an alias, wherever the URL of a published
+	// page changes. That can add pages to the change that it was not about.
+	KeepURLs bool
 	// Override is nil except to take down pages that were published.
 	Override *Override
 }
@@ -48,6 +51,9 @@ type Request struct {
 type UndoRequest struct {
 	By     By
 	Reason string
+	// KeepURLs is as in Request. Without it, the files become exactly as they
+	// were before the change, or nothing is done.
+	KeepURLs bool
 	// Override is as in Request, since taking back a change can take a page
 	// down as well.
 	Override *Override
@@ -77,6 +83,8 @@ type Saved struct {
 	ID int64
 	// Plan is what was done, or if there were conflicts, what was not.
 	Plan *Plan
+	// Redirects are those that were made because of KeepURLs.
+	Redirects []Redirect
 	// Revision is the site's version after the save.
 	Revision Revision
 }
@@ -88,29 +96,11 @@ type Saved struct {
 // means the files are as they were.
 func (s *Site) Save(ctx context.Context, r Request) (saved Saved, err error) {
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
-		err = r.check(ctx, s.store, tx)
+		saved.Plan, err = s.planRequest(ctx, tx, r)
 		if err != nil {
 			goto end
 		}
-		if r.Edit != nil || len(r.Files) > 0 {
-			// Someone else's unsaved edits must not go out under this name.
-			err = s.checkSaved(ctx, tx)
-			if err != nil {
-				goto end
-			}
-		}
-		if r.Edit != nil {
-			err = r.Edit(ctx, tx)
-			if err != nil {
-				err = NewErr(ErrEditing, err)
-				goto end
-			}
-		}
-		saved.Plan, err = makePlan(ctx, s.store, tx, r.Files...)
-		if err != nil {
-			goto end
-		}
-		err = r.checkFiles(saved.Plan)
+		saved.Redirects, err = s.settlePlan(ctx, tx, saved.Plan, urlWishes{keep: r.KeepURLs, excused: r.Override.counts(r.By, r.Reason)})
 		if err != nil {
 			goto end
 		}
@@ -123,6 +113,70 @@ func (s *Site) Save(ctx context.Context, r Request) (saved Saved, err error) {
 		return err
 	})
 	return s.confirm(ctx, saved, err)
+}
+
+// planRequest makes the edit in the transaction, and works out what it does to
+// the files.
+func (s *Site) planRequest(ctx context.Context, tx *sql.Tx, r Request) (plan *Plan, err error) {
+	err = r.check(ctx, s.store, tx)
+	if err != nil {
+		goto end
+	}
+	if r.Edit != nil || len(r.Files) > 0 {
+		// Someone else's unsaved edits must not go out under this name.
+		err = s.checkSaved(ctx, tx)
+		if err != nil {
+			goto end
+		}
+	}
+	if r.Edit != nil {
+		err = r.Edit(ctx, tx)
+		if err != nil {
+			err = NewErr(ErrEditing, err)
+			goto end
+		}
+	}
+	plan, err = makePlan(ctx, s.store, tx, r.Files...)
+	if err != nil {
+		goto end
+	}
+	err = r.checkFiles(plan)
+end:
+	return plan, err
+}
+
+// settlePlan finds out what a plan does to URLs, and adds the redirects that
+// are wanted. apply then has what it needs to check.
+func (s *Site) settlePlan(ctx context.Context, q querier, plan *Plan, w urlWishes) (redirects []Redirect, err error) {
+	var edits []sitefiles.Edit
+
+	if plan.err() != nil || len(plan.relabeled) > 0 {
+		// Nothing will be saved.
+		goto end
+	}
+	edits, plan.urls, err = s.settleURLs(ctx, q, plan.edits, w)
+	if err != nil {
+		goto end
+	}
+	for _, e := range edits {
+		i := slices.IndexFunc(plan.edits, func(old sitefiles.Edit) bool { return old.Path == e.Path })
+		if i >= 0 && plan.edits[i].After.Version() == e.After.Version() {
+			continue
+		}
+		at := slices.IndexFunc(plan.Changes, func(c FileChange) bool { return c.Path == e.Path })
+		switch {
+		case at < 0:
+			plan.Changes = append(plan.Changes, FileChange{Path: e.Path, Keys: []string{aliasesKey}})
+		case !containsFold(plan.Changes[at].Keys, aliasesKey) && !slices.Contains(plan.Changes[at].Keys, WholeFile):
+			plan.Changes[at].Keys = append(plan.Changes[at].Keys, aliasesKey)
+		}
+	}
+	plan.edits = edits
+	if w.keep {
+		redirects = redirectsOf(plan.urls)
+	}
+end:
+	return redirects, err
 }
 
 // check checks who is saving, and that the site is as they last saw it.
@@ -212,7 +266,7 @@ func (s *Site) apply(ctx context.Context, tx *sql.Tx, plan *Plan, batch sitefile
 		err = s.rebuild(ctx, tx)
 		goto end
 	}
-	err = s.checkTakeDowns(ctx, tx, plan.edits, by, batch.Reason, o)
+	err = s.checkTakeDowns(ctx, tx, plan.edits, plan.urls, by, batch.Reason, o)
 	if err != nil {
 		goto end
 	}
@@ -402,6 +456,10 @@ func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, 
 			goto end
 		}
 		saved.Plan = p.plan
+		saved.Redirects, err = s.settleUndo(ctx, tx, p.plan, batch.Undoes, urlWishes{keep: r.KeepURLs, excused: r.Override.counts(r.By, r.Reason)})
+		if err != nil {
+			goto end
+		}
 		saved.ID, err = s.apply(ctx, tx, p.plan, batch, r.By, r.Override)
 		if err != nil {
 			goto end
@@ -411,6 +469,23 @@ func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, 
 		return err
 	})
 	return s.confirm(ctx, saved, err)
+}
+
+// settleUndo is settlePlan for taking back the change with a batch.
+func (s *Site) settleUndo(ctx context.Context, q querier, plan *Plan, undone string, w urlWishes) (redirects []Redirect, err error) {
+	var at string
+
+	err = q.QueryRowContext(ctx, `SELECT saved_at FROM changes WHERE batch = ?`, undone).Scan(&at)
+	if err == nil {
+		w.undone, err = time.Parse(time.RFC3339Nano, at)
+	}
+	if err != nil {
+		err = NewErr(ErrDatabase, err)
+		goto end
+	}
+	redirects, err = s.settlePlan(ctx, q, plan, w)
+end:
+	return redirects, err
 }
 
 // planUndo works out how to take back a change.

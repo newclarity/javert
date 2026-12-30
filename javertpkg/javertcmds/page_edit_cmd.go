@@ -39,7 +39,9 @@ func NewPageEditCmd() cliutil.Command {
 			{Name: "draft", Usage: "Make it a draft; its URL then returns 404 (Not Found) on most web hosts", Bool: &c.edit.Draft},
 			{Name: "publish", Usage: "Make it live", Bool: &c.edit.Publish},
 			{Name: "reason", Usage: "Why, for the history", String: &c.edit.Reason},
-			{Name: "yes", Usage: "Do not ask whether to make it a draft; you may still have to show who you are", Bool: &c.edit.Yes},
+			{Name: "redirect", Usage: "If the URL of a published page changes: redirect the old one to the new one", Bool: &c.edit.Redirect},
+			{Name: "no-redirect", Usage: "If the URL of a published page changes: let the old one return 404 (Not Found) on most web hosts", Bool: &c.edit.NoRedirect},
+			{Name: "yes", Usage: "Ask nothing, and redirect a URL that changes; you may still have to show who you are", Bool: &c.edit.Yes},
 		}}},
 	})
 	return c

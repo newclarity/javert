@@ -109,7 +109,8 @@ type databaseEdits struct {
 
 type undoChange struct {
 	planCommon
-	Change int64 `json:"change"`
+	Change   int64 `json:"change"`
+	Redirect bool  `json:"redirect"`
 }
 
 // planKinds makes an empty request of each kind.
@@ -205,7 +206,7 @@ func (r *databaseEdits) edit(context.Context, *engine.Site) (engine.Edit, error)
 }
 
 func (r *undoChange) edit(context.Context, *engine.Site) (engine.Edit, error) {
-	return engine.UndoChange{Change: r.Change}, nil
+	return engine.UndoChange{Change: r.Change, KeepURLs: r.Redirect}, nil
 }
 
 // decodePlan reads a request for a plan. Its kind says which members it can
@@ -292,10 +293,18 @@ type planWarning struct {
 	Path    *string `json:"path"`
 }
 
+func newRedirects(from []engine.Redirect) (list []planRedirect) {
+	list = []planRedirect{}
+	for _, r := range from {
+		list = append(list, planRedirect(r))
+	}
+	return list
+}
+
 func newPlanReply(plan engine.StoredPlan, limit, offset int) (r planReply) {
 	r = planReply{ID: plan.ID, Kind: plan.Kind, Summary: plan.Summary, Created: plan.Created, Expires: plan.Expires,
 		Change: newChange(plan.Change).Change, Files: planFiles{Total: len(plan.Files), Items: []planFile{}},
-		Redirects: []planRedirect{}, Warnings: []planWarning{}}
+		Warnings: []planWarning{}}
 	for _, f := range plan.Files[min(offset, len(plan.Files)):min(offset+limit, len(plan.Files))] {
 		item := planFile{Path: string(f.Path), Action: f.Action, Page: f.Page, Term: f.Term,
 			Keys: []planKey{}, TextChanged: f.TextChanged}
@@ -304,9 +313,7 @@ func newPlanReply(plan engine.StoredPlan, limit, offset int) (r planReply) {
 		}
 		r.Files.Items = append(r.Files.Items, item)
 	}
-	for _, redirect := range plan.Redirects {
-		r.Redirects = append(r.Redirects, planRedirect(redirect))
-	}
+	r.Redirects = newRedirects(plan.Redirects)
 	for _, w := range plan.Warnings {
 		item := planWarning{Code: w.Code, Message: w.Message}
 		if w.Path != "" {
@@ -498,6 +505,8 @@ type madeChange struct {
 	Plan   *string `json:"plan"`
 	Undo   *int64  `json:"undo"`
 	Reason string  `json:"reason"`
+	// Redirect goes with an undo only.
+	Redirect *bool `json:"redirect"`
 }
 
 func (s *Service) makeChange(c *call) (result any, err error) {
@@ -516,6 +525,10 @@ func (s *Service) makeChange(c *call) (result any, err error) {
 	}
 	if (in.Plan == nil) == (in.Undo == nil) {
 		err = newProblem(CodeBadRequest, "There must be either a plan or an undo.", nil)
+		goto end
+	}
+	if in.Plan != nil && in.Redirect != nil {
+		err = newProblem(CodeBadRequest, "Whether there are redirects was settled when the plan was made.", nil).with("member", "redirect")
 		goto end
 	}
 	err = site.write(c.Context(), func(ctx context.Context, from *engine.Site) (reloaded bool, err error) {
@@ -547,7 +560,7 @@ func (in madeChange) do(ctx context.Context, c *call, site *openSite, from *engi
 		// What was done is only known when it is done now.
 		again = err == nil && saved.Plan == nil
 	} else {
-		saved, err = from.Undo(ctx, *in.Undo, engine.UndoRequest{By: by, Reason: in.Reason})
+		saved, err = from.Undo(ctx, *in.Undo, engine.UndoRequest{By: by, Reason: in.Reason, KeepURLs: in.Redirect != nil && *in.Redirect})
 	}
 	if err != nil {
 		goto end
@@ -587,6 +600,8 @@ func planProblem(err error) error {
 		err = newProblem(CodeErased, "", err)
 	case errors.Is(err, engine.ErrNothingToChange), errors.Is(err, engine.ErrNothingToUndo):
 		err = newProblem(CodeNothingToChange, "", err)
+	case errors.Is(err, engine.ErrURLTaken):
+		err = takenProblem(err)
 	case errors.Is(err, engine.ErrURLsUnknown):
 		err = newProblem(CodeURLsUnknown, "Without redirects, the plan can be made all the same.", err)
 	case errors.Is(err, engine.ErrNoRedirect):

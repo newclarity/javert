@@ -24,11 +24,17 @@ const (
 // Refusal is a page that a change may not take down.
 type Refusal struct {
 	Path sitefiles.Path
-	// Deleted is true if the file would be deleted, and false if the page
-	// would become a draft. Either way its URL stops working.
-	Deleted     bool
+	// Deleted is true if the file would be deleted. If not, the page would
+	// become a draft, or From says what happens. Either way its URL stops
+	// working.
+	Deleted bool
+	// From is the page's URL if the change leaves the page live but moves it,
+	// to To, or if Hugo would leave it out of the site for another reason than
+	// that it is a draft. To is "" then. From is "" for the other pages.
+	From, To    string
 	Publication Publication
-	// Err is ErrWasPublished, ErrPublicationUnknown or ErrOverrideRefused.
+	// Err is ErrWasPublished, ErrPublicationUnknown, ErrURLChange or
+	// ErrOverrideRefused.
 	Err error
 }
 
@@ -45,6 +51,9 @@ func (e *RefusedError) Error() string {
 	parts := make([]string, len(e.Refusals))
 	for i, r := range e.Refusals {
 		parts[i] = string(r.Path) + ": " + r.Err.Error()
+		if r.To != "" {
+			parts[i] += " (from " + r.From + " to " + r.To + ")"
+		}
 		if r.Publication.Reason != "" {
 			parts[i] += " (" + r.Publication.Reason + ")"
 		}
@@ -69,8 +78,26 @@ func (e *RefusedError) Unwrap() (errs []error) {
 // Later, or if nobody can tell, only an Override allows it. Deleting the file
 // of a term, a taxonomy or the home page takes nothing down, as Hugo makes
 // those pages without one.
-func (s *Site) CheckTakeDowns(ctx context.Context, edits []sitefiles.Edit, by By, reason string, o *Override) error {
-	return s.checkTakeDowns(ctx, s.db, edits, by, reason, o)
+//
+// A change also takes a page down if Hugo would no longer put it in the site,
+// for example because it expired, or if its URL changes and the old one does
+// not lead to the new one.
+func (s *Site) CheckTakeDowns(ctx context.Context, edits []sitefiles.Edit, by By, reason string, o *Override) (err error) {
+	var urls []URLChange
+
+	_, urls, err = s.settleURLs(ctx, s.db, edits, urlWishes{excused: o.counts(by, reason)})
+	if err == nil {
+		err = s.checkTakeDowns(ctx, s.db, edits, urls, by, reason, o)
+	}
+	return err
+}
+
+// counts returns the pages that an override lets go, given who asks and why.
+func (o *Override) counts(by By, reason string) (pages []sitefiles.Path) {
+	if o != nil && by.Source.Kind == SourceCommandLine && strings.TrimSpace(reason) != "" {
+		pages = o.Pages
+	}
+	return pages
 }
 
 // Allowance says whether a page may be taken down without an Override.
@@ -105,14 +132,24 @@ end:
 	return a, err
 }
 
-func (s *Site) checkTakeDowns(ctx context.Context, q querier, edits []sitefiles.Edit, by By, reason string, o *Override) (err error) {
+func (s *Site) checkTakeDowns(ctx context.Context, q querier, edits []sitefiles.Edit, urls []URLChange, by By, reason string, o *Override) (err error) {
 	var down []Refusal
 	var settings Settings
 	var e *evidence
 	var refused *RefusedError
 
 	down, err = takeDowns(ctx, q, edits)
-	if err != nil || len(down) == 0 {
+	if err != nil {
+		goto end
+	}
+	for _, u := range urls {
+		// A file that moved is deleted at its old place, but nothing else is.
+		down = slices.DeleteFunc(down, func(r Refusal) bool { return r.Path == u.Path })
+		if !u.Redirected {
+			down = append(down, Refusal{Path: u.Path, From: u.From, To: u.To})
+		}
+	}
+	if len(down) == 0 {
 		goto end
 	}
 	settings, err = loadSettings(ctx, s.store)
@@ -128,10 +165,10 @@ func (s *Site) checkTakeDowns(ctx context.Context, q querier, edits []sitefiles.
 	refused = &RefusedError{Grace: settings.publishGrace()}
 	for _, r := range down {
 		r.Publication = e.publication(r.Path)
-		r.Err = r.Publication.mayEnd(time.Now(), refused.Grace)
+		r.Err = URLChange{To: r.To, Publication: r.Publication}.mayHappen(time.Now(), refused.Grace)
 		if r.Err != nil && o != nil && slices.Contains(o.Pages, r.Path) {
 			r.Err = nil
-			if by.Source.Kind != SourceCommandLine || strings.TrimSpace(reason) == "" {
+			if !slices.Contains(o.counts(by, reason), r.Path) {
 				r.Err = ErrOverrideRefused
 			}
 		}

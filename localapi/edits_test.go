@@ -1,8 +1,10 @@
 package localapi
 
 import (
+	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -224,6 +226,75 @@ func TestTakeDowns(t *testing.T) {
 	e.want(e.with("DELETE", path, "", "If-Match", etag), 409, CodePublicationUnknown)
 	if e.read("content/draft.md") == "" {
 		t.Error("the page was deleted")
+	}
+}
+
+func TestURLChanges(t *testing.T) {
+	_, err := exec.LookPath("hugo")
+	if err != nil {
+		t.Skip("Hugo is not installed")
+	}
+	e, _ := newEditable(t)
+	path, etag := e.page("Old")
+	const move = `{"fields": {"slug": "new"}}`
+	// Which version it is comes before what happens to the URL.
+	e.want(e.with("PATCH", path, move, "If-Match", `"other"`), 412, CodePageChanged)
+	got := e.with("PATCH", path, move, "If-Match", etag)
+	e.want(got, 409, CodeURLWouldChange)
+	pages, _ := detail(got, "refused_pages").([]any)
+	if len(pages) != 1 {
+		t.Fatalf("refused: %s", got.text)
+	}
+	if p := pages[0].(object); p["old_url"] != "/old/" || p["new_url"] != "/new/" || p["path"] != "content/old.md" || p["code"] != CodeURLWouldChange || p["first_published"] == nil {
+		t.Errorf("refused: %s", got.text)
+	}
+	got = e.with("PATCH", path, `{"fields": {"expiryDate": "2020-01-01"}, "redirect": true}`, "If-Match", etag)
+	e.want(got, 409, CodeWasPublished)
+	if p := detail(got, "refused_pages").([]any)[0].(object); p["old_url"] != "/old/" || p["new_url"] != nil {
+		t.Errorf("expired: %s", got.text)
+	}
+	got = e.with("PATCH", path, `{"fields": {"slug": "recent"}, "redirect": true}`, "If-Match", etag)
+	e.want(got, 409, CodeURLTaken)
+	if detail(got, "taken_by") != "content/recent.md" || detail(got, "url") != "/recent/" || detail(got, "path") != "content/old.md" {
+		t.Errorf("taken: %s", got.text)
+	}
+	got = e.with("PATCH", path, `{"fields": {"slug": "new"}, "redirect": true}`, "If-Match", etag)
+	e.want(got, 200, "")
+	if !strings.Contains(got.text, `"redirects":[{"from":"/old/","to":"/new/"}]`) || !strings.Contains(e.read("content/old.md"), "- /old/") {
+		t.Errorf("redirect: %s", got.text)
+	}
+
+	// Long after, an undo would break the newer URL.
+	site, err := e.shelf.find("ice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = site.engine.DB().ExecContext(t.Context(), `UPDATE changes SET saved_at = '2020-01-01T00:00:00Z'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := got.json["change"]
+	e.want(e.with("POST", "/sites/ice/changes", fmt.Sprintf(`{"undo": %v}`, change)), 409, CodeURLWouldChange)
+	e.want(e.with("POST", "/sites/ice/plans", fmt.Sprintf(`{"kind": "undo", "change": %v}`, change)), 409, CodeURLWouldChange)
+	plan := e.with("POST", "/sites/ice/plans", fmt.Sprintf(`{"kind": "undo", "change": %v, "redirect": true}`, change))
+	e.want(plan, 201, "")
+	if !strings.Contains(plan.text, `"redirects":[{"from":"/new/","to":"/old/"}]`) {
+		t.Errorf("the plan: %s", plan.text)
+	}
+	done := e.with("POST", "/sites/ice/changes", fmt.Sprintf(`{"plan": %q}`, plan.json["id"]))
+	e.want(done, 201, "")
+	if text := e.read("content/old.md"); !strings.Contains(text, "- /new/") || strings.Contains(text, "slug") {
+		t.Errorf("undone:\n%s", text)
+	}
+	// And the same without a plan.
+	_, err = site.engine.DB().ExecContext(t.Context(), `UPDATE changes SET saved_at = '2020-01-01T00:00:00Z'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := e.with("POST", "/sites/ice/changes", fmt.Sprintf(`{"undo": %v, "redirect": true}`, done.json["id"]))
+	e.want(again, 201, "")
+	if text := e.read("content/old.md"); !strings.Contains(text, "- /old/") || !strings.Contains(text, "slug: new") || strings.Contains(text, "- /new/") {
+		t.Errorf("done again:\n%s", text)
 	}
 }
 
