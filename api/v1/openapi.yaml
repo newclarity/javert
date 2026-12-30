@@ -2615,7 +2615,9 @@ components:
         step:
           type: string
           enum: [build, commit, check, push, deploy]
-          description: The last one that began.
+          description: |
+            The last one that began. If `state` is `done` and this is still `build`, there
+            was nothing to publish: the branch had everything already.
         reason:
           type: [string, "null"]
           enum: [build_failed, no_repository, no_remote, no_branch, repository_busy, deploy_branch_unknown, behind, no_identity, sign_in_failed, unreachable, commit_failed, check_failed, push_failed, deploy_failed, changed_meanwhile, stopped, failed, null]
@@ -2651,7 +2653,8 @@ components:
           description: |
             After a push, Javert looks at a few of the changed pages on the live site for
             about ten minutes. That goes on while `state` is `done` already.
-            - `none`: it does not look, or not yet.
+            - `none`: it does not look, or not yet. With `JAVERT_LIVE_CHECK=off` it never
+              does.
             - `waiting`: it has not seen the changes so far. Ask again now and then.
             - `seen`: `live` is true.
             - `unconfirmed`: it stopped looking. That need not mean that anything is wrong.

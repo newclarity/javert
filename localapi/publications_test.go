@@ -122,3 +122,36 @@ func idOf(t *testing.T, item any) string {
 	}
 	return string(data)
 }
+
+// TestNoLookAtTheLiveSite publishes with and without NoLiveCheck. The site's
+// address is one that no name server knows, and the first look comes only after
+// the test.
+func TestNoLookAtTheLiveSite(t *testing.T) {
+	_, err := exec.LookPath("hugo")
+	if err != nil {
+		t.Skip("Hugo is not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for off, want := range map[bool]string{true: "none", false: "waiting"} {
+		s := startWith(t, Args{Folder: newTestFolder(t), NoLiveCheck: off})
+		online(t, s.addSite("ice", map[string]string{"hugo.yaml": "baseURL: https://ice.test/\n", "layouts/all.html": "{{ .Content }}", "content/a.md": "---\ntitle: A\n---\n"}))
+		p := s.pair(s.newCode(), extension)
+		p.waitFor("ice", ready)
+		page := p.do("GET", "/sites/ice/pages/1")
+		p.want(p.with("PATCH", "/sites/ice/pages/1", `{"body": "A text that was not there before.\n"}`, "If-Match", page.Header.Get("ETag")), 200, "")
+		r := p.published(p.publish("{}"))
+		if r.json["state"] != "done" || r.json["pushed"] != true || r.json["live_check"] != want || r.json["live"] != false {
+			t.Errorf("NoLiveCheck %v: %s", off, r.text)
+		}
+		// The GUI tells by the step that there was nothing to publish.
+		if r.json["step"] != "push" {
+			t.Errorf("after a push: %s", r.text)
+		}
+		r = p.published(p.publish("{}"))
+		if r.json["state"] != "done" || r.json["step"] != "build" || r.json["live_check"] != "none" {
+			t.Errorf("nothing to publish: %s", r.text)
+		}
+		s.stop()
+	}
+}

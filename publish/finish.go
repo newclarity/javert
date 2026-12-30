@@ -21,6 +21,8 @@ func (j *job) finish(ctx context.Context, at func(Step)) (message string, err er
 		}
 	}
 	if j.settings.Deploy == "" && j.commit == j.remoted {
+		// No step after the build has begun, which is how a client can tell; see
+		// the API document.
 		j.pushed = new(true)
 		message = "There is nothing to publish: the branch " + j.deploy + " on " + j.remote + " has everything already."
 		goto end

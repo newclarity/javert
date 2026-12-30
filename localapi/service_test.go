@@ -94,9 +94,18 @@ func freePorts(t *testing.T, n int) (ports []int) {
 
 func startService(t *testing.T, folder *userstate.Folder) *testService {
 	t.Helper()
+	return startWith(t, Args{Folder: folder})
+}
+
+// startWith is startService with more to say. The logger and the ports are
+// filled in.
+func startWith(t *testing.T, args Args) *testService {
+	t.Helper()
+	folder := args.Folder
 	s := &testService{t: t, folder: folder, list: sitelist.NewList(folder), logged: &logBuffer{}, answered: map[string]bool{}}
 	var err error
-	s.Service, err = Start(Args{Folder: folder, Logger: slog.New(slog.NewTextHandler(s.logged, nil)), Ports: freePorts(t, 3)})
+	args.Logger, args.Ports = slog.New(slog.NewTextHandler(s.logged, nil)), freePorts(t, 3)
+	s.Service, err = Start(args)
 	if err != nil {
 		t.Fatal(err)
 	}

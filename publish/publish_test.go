@@ -229,7 +229,8 @@ func TestPushesOnlyWhatJavertChanged(t *testing.T) {
 			}
 			// Again, with nothing new.
 			p = f.succeeds(Confirmation{})
-			if !strings.Contains(p.Message, "nothing to publish") {
+			// The GUI relies on the step; see the API document.
+			if !strings.Contains(p.Message, "nothing to publish") || p.Step != StepBuild {
 				t.Errorf("%+v", p)
 			}
 		})
