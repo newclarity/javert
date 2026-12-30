@@ -46,6 +46,8 @@ type openSite struct {
 	// hugo limits how many run at once. It is shared by all sites.
 	hugo chan struct{}
 
+	gitCache localgit.Cache
+
 	// life ends when the site is closed.
 	life context.Context
 	end  context.CancelFunc
@@ -172,6 +174,38 @@ func (s *openSite) learnURLs(site *engine.Site) {
 end:
 }
 
+// catchUp asks Hugo for the URLs if they were forgotten, as after a command
+// changed the site or loaded it. It waits for nothing: if the site is busy, the
+// next time is soon enough.
+func (s *openSite) catchUp() {
+	var site *engine.Site
+	var reason string
+	var err error
+
+	if !s.loading.TryLock() {
+		goto end
+	}
+	defer s.loading.Unlock()
+	if !s.asking.TryLock() {
+		goto end
+	}
+	s.asking.Unlock()
+	s.mu.Lock()
+	site = s.engine
+	if s.closed {
+		site = nil
+	}
+	s.mu.Unlock()
+	if site == nil {
+		goto end
+	}
+	err = site.DB().QueryRowContext(s.life, `SELECT urls_error FROM site`).Scan(&reason)
+	if err == nil && reason == engine.URLsNotAsked {
+		s.tasks.Go(func() { s.learnURLs(site) })
+	}
+end:
+}
+
 func urlsKnown(ctx context.Context, site *engine.Site) (known bool, err error) {
 	err = sitequery.Snapshot(ctx, site.DB(), func(q sitequery.Querier) (err error) {
 		var detail sitequery.SiteDetail
@@ -191,7 +225,7 @@ func (s *openSite) status() (state State, failure error) {
 
 // git returns what knows the Git repository of the site.
 func (s *openSite) git() localgit.Source {
-	return localgit.Source{Dir: s.listed.Folder}
+	return localgit.Source{Dir: s.listed.Folder, Cache: &s.gitCache}
 }
 
 // read calls do with the site's database as it is now. It never waits for a

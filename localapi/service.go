@@ -211,6 +211,7 @@ func (s *Service) Run(ctx context.Context) (err error) {
 		select {
 		case <-ticker.C:
 			s.syncSites()
+			s.catchUp()
 		case err = <-served:
 			goto end
 		case <-ctx.Done():
@@ -246,6 +247,13 @@ func (s *Service) syncSites() {
 	err := s.shelf.sync()
 	if err != nil {
 		s.log.Error("the list of sites was not read", "error", err)
+	}
+}
+
+// catchUp notices sites that a command changed.
+func (s *Service) catchUp() {
+	for _, site := range s.shelf.sites() {
+		site.catchUp()
 	}
 }
 

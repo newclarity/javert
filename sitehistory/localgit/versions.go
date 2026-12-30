@@ -50,7 +50,7 @@ func (s Source) Versions(ctx context.Context, wanted func(sitefiles.Path) bool, 
 		// Without commits nothing was ever published from here.
 		goto end
 	}
-	changes, err = s.log(ctx)
+	changes, err = s.cachedLog(ctx, shallow)
 	if err != nil {
 		goto end
 	}

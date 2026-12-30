@@ -194,3 +194,31 @@ func TestWriteBeforeTheSiteIsLoaded(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 }
+
+// TestServiceNoticesACommand loads the site from another program, which makes
+// the URLs unknown, and waits for the service to ask Hugo again.
+func TestServiceNoticesACommand(t *testing.T) {
+	p, site := openIce(t)
+	reason := func() string { return p.do("GET", "/sites/ice").json["urls_error"].(string) }
+	settled := func(when string) {
+		for end := time.Now().Add(30 * time.Second); reason() == engine.URLsNotAsked; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: Hugo was not asked", when)
+			}
+		}
+	}
+	settled("at first")
+	database, err := site.database()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := engine.Open(t.Context(), engine.Options{Store: site.store, Database: database})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = errors.Join(command.Load(t.Context(), engine.Refuse), command.Close())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled("after the command")
+}

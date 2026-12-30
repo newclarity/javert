@@ -92,7 +92,7 @@ func (s *Site) rebuild(ctx context.Context, tx *sql.Tx) (err error) {
 		goto end
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE site SET loaded = 1, revision = ?, title = ?, base_url = ?, permalinks = ?, warnings = ?, urls_error = ?`,
-		string(l.revision()), l.config.Title, l.config.BaseURL, l.config.Permalinks, string(warnings), urlsNotLoaded)
+		string(l.revision()), l.config.Title, l.config.BaseURL, l.config.Permalinks, string(warnings), URLsNotAsked)
 end:
 	if err != nil {
 		err = NewErr(ErrLoading, err)

@@ -260,8 +260,8 @@ func (s *Store) rollBack() (err error) {
 
 	data, err = s.root.ReadFile(journalFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		// Files staged for a save that never began.
-		err = s.root.RemoveAll(stagedDir)
+		// What was written for a save that never began.
+		err = errors.Join(s.root.RemoveAll(stagedDir), s.root.RemoveAll(scratchFile))
 		goto end
 	}
 	if err != nil {

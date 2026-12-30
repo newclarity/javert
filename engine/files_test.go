@@ -289,3 +289,77 @@ func TestTakeDowns(t *testing.T) {
 		check(t, ts.CheckTakeDowns(t.Context(), ts.removal("content/a.md"), bob, "", nil), map[sitefiles.Path]error{"content/a.md": ErrPublicationUnknown})
 	})
 }
+
+// TestErase looks for the text of an erased page in every byte that Javert
+// keeps.
+func TestErase(t *testing.T) {
+	const secret, other = "NobodyMayReadThis", "EverybodyMayReadThat"
+	ts, r := newGitSite(t, map[string]string{
+		"hugo.yaml":                "",
+		"content/gone/index.md":    "---\ntitle: Title " + secret + "\n---\nText " + secret + "\n",
+		"content/gone/picture.png": "\x00" + secret,
+		"content/stays.md":         "---\ntitle: Stays\n---\n" + other + "\n",
+	})
+	r.Commit(time.Hour)
+	ts.mustSave(setField, "content/gone/index.md", "summary", `"More `+secret+`"`)
+	kept := ts.mustSave(setField, "content/stays.md", "summary", `"`+other+`"`)
+	saved, err := ts.Save(t.Context(), Request{By: ann, Message: "Delete", Reason: "The law", Base: Base{Revision: ts.revision()},
+		Files: ts.removal("content/gone/index.md", "content/gone/picture.png")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.exec(`INSERT INTO plans (id, kind, summary, created_at, expires_at, made_from) VALUES ('p', 'x', 'x', 'x', 'x', 'x')`)
+	ts.exec(`INSERT INTO plan_files (plan_id, path, before) VALUES ('p', 'content/gone/index.md', ?)`, secret)
+	raw := func() (text string) {
+		names, err := filepath.Glob(string(ts.db) + "*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			data, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text += string(data)
+		}
+		state, err := fs.Glob(os.DirFS(ts.dir), ".javert/*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range append(state, "javert.yaml") {
+			data, err := os.ReadFile(filepath.Join(ts.dir, name))
+			if err == nil {
+				text += string(data)
+			}
+		}
+		return text
+	}
+	if !strings.Contains(raw(), secret) {
+		t.Fatal("this test looks in the wrong place")
+	}
+	// As a save that stopped before it began would leave it.
+	ts.write(".javert/scratch", secret)
+	ts.write(".javert/staged/0", secret)
+	err = ts.Erase(t.Context(), func(file sitefiles.Path) bool { return strings.HasPrefix(string(file), "content/gone/") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := raw(); strings.Contains(text, secret) || !strings.Contains(text, other) {
+		t.Error("the text of the page is still there, or that of another is not")
+	}
+	history, err := ts.History(t.Context())
+	if err != nil || len(history) != 3 || !history[0].Erased || history[0].Reason != "The law" || history[1].Erased || !history[2].Erased || len(history[0].Files) != 2 {
+		t.Errorf("%+v, %v", history, err)
+	}
+	_, err = ts.Undo(t.Context(), saved.ID, UndoRequest{By: ann})
+	if !errors.Is(err, ErrErased) {
+		t.Errorf("undoing it: %v", err)
+	}
+	_, err = ts.Undo(t.Context(), kept.ID, UndoRequest{By: ann})
+	if err != nil {
+		t.Errorf("undoing another change: %v", err)
+	}
+	// That it was live is still known without Git.
+	ts.history = nil
+	ts.wantPublished("content/gone/index.md", PublishedOnce, 0, false)
+}

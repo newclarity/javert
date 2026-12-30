@@ -23,6 +23,8 @@ type Source struct {
 	Dir dt.DirPath
 	// Git is the program to run, by default the git in the PATH.
 	Git dt.Filepath
+	// Cache makes asking again faster, if it is not nil.
+	Cache *Cache
 }
 
 // misleading are the environment variables that would make Git look at

@@ -27,6 +27,14 @@ func New(t *testing.T, dir string) (r Repo) {
 	return r
 }
 
+// NewBare makes a repository without files, to push to.
+func NewBare(t *testing.T) (r Repo) {
+	t.Helper()
+	r = Repo{t: t, Dir: filepath.Join(t.TempDir(), "remote.git")}
+	run(t, "", nil, "init", "-q", "--bare", "-b", "main", r.Dir)
+	return r
+}
+
 // Clone copies a repository, with all of its history, and forgets where it
 // came from.
 func Clone(t *testing.T, from string, args ...string) (r Repo) {

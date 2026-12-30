@@ -9,8 +9,8 @@ import (
 	"github.com/newclarity/javert/siteurls"
 )
 
-// urlsNotLoaded is why the URLs are unknown until LoadURLs is called.
-const urlsNotLoaded = "Hugo has not been asked since the site was last loaded or saved"
+// URLsNotAsked is why the URLs are unknown until LoadURLs is called.
+const URLsNotAsked = "Hugo has not been asked since the site was last loaded or saved"
 
 // LoadURLs asks Hugo for its pages and puts them in hugo_pages, and the URLs
 // of the terms in terms.url. It takes as long as Hugo does, and others can use the database meanwhile. If

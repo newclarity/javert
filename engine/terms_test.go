@@ -290,7 +290,7 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 			t.Errorf("%s: the reason is %q, want %q", name, got, reason)
 		}
 	}
-	check("after loading", "none", urlsNotLoaded)
+	check("after loading", "none", URLsNotAsked)
 	err := ts.LoadURLs(t.Context())
 	if !errors.Is(err, siteurls.ErrUnknown) {
 		t.Errorf("no source: %v", err)
@@ -330,7 +330,7 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 		t.Errorf("an unsaved edit was lost: %v", err)
 	}
 	ts.mustSave("")
-	check("after a save", "none", urlsNotLoaded)
+	check("after a save", "none", URLsNotAsked)
 
 	err = ts.LoadURLs(t.Context())
 	if err != nil {
@@ -352,7 +352,7 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 	if !errors.Is(err, ErrStale) {
 		t.Errorf("saved meanwhile: %v", err)
 	}
-	check("saved meanwhile", "none", urlsNotLoaded)
+	check("saved meanwhile", "none", URLsNotAsked)
 }
 
 // TestDatabaseOfAnOlderVersion checks that it is refused and left alone, since
