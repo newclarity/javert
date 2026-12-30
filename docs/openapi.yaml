@@ -1,0 +1,1012 @@
+openapi: 3.1.1
+info:
+  title: Javert's local service
+  version: "1"
+  summary: Lets a paired program on this computer ask about the user's Hugo sites.
+  description: |
+    `javert serve` runs this service on the user's own computer. A browser
+    extension, or another program of the user's, pairs with it once and can then
+    ask it about the user's Hugo sites. So far everything about a site can only be
+    read.
+
+    [api.md](api.md) describes what this document cannot: how a client finds the
+    port, the steps of pairing, and how to check the service's proof.
+
+    ## Rules for every request
+
+    - The `Host` header must be exactly `127.0.0.1` and the service's port.
+      Anything else, `localhost` included, gets a 421.
+    - The token goes in the `Authorization` header and nowhere else. Cookies are
+      ignored. A token in the query is refused like any unknown parameter.
+    - `POST`, `PUT`, `PATCH` and `DELETE` need an `Origin` header with the origin
+      that was paired. Browsers send it. On `GET` it may be missing, since browsers
+      leave it out of some, but if it is there it must be the right one. Anything
+      else gets a 403.
+    - An unknown parameter, one that is there twice, and an empty one get a 400.
+    - Bodies are JSON, at most 16 KiB, and may not have members that are not
+      described here.
+
+    ## What holds for every reply
+
+    - It has `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. The
+      exceptions are requests that are not valid HTTP, or have over 16 KiB of
+      headers: these are refused in plain text.
+    - It never has an `Access-Control-…` header, so no web page can read it. An
+      extension can if its manifest has the host permission `http://127.0.0.1/*`.
+    - An error is a problem as in RFC 9457. A program should look at its `code`; the
+      texts may change. Texts never name a folder outside the site, and paths in the
+      site are relative to its root.
+    - A URL that is not described here gets a 404 with the code `not_found`. A
+      method that is not described for its URL gets a 405 with the code
+      `method_not_allowed` and an `Allow` header.
+    - `GET` never changes a site or its database, and never reads the site's files
+      again.
+    - A later version may add members to a reply, so a client should ignore those it
+      does not know.
+
+    412 (the page changed meanwhile) and 428 (the version is missing) are reserved
+    for requests that save.
+servers:
+  - url: http://127.0.0.1:{port}/api/v1
+    description: The first of these ports that was free when the service started.
+    variables:
+      port:
+        default: "47811"
+        enum: ["47811", "47812", "47813", "47814", "47815", "47816", "47817", "47818", "47819", "47820"]
+security:
+  - token: []
+tags:
+  - name: Pairing
+    description: Letting a client in. The steps are in [api.md](api.md).
+  - name: Sites
+    description: The Hugo sites that the user added.
+  - name: Pages
+    description: The content files of a site.
+  - name: Terms
+    description: The taxonomies of a site, and the terms in them.
+
+paths:
+  /identity:
+    get:
+      operationId: proveIdentity
+      tags: [Pairing]
+      summary: Prove that this is the program a pairing was made with
+      description: |
+        Needs no token, since a client should not send its token before it has
+        checked the proof. [api.md](api.md) says how to check it.
+      security: []
+      parameters:
+        - name: pairing
+          in: query
+          required: true
+          description: The id of the pairing.
+          schema: {type: string}
+        - name: challenge
+          in: query
+          required: true
+          description: New and random each time. 32 random bytes in base64url do well.
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{22,128}$"}
+      responses:
+        "200":
+          description: The proof.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Proof"}
+              example: {proof: ICFjXqhTaTxVjxQVOQUv24vJ4trA6xA-3ju_FI54HYI}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /pairings:
+    post:
+      operationId: pair
+      tags: [Pairing]
+      summary: Trade a code for a token
+      description: |
+        Needs no token. The `Origin` header is required, and the pairing belongs to
+        that origin from then on. It must be that of an extension
+        (`chrome-extension://`, `moz-extension://` or `safari-web-extension://`), or
+        the service's own for a code from `POST /pairing-codes`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PairingRequest"}
+            example: {code: 3-K7Q-F9M-2PX, name: Chrome on my laptop}
+      responses:
+        "201":
+          description: The new pairing. The token and the secret are never shown again.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NewPairing"}
+              example:
+                id: gq4weihbd5yti5ir
+                token: ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8
+                secret: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403":
+          description: |
+            `origin_refused`: the origin is missing, or is not one that can be paired.
+            `pairing_refused`: the code is wrong, used or too old. The service's log
+            says which.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [origin_refused, pairing_refused]}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+    get:
+      operationId: listPairings
+      tags: [Pairing]
+      summary: List the pairings
+      responses:
+        "200":
+          description: All pairings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/Pairing"}
+              example:
+                items:
+                  - id: gq4weihbd5yti5ir
+                    name: Chrome on my laptop
+                    origin: chrome-extension://abcdefghijklmnopabcdefghijklmnop
+                    created: "2026-12-30T05:00:13Z"
+                    used: true
+                    temporary: false
+                    you: true
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /pairings/{id}:
+    delete:
+      operationId: removePairing
+      tags: [Pairing]
+      summary: End a pairing
+      description: It ends at once. A client may end its own.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of the pairing.
+          schema: {type: string}
+      responses:
+        "204":
+          description: The pairing is gone.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /pairing-codes:
+    post:
+      operationId: newPairingCode
+      tags: [Pairing]
+      summary: Get a code for one of the service's own pages
+      description: |
+        It has no body. [api.md](api.md) says how the code is used. There are no such
+        pages yet.
+      responses:
+        "201":
+          description: The code. It works for one minute, and only from the service's own origin.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PairingCode"}
+              example: {code: 3-NKC-32N-PCE, expires: "2026-12-30T05:07:48Z"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites:
+    get:
+      operationId: listSites
+      tags: [Sites]
+      summary: List the sites
+      description: |
+        These are the sites that were added with `javert site add`. The service
+        notices within a second that one was added or removed.
+      responses:
+        "200":
+          description: All sites.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/SiteSummary"}
+              example:
+                items:
+                  - {name: example.com, state: ready, title: Example, base_url: https://example.com/}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: getSite
+      tags: [Sites]
+      summary: Get one site
+      responses:
+        "200": {$ref: "#/components/responses/Site"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/loads:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    post:
+      operationId: loadSite
+      tags: [Sites]
+      summary: Read the site's files again
+      description: |
+        It has no body. If the database has edits that are not in the files yet, it
+        keeps them, reads nothing, and replies with a 409.
+      responses:
+        "200": {$ref: "#/components/responses/Site"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The database has edits that are not in the files yet.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [unsaved_edits]}
+                      details:
+                        properties:
+                          files: {type: integer, minimum: 0, description: How many files have edits.}
+                          conflicts: {type: integer, minimum: 0, description: How many of the edits conflict with a change in the files.}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "422":
+          description: The site's files cannot be loaded; `detail` says why.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [site_unreadable]}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/taxonomies:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listTaxonomies
+      tags: [Terms]
+      summary: List the site's taxonomies
+      responses:
+        "200":
+          description: All taxonomies, by language.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/Taxonomy"}
+              example:
+                items:
+                  - {language: en, name: flavours, singular: flavour, terms: 7}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/types:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listTypes
+      tags: [Pages]
+      summary: List the types of the site's regular pages
+      description: Only pages of kind `page` count.
+      responses:
+        "200":
+          description: All types.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/TypeCount"}
+              example:
+                items:
+                  - {type: ice, current_pages: 28, archived_pages: 4}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/pages:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listPages
+      tags: [Pages]
+      summary: List content files
+      parameters:
+        - name: kind
+          in: query
+          description: |
+            Hugo's kind; or `resource`, a content file inside another page's folder.
+            Without it, all are listed.
+          schema: {$ref: "#/components/schemas/Kind"}
+        - name: type
+          in: query
+          description: "Hugo's type: `type` in the front matter, or else the section, or else `page`."
+          schema: {type: string}
+        - name: section
+          in: query
+          description: The first folder of the page.
+          schema: {type: string}
+        - $ref: "#/components/parameters/language"
+        - name: term
+          in: query
+          description: The id of a term that the page has.
+          schema: {$ref: "#/components/schemas/Id"}
+        - name: archived
+          in: query
+          description: Only pages that are archived, or only those that are not.
+          schema: {type: boolean}
+        - name: draft
+          in: query
+          description: Only drafts, or only pages that are not.
+          schema: {type: boolean}
+        - name: q
+          in: query
+          description: |
+            Words that must all be in the title, in any order, anywhere in a word.
+            Upper and lower case count as the same only for A to Z.
+          schema: {type: string}
+        - name: sort
+          in: query
+          description: |
+            What to sort by, with a dash in front for the reverse. Entries without a
+            value come last either way.
+          schema:
+            type: string
+            enum: [date, -date, lastmod, -lastmod, title, -title, path, -path]
+            default: -date
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: One part of the list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, items]
+                properties:
+                  total: {$ref: "#/components/schemas/Total"}
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/Page"}
+              example:
+                total: 38
+                items:
+                  - id: 18
+                    path: content/ice/cream.md
+                    language: en
+                    kind: page
+                    section: ice
+                    type: ice
+                    slug: cream
+                    title: Cream
+                    date: "2023-10-11T22:58:57Z"
+                    lastmod: null
+                    description: null
+                    draft: false
+                    archived: false
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/pages/{id}:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the page.
+        schema: {$ref: "#/components/schemas/Id"}
+    get:
+      operationId: getPage
+      tags: [Pages]
+      summary: Get one content file, whole
+      description: The URL of a page is not given, as Javert does not know it.
+      responses:
+        "200":
+          description: The page.
+          headers:
+            ETag:
+              description: The page's `version`, in quotes.
+              required: true
+              schema: {type: string, pattern: '^"[^"]+"$'}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PageDetail"}
+              example:
+                id: 18
+                path: content/ice/cream.md
+                language: en
+                kind: page
+                section: ice
+                type: ice
+                slug: cream
+                title: Cream
+                date: "2023-10-11T22:58:57Z"
+                lastmod: null
+                description: null
+                draft: false
+                archived: false
+                format: yaml
+                version: 78769855eb35
+                fields: {title: Cream, date: "2023-10-11T22:58:57Z", rating: 5}
+                terms:
+                  flavours:
+                    - {id: 1, slug: mint, name: Fresh Mint, label: mint}
+                  moods: []
+                body: |
+                  Text.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/terms:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listTerms
+      tags: [Terms]
+      summary: List the terms of all taxonomies
+      parameters:
+        - name: taxonomy
+          in: query
+          description: Name of a taxonomy.
+          schema: {type: string}
+        - $ref: "#/components/parameters/language"
+        - name: q
+          in: query
+          description: |
+            Words that must all be in the name, in any order, anywhere in a word.
+            Upper and lower case count as the same only for A to Z.
+          schema: {type: string}
+        - name: sort
+          in: query
+          description: What to sort by, with a dash in front for the reverse.
+          schema:
+            type: string
+            enum: [name, -name, slug, -slug, current_pages, -current_pages, archived_pages, -archived_pages]
+            default: name
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: One part of the list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, items]
+                properties:
+                  total: {$ref: "#/components/schemas/Total"}
+                  items:
+                    type: array
+                    items: {$ref: "#/components/schemas/Term"}
+              example:
+                total: 7
+                items:
+                  - id: 1
+                    language: en
+                    taxonomy: flavours
+                    slug: mint
+                    name: Fresh Mint
+                    url: /flavours/mint/
+                    same_url: 0
+                    current_pages: 12
+                    archived_pages: 3
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/terms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the term.
+        schema: {$ref: "#/components/schemas/Id"}
+    get:
+      operationId: getTerm
+      tags: [Terms]
+      summary: Get one term
+      responses:
+        "200":
+          description: The term.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TermDetail"}
+              example:
+                id: 1
+                language: en
+                taxonomy: flavours
+                slug: mint
+                name: Fresh Mint
+                url: /flavours/mint/
+                same_url: 0
+                current_pages: 12
+                archived_pages: 3
+                page_id: null
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      description: The token of a pairing, from `POST /pairings`.
+
+  parameters:
+    site:
+      name: site
+      in: path
+      required: true
+      description: The site's name in the list of sites.
+      schema: {type: string}
+    language:
+      name: language
+      in: query
+      description: Name of a language.
+      schema: {type: string}
+    limit:
+      name: limit
+      in: query
+      description: How many entries to give.
+      schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+    offset:
+      name: offset
+      in: query
+      description: How many entries to skip.
+      schema: {type: integer, minimum: 0, maximum: 2147483647, default: 0}
+
+  responses:
+    Site:
+      description: The site.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Site"}
+          example:
+            name: example.com
+            state: ready
+            load_error: ""
+            unsaved_edits: false
+            title: Example
+            base_url: https://example.com/
+            languages:
+              - {name: en, default: true}
+            taxonomies:
+              - {language: en, name: flavours, singular: flavour, terms: 7}
+            revision: e6bbffc019e4
+            warnings: []
+            problems:
+              - {path: content/broken.md, message: the front matter has no end}
+            urls_error: ""
+    BadRequest:
+      description: |
+        `bad_request`: a parameter or the body is not valid.
+        `unknown_parameter`: there is no such parameter here.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [bad_request, unknown_parameter]}
+                  details:
+                    properties:
+                      parameter: {type: string, description: The parameter that is wrong.}
+                      member: {type: string, description: The member of the body that is wrong.}
+                      allowed:
+                        type: array
+                        items: {type: string}
+                        description: The parameters there are, or what `sort` can be.
+          example:
+            type: https://javert.app/problems/unknown_parameter
+            title: The request has a parameter that does not exist here
+            status: 400
+            code: unknown_parameter
+            details: {parameter: colour, allowed: [sort, limit, offset]}
+    Unauthorized:
+      description: The token is missing, or belongs to no pairing.
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema: {type: string, enum: [Bearer]}
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [unauthorized]}
+    OriginRefused:
+      description: The origin is missing, or not the one that was paired.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [origin_refused]}
+    NotFound:
+      description: There is no such site, page, term or pairing.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [not_found]}
+    TooLarge:
+      description: The body is over the limit.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [too_large]}
+                  details:
+                    properties:
+                      limit: {type: integer, description: The limit in bytes.}
+    WrongHost:
+      description: The `Host` header is not the service's.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [wrong_host]}
+    Internal:
+      description: Something went wrong in Javert; its log says what.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [internal]}
+    SiteNotReady:
+      description: The site was never loaded; its `load_error` says why, if it failed.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - properties:
+                  code: {enum: [site_not_ready]}
+                  details:
+                    properties:
+                      state: {$ref: "#/components/schemas/State"}
+
+  schemas:
+    Problem:
+      description: An error, as in RFC 9457, with the members `code` and `details` added.
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+          pattern: ^https://javert\.app/problems/[a-z_]+$
+          description: Its last part is the code.
+        title: {type: string, description: What all problems with this code have in common.}
+        status: {type: integer, description: The HTTP status.}
+        detail: {type: string, description: More about this one. Left out if there is nothing to say.}
+        code: {$ref: "#/components/schemas/ProblemCode"}
+        details:
+          type: object
+          description: What a program may want to know. Left out if there is nothing to say.
+    ProblemCode:
+      type: string
+      description: What a program should look at.
+      enum:
+        - bad_request
+        - unknown_parameter
+        - unauthorized
+        - origin_refused
+        - pairing_refused
+        - not_found
+        - method_not_allowed
+        - unsaved_edits
+        - too_large
+        - wrong_host
+        - site_unreadable
+        - internal
+        - site_not_ready
+    Id:
+      type: integer
+      format: int64
+      description: |
+        A whole number from Javert's own database for the site. It is not in the
+        site's files or URLs. It stays the same as long as that database does, and can
+        change if the database is deleted and made again.
+    Total:
+      type: integer
+      minimum: 0
+      description: How many entries there are in all parts of the list.
+    Proof:
+      type: object
+      required: [proof]
+      properties:
+        proof: {type: string, pattern: "^[A-Za-z0-9_-]{43}$"}
+    PairingRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          description: |
+            The code that the user was shown. It may be in lower case and without the
+            dashes, except the first.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: What `javert pair list` shows. It may not be blank or have control characters.
+    NewPairing:
+      type: object
+      required: [id, token, secret]
+      properties:
+        id: {type: string}
+        token: {type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: 32 random bytes in base64url.}
+        secret: {type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: "32 random bytes in base64url, to check proofs with."}
+    Pairing:
+      type: object
+      required: [id, name, origin, created, used, temporary, you]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        origin: {type: string}
+        created: {type: string, format: date-time}
+        used: {type: boolean, description: Whether the token was ever used.}
+        temporary: {type: boolean, description: Whether it is one of the service's own pages.}
+        you: {type: boolean, description: Whether it is the pairing that asks.}
+    PairingCode:
+      type: object
+      required: [code, expires]
+      properties:
+        code: {type: string}
+        expires: {type: string, format: date-time}
+    State:
+      type: string
+      enum: [loading, ready, failed]
+      description: |
+        - `loading` until the site is first loaded after the service starts, or after
+          it is added;
+        - `ready` once it can be used;
+        - `failed` if there is no database to use.
+    SiteSummary:
+      type: object
+      required: [name, state, title, base_url]
+      properties:
+        name: {type: string}
+        state: {$ref: "#/components/schemas/State"}
+        title: {type: [string, "null"], description: Null unless the site is ready.}
+        base_url: {type: [string, "null"], description: Null unless the site is ready.}
+    Site:
+      type: object
+      description: Only the required members are there if the site is not ready.
+      required: [name, state, load_error, unsaved_edits]
+      properties:
+        name: {type: string}
+        state: {$ref: "#/components/schemas/State"}
+        load_error:
+          type: string
+          description: |
+            Why the last load failed, or empty. If the state is still `ready`, the rest
+            is as it was loaded before.
+        unsaved_edits:
+          type: boolean
+          description: |
+            Whether the last load was refused because the database has edits that are
+            not in the files yet.
+        title: {type: string}
+        base_url: {type: string}
+        languages:
+          type: array
+          items: {$ref: "#/components/schemas/Language"}
+        taxonomies:
+          type: array
+          items: {$ref: "#/components/schemas/Taxonomy"}
+        revision: {type: string, description: "Changes whenever any file of the site does, once it is loaded."}
+        warnings:
+          type: array
+          items: {type: string}
+        problems:
+          type: array
+          description: Content files that could not be read, and were left out.
+          items: {$ref: "#/components/schemas/FileProblem"}
+        urls_error:
+          type: string
+          description: |
+            Why the URLs of terms are unknown, or empty. Hugo is asked for them after
+            each load, which takes a few seconds for a large site; until then they are
+            null.
+    Language:
+      type: object
+      required: [name, default]
+      properties:
+        name: {type: string}
+        default: {type: boolean}
+    FileProblem:
+      type: object
+      required: [path, message]
+      properties:
+        path: {type: string}
+        message: {type: string}
+    Taxonomy:
+      type: object
+      required: [language, name, singular, terms]
+      properties:
+        language: {type: string}
+        name: {type: string}
+        singular: {type: string}
+        terms: {type: integer, minimum: 0, description: How many terms it has.}
+    TypeCount:
+      type: object
+      required: [type, current_pages, archived_pages]
+      properties:
+        type: {type: string}
+        current_pages: {type: integer, minimum: 0, description: Those that are not archived.}
+        archived_pages: {type: integer, minimum: 0}
+    Kind:
+      type: string
+      enum: [home, section, taxonomy, term, page, resource]
+    Page:
+      type: object
+      required: [id, path, language, kind, section, type, slug, title, date, lastmod, description, draft, archived]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        path: {type: string, description: The file.}
+        language: {type: string}
+        kind: {$ref: "#/components/schemas/Kind"}
+        section: {type: string, description: The first folder; empty at the top.}
+        type: {type: string}
+        slug: {type: string, description: "The file's name without its extension, or its folder's."}
+        title: {type: [string, "null"], description: Null if the front matter does not have it.}
+        date: {type: [string, "null"], description: Null if the front matter does not have it.}
+        lastmod: {type: [string, "null"], description: Null if the front matter does not have it.}
+        description: {type: [string, "null"], description: Null if the front matter does not have it.}
+        draft: {type: boolean}
+        archived: {type: boolean}
+    PageDetail:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          required: [format, version, fields, terms, body]
+          properties:
+            format:
+              type: string
+              enum: [yaml, toml, json, ""]
+              description: The language of the front matter; empty if there is none.
+            version: {type: string, description: Identifies the content of the file as it was loaded.}
+            fields:
+              type: object
+              additionalProperties: true
+              description: |
+                The front matter in the order of the file, except the terms and
+                `archived: true`, which are members of their own.
+            terms:
+              type: object
+              description: |
+                Every taxonomy of the page's language, and the page's terms in the
+                page's order.
+              additionalProperties:
+                type: array
+                items: {$ref: "#/components/schemas/PageTerm"}
+            body: {type: string, description: The text after the front matter.}
+    PageTerm:
+      type: object
+      required: [id, slug, name, label]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        slug: {type: string}
+        name: {type: string, description: What Hugo shows.}
+        label: {type: string, description: How the page writes it.}
+    Term:
+      type: object
+      required: [id, language, taxonomy, slug, name, url, same_url, current_pages, archived_pages]
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        language: {type: string}
+        taxonomy: {type: string}
+        slug: {type: string}
+        name: {type: string}
+        url:
+          type: [string, "null"]
+          description: A path on the site. Null if it is not known, or if the term has no page.
+        same_url:
+          type: integer
+          minimum: 0
+          description: How many other terms have the same URL. Hugo publishes only one of them.
+        current_pages: {type: integer, minimum: 0, description: Those that are not archived.}
+        archived_pages: {type: integer, minimum: 0}
+    TermDetail:
+      allOf:
+        - $ref: "#/components/schemas/Term"
+        - type: object
+          required: [page_id]
+          properties:
+            page_id:
+              type: [integer, "null"]
+              format: int64
+              description: The id of the term's own content file. Null if it has none.

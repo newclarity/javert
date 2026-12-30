@@ -6,9 +6,10 @@
 //	go run ./examples/pairclient --code 1-K7Q-F9M-2PX --site example.com
 //
 // Without --site it lists the sites. It needs nothing from the rest of this
-// repository, as an extension could not use that either; docs/api.md is what
-// it was written from. It forgets the token when it ends, so each run needs a
-// new code, and leaves a pairing to remove with `javert pair remove`.
+// repository, as an extension could not use that either; docs/api.md and
+// docs/openapi.yaml are all one needs to write such a program. It forgets the
+// token when it ends, so each run needs a new code, and leaves a pairing to
+// remove with `javert pair remove`.
 package main
 
 import (

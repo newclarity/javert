@@ -63,7 +63,9 @@ type testService struct {
 	logged *logBuffer
 	// secrets must never be in the log.
 	secrets []string
-	stop    func()
+	// answered has the requests that got a good reply, as "GET /sites".
+	answered map[string]bool
+	stop     func()
 }
 
 func newTestFolder(t *testing.T) *userstate.Folder {
@@ -91,7 +93,7 @@ func freePorts(t *testing.T, n int) (ports []int) {
 
 func startService(t *testing.T, folder *userstate.Folder) *testService {
 	t.Helper()
-	s := &testService{t: t, folder: folder, list: sitelist.NewList(folder), logged: &logBuffer{}}
+	s := &testService{t: t, folder: folder, list: sitelist.NewList(folder), logged: &logBuffer{}, answered: map[string]bool{}}
 	var err error
 	s.Service, err = Start(Args{Folder: folder, Logger: slog.New(slog.NewTextHandler(s.logged, nil)), Ports: freePorts(t, 3)})
 	if err != nil {
@@ -200,6 +202,13 @@ func (s *testService) send(method, path, body string, headers ...string) (r repl
 			r.json["type"] != "https://javert.app/problems/"+r.code() || r.json["title"] == "" || r.code() == "" {
 			s.t.Errorf("%s is not a full problem: %s", what, data)
 		}
+	}
+	d := openDocument(s.t)
+	for _, wrong := range d.checkReply(r, body) {
+		s.t.Errorf("%s is not as in docs/openapi.yaml: %s", what, wrong)
+	}
+	if o, ok := d.find(method, r.Request.URL.EscapedPath()); ok && r.StatusCode < 300 {
+		s.answered[o.name()] = true
 	}
 	return r
 }
