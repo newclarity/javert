@@ -101,7 +101,7 @@ func TestNewAndOldLinks(t *testing.T) {
 	if again := links(before, now); lines(again)[0] != lines(problems)[0] || again[0].ID != problems[0].ID {
 		t.Error("the id is not the same the next time")
 	}
-	check(t, "nothing changed", Compare(now, now), "old links /a/ It links to /gone/, and nothing is there. One other page does too.",
+	check(t, "nothing changed", links(now, now), "old links /a/ It links to /gone/, and nothing is there. One other page does too.",
 		"old links /a/ It links to /none/, and nothing is there. 2 other pages do too.")
 }
 
@@ -150,4 +150,66 @@ func TestTemplates(t *testing.T) {
 		"new! template /b/ A template left ZgotmplZ in this page.", "old template /b/ A template left <no value> in this page.")
 	// A post about templates is on this site, and lists quote it.
 	check(t, "a site about templates", broken(before, build(t, "https://x.test/", pages, noValue, unsafe)), "new! template /b/ A template left ZgotmplZ in this page.")
+}
+
+func TestAdvice(t *testing.T) {
+	page := func(head, body string) string { return "<html><head>" + head + "</head><body>" + body }
+	const described = `<meta name="description" content="Good">`
+	loc := func(urls ...string) (text string) {
+		for _, u := range urls {
+			text += "<url><loc>" + u + "</loc></url>"
+		}
+		return `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + text + "</urlset>"
+	}
+	files := map[string]string{
+		"a/index.html":    page("", `<img src="x.png"><img src="x.png" alt=""><img src="x.png" role="presentation"><img src="x.png" alt="An X">`),
+		"b/index.html":    page(described+`<meta name="robots" content="noindex">`, `<img src=1><img src=2>`),
+		"c/index.html":    page(`<link rel="canonical" href="https://x.test/a/">`, ""),
+		"d/index.html":    page(`<link rel="canonical" href="/d/">`, ""),
+		"e/index.html":    page(`<meta http-equiv="refresh" content="0; url=/a/">`, ""),
+		"sitemap.xml":     loc("https://x.test/a/", "https://x.test/b/", "https://x.test/c/", "https://x.test/d/", "https://x.test/e/", "https://x.test/none/", "https://y.test/"),
+		"robots.txt":      "User-agent: *\n",
+		"small.png":       "x",
+		"img/large.JPG":   strings.Repeat("x", 3<<19),
+		"large.not-image": strings.Repeat("x", 3<<19),
+	}
+	now := build(t, "https://x.test/", files)
+	want := []string{
+		"old descriptions /a/ This page has no description for search engines.",
+		"old images /a/ An image in this page has no description (alt text).",
+		"old images /b/ 2 images in this page have no description (alt text).",
+		"old large_images /img/large.JPG This image is 1.5 MB, which is slow to load.",
+		"old sitemap /b/ The sitemap lists this page, which tells search engines to leave it out.",
+		"old sitemap /c/ The sitemap lists this page, which names https://x.test/a/ as the real one.",
+		"old sitemap /e/ The sitemap lists this page, which only leads to another one.",
+		"old sitemap /none/ The sitemap lists this address, and nothing is there.",
+		"old sitemap /robots.txt This file does not say where the sitemap is.",
+		"old sitemap /sitemap.xml The sitemap lists https://y.test/, which is not on this site.",
+	}
+	check(t, "advice", advise(nil, now), want...)
+	// What is not in the version online is new, and never serious.
+	delete(files, "img/large.JPG")
+	files["robots.txt"] += "Sitemap: https://x.test/sitemap.xml\n"
+	files["a/index.html"] = page("", "")
+	got := lines(advise(build(t, "https://x.test/", files), now))
+	if len(got) != len(want) || got[0] != "new images /a/ An image in this page has no description (alt text)." || got[1] != "new large_images /img/large.JPG This image is 1.5 MB, which is slow to load." ||
+		!strings.HasPrefix(got[2], "new sitemap /robots.txt") || !strings.HasPrefix(got[3], "old ") {
+		t.Errorf("%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestSiteThatHides(t *testing.T) {
+	const hidden = `<meta name="robots" content="noindex, nofollow">`
+	s := build(t, "https://x.test/", map[string]string{"a/index.html": hidden, "index.html": hidden,
+		"sitemap.xml": "<urlset><url><loc>https://x.test/</loc></url><url><loc>https://x.test/a/</loc></url></urlset>"})
+	check(t, "hidden", s.sitemapAdvice())
+}
+
+func TestSameDescriptions(t *testing.T) {
+	const text = `<meta name="description" content="The   same">`
+	s := build(t, "https://x.test/", map[string]string{"a/index.html": text, "b/index.html": text, "c/index.html": text})
+	s.Files = map[string]string{"/a/": "a.md", "/b/": "b.md"}
+	check(t, "with files only", s.descriptionAdvice(), "old descriptions /a/ Another page has the same description for search engines as this one.")
+	s.Files["/c/"] = "c.md"
+	check(t, "three", s.descriptionAdvice(), "old descriptions /a/ 2 pages have the same description for search engines as this one.")
 }

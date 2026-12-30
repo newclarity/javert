@@ -39,6 +39,12 @@ type page struct {
 	forward bool
 	// broken are the texts of a broken template in it.
 	broken []string
+	// description, canonical and noindex are for search engines.
+	description, canonical string
+	noindex                bool
+	// undescribed counts the images without an alt attribute. An empty one says
+	// that an image is only decoration.
+	undescribed int
 }
 
 // Site is a build that was read.
@@ -211,8 +217,18 @@ func (p *page) element(t html.Token) {
 		}
 		p.look(a.Val, noValue)
 	}
-	if t.Data == "meta" && strings.EqualFold(attribute("http-equiv"), "refresh") {
-		p.forward = true
+	switch t.Data {
+	case "meta":
+		p.meta(attribute)
+	case "img":
+		decoration := slices.Contains([]string{"presentation", "none"}, attribute("role")) || attribute("aria-hidden") == "true"
+		if !decoration && !slices.ContainsFunc(t.Attr, func(a html.Attribute) bool { return a.Key == "alt" }) {
+			p.undescribed++
+		}
+	case "link":
+		if strings.EqualFold(attribute("rel"), "canonical") {
+			p.canonical = attribute("href")
+		}
 	}
 	if t.Data == "link" && slices.ContainsFunc(strings.Fields(attribute("rel")), func(rel string) bool { return slices.Contains(hints, strings.ToLower(rel)) }) {
 		return
@@ -226,6 +242,18 @@ func (p *page) element(t html.Token) {
 		default:
 			p.refs = append(p.refs, value)
 		}
+	}
+}
+
+func (p *page) meta(attribute func(name string) string) {
+	content := attribute("content")
+	switch {
+	case strings.EqualFold(attribute("http-equiv"), "refresh"):
+		p.forward = true
+	case strings.EqualFold(attribute("name"), "description"):
+		p.description = strings.Join(strings.Fields(content), " ")
+	case strings.EqualFold(attribute("name"), "robots"):
+		p.noindex = p.noindex || strings.Contains(strings.ToLower(content), "noindex")
 	}
 }
 
@@ -279,7 +307,7 @@ type redirect struct {
 	from *regexp.Regexp
 }
 
-// redirectsFile is where Netlify, Cloudflare Pages and others look for rules.
+// redirectsFile is where several hosts of static sites look for rules.
 const redirectsFile = "_redirects"
 
 // readRedirects reads the old addresses in a file of rules. Conditions such as

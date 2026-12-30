@@ -101,8 +101,8 @@ settings for it. Javert
 1. builds the site as it would be online: the last commit, with the files that
    Javert changed. If Hugo cannot build that, nothing else happens;
 2. compares it with the branch that the site is deployed from, and asks first if
-   pages would disappear, or if commits that Javert did not make would go online
-   too;
+   pages would disappear, if commits that Javert did not make would go online too,
+   or if the changes cause [problems](#checks);
 3. commits the files that it changed, and only those, on the branch that is checked
    out. Other changes stay as they are, staged or not;
 4. pushes that commit to the branch that the site is deployed from.
@@ -120,8 +120,35 @@ checked out, such as `dev`, the deploy branch moves forward to its last commit.
 since, is not committed. Neither is one that is ignored, or staged in another
 version. `left_out` names them, so that nobody takes them for published.
 
-**After the push** the host builds the site, and Javert says no more than that. It
-does not look at the live site yet.
+**After the push** the host builds the site. The service looks at up to five of the
+changed pages on the live site for about ten minutes, and `live` becomes true once
+they have the changes. If it does not see them, `live_check` is `unconfirmed`, which
+need not mean that anything is wrong. `javert publish` does not wait for this.
+
+### Checks
+
+Javert builds the site as it is online too, and compares the two. Only what the
+changes cause has to be confirmed; what was wrong before is listed in `problems`.
+Nothing here is final, since Javert can be mistaken: a host can have pages and
+redirects that are not in the site's files.
+
+To be confirmed:
+
+- `links`: a page links to an address of the site with nothing at it.
+- `lost_urls`: a page is online now and would be gone, without a redirect. Hugo's
+  aliases count, and the rules in a `_redirects` file. Redirects that a script or
+  the host makes do not, as Javert cannot see them.
+- `future`: a page has a date in the future, so Hugo leaves it out.
+- `feeds`: a feed or sitemap is not valid XML, or would be gone.
+- `template`: a page has `<no value>` in its text or `ZgotmplZ` in a URL, which a
+  template leaves when it goes wrong. In code they are fine, and so is `<no value>`
+  on a site whose content writes about it.
+
+Advice only: what the sitemap lists that search engines should not have (`sitemap`),
+images without a description (`images`) or over 1 MB (`large_images`), pages without
+a description or with the same one (`descriptions`), and Hugo's warnings (`hugo`).
+
+A site whose languages each have a host is not checked yet.
 
 ### Settings
 

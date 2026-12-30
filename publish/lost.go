@@ -40,8 +40,9 @@ type comparison struct {
 	before, after []siteurls.Page
 	// changed are the site's files that are not the same in both.
 	changed []string
-	// public is what Hugo made now, and base the path of the site's base URL.
-	public, base string
+	// public is what Hugo made now, and live what it made of the other. base is
+	// the path of the site's base URL.
+	public, live, base string
 	// redirects knows the rules that the host applies.
 	redirects *sitecheck.Site
 }
@@ -55,7 +56,9 @@ func (c comparison) lost() (lost []LostPage) {
 		}
 	}
 	for _, p := range c.before {
-		if p.File == "" || p.URL == "" || p.Unbuilt != siteurls.Built || !slices.Contains(c.changed, p.File) || answers(c.public, c.base, p) || c.redirects.Has(plain(p.URL)) {
+		if p.File == "" || p.URL == "" || p.Unbuilt != siteurls.Built || !slices.Contains(c.changed, p.File) || answers(c.public, c.base, p) || c.redirects.Has(plain(p.URL)) || !answers(c.live, c.base, p) {
+			// Hugo makes nothing of a page without any output, so there was
+			// nothing to lose.
 			continue
 		}
 		l := LostPage{Path: p.File, URL: p.URL, Title: p.Title, Reason: Deleted, Certain: true}

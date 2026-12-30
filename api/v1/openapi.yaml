@@ -2609,6 +2609,13 @@ components:
             - `future`: Hugo leaves a page out because of its date.
             - `feeds`: a feed or sitemap cannot be read, or would be gone.
             - `template`: a template left something broken in a page.
+
+            These only give advice, and never have to be confirmed:
+            - `sitemap`: the sitemap lists what search engines should not have, or
+              robots.txt does not name it.
+            - `images`: images without a description. `large_images`: over 1 MB.
+            - `descriptions`: a page has none for search engines, or the same as others.
+            - `hugo`: a warning from Hugo.
         path: {type: [string, "null"], description: A content file to look at.}
         url: {type: [string, "null"], description: The page or file.}
         message: {type: string, description: "What is wrong, for the user."}

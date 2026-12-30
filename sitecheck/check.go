@@ -52,7 +52,7 @@ func NewProblem(check, thing string) Problem {
 // Compare returns what is wrong with a site. before is the site as it is
 // online, or nil if that is unknown, and then nothing counts as new.
 func Compare(before, now *Site) (problems []Problem) {
-	return slices.Concat(links(before, now), lost(before, now), feeds(before, now), broken(before, now))
+	return slices.Concat(links(before, now), lost(before, now), feeds(before, now), broken(before, now), advise(before, now))
 }
 
 // Sort puts new problems first, and among them the serious ones.

@@ -50,6 +50,7 @@ func (j *job) check(c *comparison, known bool) (err error) {
 	if known {
 		all = append(all, c.future()...)
 	}
+	all = append(all, j.hugoWarnings(known, len(c.changed) == 0)...)
 	for _, p := range all {
 		if p.New && p.Serious {
 			j.question.Problems = append(j.question.Problems, p)
@@ -59,6 +60,30 @@ func (j *job) check(c *comparison, known bool) (err error) {
 	}
 end:
 	return err
+}
+
+// hugoWarnings returns what Hugo warned about while it built the site. same is
+// true if the site is the one that was published last.
+func (j *job) hugoWarnings(known, same bool) (problems []sitecheck.Problem) {
+	read := func(output, dir string) (warnings []string) {
+		output = strings.ReplaceAll(output, filepath.Clean(dir)+"/", "")
+		for line := range strings.Lines(output) {
+			text, isWarning := strings.CutPrefix(strings.TrimSpace(line), "WARN")
+			text = strings.TrimSpace(text)
+			if isWarning && text != "" && !slices.Contains(warnings, text) {
+				warnings = append(warnings, text)
+			}
+		}
+		return warnings
+	}
+	old := read(j.oldWarnings.String(), string(j.folder("live")))
+	for _, text := range read(j.warnings.String(), string(j.folder("src"))) {
+		p := sitecheck.NewProblem(sitecheck.Hugo, text)
+		p.Message = "Hugo warns: " + text
+		p.New = known && !same && !slices.Contains(old, text)
+		problems = append(problems, p)
+	}
+	return problems
 }
 
 // sortProblems puts the problems in order, and leaves out the lost addresses

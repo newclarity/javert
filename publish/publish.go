@@ -8,6 +8,7 @@
 package publish
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -146,6 +147,9 @@ type job struct {
 	problems []sitecheck.Problem
 	// expected is how to tell that the changes are online.
 	expected []sign
+	// warnings is what Hugo printed for the site, and oldWarnings for the one
+	// that was published last.
+	warnings, oldWarnings bytes.Buffer
 	// config is what Hugo says about the site.
 	config siteConfig
 	// byHistory is true if question.Pages comes from the site's history.
@@ -434,7 +438,7 @@ func (j *job) build(ctx context.Context) (err error) {
 	}
 	j.base = basePath(j.config.BaseURL)
 	j.log.line("Building the site")
-	err = j.buildTree(ctx, "src", "public", j.log)
+	err = j.buildTree(ctx, "src", "public", io.MultiWriter(j.log, &j.warnings))
 	if err != nil {
 		err = refuse(BuildFailed, "Hugo could not build the site, so nothing was published. The output says why", err)
 	}
@@ -470,7 +474,7 @@ func basePath(base string) (dir string) {
 // ask finds out what the user has to agree to.
 func (j *job) ask(ctx context.Context) (err error) {
 	var differ []string
-	var c = comparison{public: j.path("public"), base: j.base}
+	var c = comparison{public: j.path("public"), live: j.path(liveFolder), base: j.base}
 	var known bool
 
 	hugo := localhugo.Source{Hugo: j.site.Hugo, Dir: j.folder("src")}
@@ -530,7 +534,7 @@ func (j *job) readLive(ctx context.Context, c *comparison) (known bool, err erro
 	if err != nil {
 		goto end
 	}
-	err = j.buildTree(ctx, "live", liveFolder, io.Discard)
+	err = j.buildTree(ctx, "live", liveFolder, &j.oldWarnings)
 	if err == nil {
 		c.before, err = localhugo.Source{Hugo: j.site.Hugo, Dir: j.folder("live")}.Pages(ctx)
 	}

@@ -633,7 +633,8 @@ func TestAsksAboutNewProblems(t *testing.T) {
 	// They were there before now, and nobody is asked again.
 	f.save("content/a.md", "---\ntitle: A\n---\n[dead](/sub/nowhere/)\n")
 	p := f.succeeds(Confirmation{})
-	if got := problemsOf(p.Problems); p.ProblemCount != 2 || !slices.Equal(got, []string{"links content/a.md /sub/a/", "links content/c d.md /sub/c-d/"}) {
+	serious := slices.DeleteFunc(slices.Clone(p.Problems), func(p sitecheck.Problem) bool { return p.Check != sitecheck.Links })
+	if got := problemsOf(serious); p.ProblemCount != len(p.Problems) || !slices.Equal(got, []string{"links content/a.md /sub/a/", "links content/c d.md /sub/c-d/"}) {
 		t.Errorf("%d, %q", p.ProblemCount, got)
 	}
 }
@@ -645,6 +646,21 @@ func TestAsksAboutABrokenFeed(t *testing.T) {
 	f.Git("commit", "-q", "-m", "Feed")
 	q := f.asks(Confirmation{})
 	if got := problemsOf(q.Problems); !slices.Equal(got, []string{"feeds  /sub/index.xml"}) || len(q.Commits) != 1 {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestPassesOnWarnings(t *testing.T) {
+	f := newFixture(t, "", map[string]string{"layouts/all.html": "{{ if .Params.warn }}{{ warnf \"careful with %s\" .File.Path }}{{ end }}", "content/b.md": "---\nwarn: true\n---\n"})
+	f.save("content/a.md", "---\nwarn: true\n---\n")
+	p := f.succeeds(Confirmation{})
+	got := []string{}
+	for _, problem := range p.Problems {
+		if problem.Check == sitecheck.Hugo {
+			got = append(got, fmt.Sprintf("%v %s", problem.New, problem.Message))
+		}
+	}
+	if !slices.Equal(got, []string{"true Hugo warns: careful with a.md", "false Hugo warns: careful with b.md"}) {
 		t.Errorf("%q", got)
 	}
 }

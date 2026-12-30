@@ -162,6 +162,7 @@ and permissions back, and the page its id.
 | `webui` | The GUI's pages, as built from `web/gui`. |
 | `preview` | Shows pages with edits that are not saved, in a Hugo server that keeps running. |
 | `publish` | Builds a site, commits what Javert changed, and pushes it to where the site is deployed from. |
+| `sitecheck` | Finds what is wrong with a site that Hugo has built, and what a change makes wrong. |
 | `pairing` | Codes, tokens and proofs, by which an extension and the service trust each other. |
 | `sitelist` | The list of the user's sites. |
 | `userstate` | The folder of Javert's own files. |
