@@ -52,7 +52,7 @@ try {
   browser.gone.then(end);
   const showCode = () => console.log(`\nThe code to pair with is  ${j.code()}\nPress Enter for a new one, or Ctrl+C to end.`);
   console.log(`Copies of ${sites.map((s) => s.name).join(', ')} are in ${join(temp.dir, 'sites')}.`);
-  console.log('Publish is safe to try: each copy pushes only to a repository in the same folder.');
+  console.log('Publish is safe to try: each copy pushes only to a repository in the same folder, and Javert does not look at the live site.');
   console.log('A Chrome window with an empty profile is open. Type the code on its Javert page.');
   showCode();
   createInterface({ input: process.stdin }).on('line', showCode).on('close', () => process.stdin.isTTY && end());

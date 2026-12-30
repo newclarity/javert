@@ -41,6 +41,10 @@ export function safeEnv(temp) {
     GIT_CEILING_DIRECTORIES: dirname(temp),
     GIT_TERMINAL_PROMPT: '0',
     GIT_SSH_COMMAND: 'false',
+    // A copy has the address of the real site, and Javert would look there
+    // whether the changes are live. Hugo can use the network all the same, as
+    // some sites need it to be built.
+    JAVERT_LIVE_CHECK: 'off',
   };
 }
 

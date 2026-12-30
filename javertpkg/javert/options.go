@@ -14,6 +14,14 @@ import (
 // its own files.
 const StateDirEnv = "JAVERT_STATE_DIR"
 
+// LiveCheckEnv names the environment variable that, set to LiveCheckOff, keeps
+// the service from looking at the live site after it published. It is for
+// trying Javert on a copy of a site, whose address is that of the real one.
+const (
+	LiveCheckEnv = "JAVERT_LIVE_CHECK"
+	LiveCheckOff = "off"
+)
+
 const stateDirFlag = "state-dir"
 
 var _ cliutil.Options = (*Options)(nil)

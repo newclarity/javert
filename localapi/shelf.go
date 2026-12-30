@@ -59,6 +59,8 @@ type shelf struct {
 	mu     sync.Mutex
 	closed bool
 	open   map[string]*openSite
+	// browser looks at the live sites. If it is nil, nobody looks.
+	browser *http.Client
 }
 
 func newShelf(list *sitelist.List, state dt.DirPath, log *slog.Logger) *shelf {
@@ -142,7 +144,7 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		Changed:   site.changed,
 		Published: site.published,
 		Alone:     site.alone,
-		Browser:   &http.Client{Timeout: liveWait},
+		Browser:   s.browser,
 	}, s.log)
 	s.tasks.Go(func() {
 		// The site keeps the error, and has logged it.

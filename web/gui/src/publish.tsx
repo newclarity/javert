@@ -106,9 +106,7 @@ export function Publish({ site }: { site: string }) {
         {doubt && <Ask doubt={doubt} again={askedBefore} busy={starting} yes={() => start(yesTo(doubt))} />}
         {run && (
           <>
-            <p aria-live="polite">
-              <strong>{resultOf(run)}</strong>
-            </p>
+            <p aria-live="polite">{resultOf(run) && <strong>{resultOf(run)}</strong>}</p>
             {run.message && <p>{run.message}</p>}
             {run.left_out.length > 0 && (
               <div class="warnings">
@@ -138,13 +136,16 @@ const STEPS = {
   build: 'Building the site…', commit: 'Committing the changes…', check: 'Checking the site…', push: 'Sending it to the host…', deploy: 'Deploying…',
 };
 
-function resultOf(run: Publication): string {
+/** Says how it went, or returns null if the service's own message says it all. */
+function resultOf(run: Publication): string | null {
   if (run.state === 'running') return STEPS[run.step];
+  // It was built, and there was nothing to commit or to send.
+  if (run.state === 'done' && run.step === 'build') return null;
   if (run.state === 'failed') return run.pushed ? 'Something went wrong after the changes were sent.' : 'Nothing was published.';
   if (run.live || run.live_check === 'seen') return 'Published. It is live.';
   if (run.live_check === 'waiting') return 'Sent. Your host is building the site. Javert is waiting to see it online…';
   if (run.live_check === 'unconfirmed') return 'Sent. Javert has not seen it online yet, which can just mean that your host takes longer.';
-  return 'Sent. Your host is building the site, which can take a few minutes.';
+  return 'Sent. Your host is building the site, which can take a few minutes. Javert is not checking whether it is live.';
 }
 
 function ProblemItem({ problem }: { problem: SiteProblem }) {

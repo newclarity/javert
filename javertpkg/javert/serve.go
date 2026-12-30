@@ -33,8 +33,9 @@ func Serve(args Args) (err error) {
 		goto end
 	}
 	service, err = localapi.Start(localapi.Args{
-		Folder: folder,
-		Logger: slog.New(slog.NewTextHandler(args.Writer.ErrWriter(), nil)),
+		Folder:      folder,
+		Logger:      slog.New(slog.NewTextHandler(args.Writer.ErrWriter(), nil)),
+		NoLiveCheck: os.Getenv(LiveCheckEnv) == LiveCheckOff,
 	})
 	if err != nil {
 		goto end

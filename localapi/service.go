@@ -88,6 +88,8 @@ type Args struct {
 	Logger *slog.Logger
 	// Ports are those to try, in order. Nil means Ports().
 	Ports []int
+	// NoLiveCheck keeps the service from looking at the live sites.
+	NoLiveCheck bool
 }
 
 // Service answers requests until it is stopped.
@@ -118,6 +120,9 @@ func Start(args Args) (s *Service, err error) {
 		s.PID, s.Started = os.Getpid(), time.Now().UTC().Truncate(time.Second)
 		s.desk = pairing.NewDesk(s.folder, s.Origin())
 		s.shelf = newShelf(sitelist.NewList(s.folder), s.folder.Dir(), s.log)
+		if !args.NoLiveCheck {
+			s.shelf.browser = &http.Client{Timeout: liveWait}
+		}
 		s.routes, err = s.newRoutes()
 	}
 	if err == nil {

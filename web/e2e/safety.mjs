@@ -4,6 +4,7 @@
 // It needs no browser.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { join } from 'node:path';
 import { checks, javert, makeSite, REPO, sleep, tempFolder, until } from './lib.mjs';
 import { assertSafe, commit, copySite, gitIn, makeRepository } from './safe-copy.mjs';
@@ -84,6 +85,31 @@ try {
     const remote = join(temp.dir, 'remotes', `${s.name}.git`);
     check(`${s.name}: publishing pushes to the copy’s own remote`, run.state === 'done' && run.pushed && gitIn(temp.dir, remote, 'show', `main:${made.path}`).includes('New'), `${run.state}: ${run.message}`);
   }
+  // The copy has the address of the real site. Javert may not even look there.
+  const asked = [];
+  const web = http.createServer((request, reply) => { asked.push(request.url); reply.end('old'); });
+  await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const publishAt = async (name, more) => {
+    const own = tempFolder();
+    const { dir } = copySite(own.dir, makeSite(join(real.dir, name), { 'hugo.yaml': `baseURL: http://127.0.0.1:${web.address().port}/${name}/\n`, 'layouts/all.html': '{{ .Title }}{{ .Content }}', 'content/a.md': '---\ntitle: A\n---\n' }));
+    const k = javert(own.dir, more);
+    k.run('site', 'add', dir, '--name', name);
+    await k.start();
+    const { token: t } = (await k.send('POST', '/pairings', { body: { code: k.code(), name: 'Test' } })).body;
+    await until('the site to load', async () => (await k.send('GET', `/sites/${name}`, { token: t })).body.state === 'ready');
+    await k.send('POST', `/sites/${name}/pages`, { token: t, body: { fields: { title: 'A page with a telling title', draft: false }, body: 'And a text that is long enough to be told apart.\n' } });
+    let run = (await k.send('POST', `/sites/${name}/publications`, { token: t, body: {} })).body;
+    run = await until('publishing to end', async () => { run = (await k.send('GET', `/sites/${name}/publications/${run.id}`, { token: t })).body; return run.state !== 'running' && run; });
+    // The first look comes after ten seconds.
+    await sleep(12000);
+    await k.stop();
+    own.remove();
+    return run;
+  };
+  const [quiet, looking] = await Promise.all([publishAt('quiet'), publishAt('looking', { JAVERT_LIVE_CHECK: 'on' })]);
+  web.close();
+  check('Javert does not look at the live site, and says so', quiet.state === 'done' && quiet.live_check === 'none' && !asked.some((url) => url.startsWith('/quiet')), `${quiet.live_check}; ${asked.length} requests in all`);
+  check('it would have, had it not been told', looking.live_check === 'waiting' && asked.some((url) => url.startsWith('/looking')), asked);
   await sleep(300);
   check('the real site, its host and what it links to are as before', state() === before);
   check('no hook and no command of the real site ran', !['pre-commit', 'post-commit', 'pre-push', 'check', 'deploy'].some((name) => existsSync(join(marks, name))));

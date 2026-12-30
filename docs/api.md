@@ -124,6 +124,9 @@ version. `left_out` names them, so that nobody takes them for published.
 changed pages on the live site for about ten minutes, and `live` becomes true once
 they have the changes. If it does not see them, `live_check` is `unconfirmed`, which
 need not mean that anything is wrong. `javert publish` does not wait for this.
+If the service runs with `JAVERT_LIVE_CHECK=off`, it never looks, and `live_check` is
+`none`. That is for trying Javert on a copy of a site, which has the address of the
+real one.
 
 ### Checks
 

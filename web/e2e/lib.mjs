@@ -67,10 +67,10 @@ export function makeSite(dir, files) {
  * A Javert with a state folder of its own. It takes only sites that cannot reach
  * anything outside the temporary folder.
  */
-export function javert(dir) {
+export function javert(dir, more = {}) {
   const exe = join(dir, 'javert');
   execFileSync('go', ['build', '-o', exe, './cmd/javert'], { cwd: REPO, stdio: 'inherit' });
-  const env = { ...safeEnv(dir), JAVERT_STATE_DIR: join(dir, 'state') };
+  const env = { ...safeEnv(dir), JAVERT_STATE_DIR: join(dir, 'state'), ...more };
   const log = join(dir, 'serve.log');
   const run = (...args) => {
     if (args[0] === 'site' && args[1] === 'add') assertSafe(dir, args[2]);

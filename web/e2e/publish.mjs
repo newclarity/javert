@@ -62,12 +62,13 @@ try {
   await click('Publish');
   await see('Your host is building the site');
   check('one click publishes what was saved', online(site, made.path)?.includes('Not saved. New.'), await said());
-  check('it does not say that the page is live', !(await said()).includes('It is live'));
+  check('it does not say that the page is live, nor that it is waiting to see it', (await said()).includes('Javert is not checking whether it is live') && !/It is live|waiting/.test(await said()));
   await shot(tab, 'published');
   await click('Close');
   await click('Publish');
-  await until('an end', async () => /Your host|Nothing was published|up to date|nothing/i.test(await said()));
-  check('publishing again with nothing new does no harm', true, (await said()).split('\n').slice(1, 4).join(' '));
+  await see('nothing to publish');
+  const nothing = await said();
+  check('with nothing new it says just that, and not that something was sent', !/Sent|Your host|live/.test(nothing), nothing.split('\n').slice(1, 4).join(' '));
   await click('Close');
 
   // Someone else's commit, which also takes a page away.
