@@ -1,0 +1,12 @@
+# Real Hugo sites to test with. `just fetch-test-sites` clones each into
+# .work/test-sites/<name>, and `just test-sites` tests copies of them.
+# To add one, add a line. To test a site that is not in a repository, or a
+# changed copy of one, put its folder in .work/test-sites; no line is needed.
+# A site whose repository is private goes in .work/testsites.txt, in the same
+# form, which Git ignores.
+#
+# name                    repository                                          folder of the Hugo site
+newclarity.net            git@github.com:newclarity/website.git               .
+valjean.app               git@github.com:newclarity/valjean-website.git       .
+blog-example              git@github.com:newclarity/valjean-blog-example.git  .
+bizsite-example           git@github.com:newclarity/valjean-bizsite-example.git .

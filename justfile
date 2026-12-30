@@ -17,7 +17,7 @@ test:
 test-sites:
     JAVERT_NEED_TEST_SITES=1 go test . ./engine -run 'Site' -count 1 -v
 
-# Clone the sites in testsites.txt into .work/test-sites, or update them
+# Clone the sites in testsites.txt (and .work/testsites.txt) into .work/test-sites, or update them
 fetch-test-sites:
     #!/usr/bin/env bash
     failed=0
@@ -31,7 +31,7 @@ fetch-test-sites:
         else
             git clone -q --depth 1 "${repo}" "${dir}" </dev/null || failed=1
         fi
-    done < testsites.txt
+    done < <(cat testsites.txt .work/testsites.txt 2>/dev/null)
     exit "${failed}"
 
 # Try random front matter edits for a while, looking for one that goes wrong
