@@ -303,9 +303,10 @@ just try ~/Sites/example.com
 It opens a Chrome window with an empty profile, on a copy of the site. The copy
 and the profile are deleted at the end.
 
-`just test-gui-saving` writes, saves and deletes posts. `just test-gui-writes` tests
-the preview, plans and publishing. The service does not have those requests yet, so
-`web/e2e/mock.mjs` stands in for them. Only that test uses it.
+`just test-gui-saving` writes, saves and deletes posts, and `just test-gui-preview`
+previews them with Hugo. `just test-gui-writes` tests plans and publishing. The
+service does not have those requests yet, so `web/e2e/mock.mjs` stands in for
+them. Only that test uses it.
 
 If Javert is restarted on another port, choosing "Open Javert" in the extension
 takes the open tabs along, with the text in them that is not saved. The text goes

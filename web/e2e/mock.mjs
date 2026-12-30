@@ -4,10 +4,8 @@
 //
 // It holds the shapes that were agreed with those who build the requests.
 // Remove a request here once api/v1/openapi.yaml has it.
-import http from 'node:http';
 
 const REQUESTS = {
-  '/sites/{site}/pages/{id}/draft': ['put', 'get', 'delete'],
   '/sites/{site}/plans': ['post'],
   '/sites/{site}/plans/{id}': ['get'],
   '/sites/{site}/changes': ['get', 'post'],
@@ -15,7 +13,7 @@ const REQUESTS = {
   '/sites/{site}/publications/{id}': ['get'],
 };
 
-export async function mockService() {
+export function mockService() {
   const plans = new Map();
   const changes = [];
   const m = {
@@ -24,17 +22,11 @@ export async function mockService() {
     last: (method, end) => m.asked.findLast((a) => a.method === method && a.path.endsWith(end)),
     /** Makes the next request that matches fail: { method, end, status, code, more }. */
     failNext: null,
-    /** What Hugo says is wrong, and how long it takes. */
-    hugoError: null,
-    hugoTakes: 60,
     vanishing: [],
     commits: [],
     changes,
     plans,
-    preview: http.createServer((_, reply) => reply.end(`<!doctype html><title>Preview</title><h1>Preview of ${draft?.shown ?? 'nothing'}</h1>`)),
   };
-  await new Promise((r) => m.preview.listen(0, 'localhost', r));
-  let draft = null;
   let publication = null;
   let ids = 100;
 
@@ -48,27 +40,7 @@ export async function mockService() {
     changes.unshift({ id: ++ids, author: 'Mock', source: 'gui', message, time: new Date().toISOString(), files: count, undoes: null, undone: false });
     return ids;
   };
-  const draftReply = () => json(200, {
-    url: draft.shown === null ? null : `http://localhost:${m.preview.address().port}/`,
-    revision: draft.revision, shown_revision: draft.shown, up_to_date: draft.shown === draft.revision, error: draft.error,
-  });
-
   const handlers = {
-    async 'PUT /pages/{id}/draft'() {
-      draft = { shown: draft?.shown ?? null, revision: (draft?.revision ?? 0) + 1, error: null };
-      const { revision } = draft;
-      setTimeout(() => {
-        if (draft?.revision !== revision) return;
-        if (m.hugoError) draft.error = m.hugoError;
-        else draft.shown = revision;
-      }, m.hugoTakes);
-      return { ...draftReply(), status: 202 };
-    },
-    'GET /pages/{id}/draft': async () => (draft ? draftReply() : problem(404, 'not_found')),
-    async 'DELETE /pages/{id}/draft'() {
-      draft = null;
-      return { status: 204 };
-    },
     async 'POST /plans'(_, __, body) {
       if (body.kind === 'move_terms' && body.to === 'missing') return problem(400, 'taxonomy_not_configured', { details: { taxonomy: 'missing' } });
       const id = `plan${++ids}`;

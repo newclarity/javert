@@ -1,6 +1,6 @@
 // Shows how Hugo renders what is in the editor, without it being saved.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Draft, PageChanges, SiteWrites } from '@javert/shared/writes';
+import { isDone, type Draft, type PageChanges, type SiteWrites } from '@javert/shared/writes';
 import { ApiError } from '@javert/shared/api';
 import { noticeExpiry } from './session';
 import { Problem } from './parts';
@@ -45,7 +45,7 @@ export function Preview({ writes, id, edits, changes }: PreviewProps) {
         const wanted = now.revision;
         setError(null);
         setDraft(now);
-        for (let i = 0; !stop.signal.aborted && (now.shown_revision ?? -1) < wanted && !(now.error && now.revision === wanted); i++) {
+        for (let i = 0; !stop.signal.aborted && !isDone(now, wanted); i++) {
           await later(ASK_AFTER[Math.min(i, ASK_AFTER.length - 1)]!);
           now = await writes.draft(id, stop.signal);
           setDraft(now);
@@ -71,7 +71,7 @@ export function Preview({ writes, id, edits, changes }: PreviewProps) {
     [id],
   );
 
-  const busy = draft !== null && !draft.up_to_date && !draft.error;
+  const busy = draft !== null && !isDone(draft, draft.revision);
   return (
     <div class="preview">
       <Problem error={error} again={() => setRound((n) => n + 1)} />
@@ -81,7 +81,7 @@ export function Preview({ writes, id, edits, changes }: PreviewProps) {
           <pre>{draft.error}</pre>
         </details>
       )}
-      {draft?.url ? <Frames url={draft.url} revision={draft.shown_revision ?? 0} /> : !error && !draft?.error && <p>Hugo is making the preview…</p>}
+      {draft?.url ? <Frame url={draft.url} revision={draft.shown_revision ?? 0} /> : !error && !draft?.error && <p>Hugo is making the preview…</p>}
       <div class="preview-bar quiet">
         <span aria-live="polite">{busy ? 'Refreshing…' : draft?.up_to_date ? 'Up to date' : ''}</span>
         <label onInput={(e) => e.stopPropagation()}>
@@ -101,16 +101,22 @@ export function Preview({ writes, id, edits, changes }: PreviewProps) {
   );
 }
 
-/** Shows the preview. The old one stays in view until the new one is loaded. */
-function Frames({ url, revision }: { url: string; revision: number }) {
-  const [shown, setShown] = useState<number | null>(null);
-  const revisions = shown === null || shown === revision ? [revision] : [shown, revision];
+/**
+ * Shows the preview. It is loaded again in the same frame, at the same address,
+ * so the browser shows the old one until the new one is there. It starts at its
+ * top again: a page may not scroll one of another origin, nor see where it is.
+ */
+function Frame({ url, revision }: { url: string; revision: number }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (!first.current) frame.current!.contentWindow!.location.replace(url);
+    first.current = false;
+  }, [revision]);
+  // Another address makes another frame.
   return (
     <div class="frames">
-      {revisions.map((r) => (
-        <iframe key={r} src={url} title="Preview" class={r === shown || shown === null ? '' : 'waiting'}
-          sandbox="allow-scripts allow-same-origin allow-popups allow-forms" onLoad={() => r === revision && setShown(r)} />
-      ))}
+      <iframe key={url} ref={frame} src={url} title="Preview" sandbox="allow-scripts allow-same-origin allow-popups allow-forms" />
     </div>
   );
 }

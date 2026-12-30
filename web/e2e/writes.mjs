@@ -1,10 +1,10 @@
-// Uses the preview, plans and publishing in a real Chrome. The service does not
+// Uses plans and publishing in a real Chrome. The service does not
 // have those requests yet. The mock in mock.mjs answers them, so this tests the
-// GUI, and not Javert. saving.mjs has what is real.
+// GUI, and not Javert. saving.mjs and preview.mjs have what is real.
 //   node e2e/writes.mjs [folder for screenshots]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { checks, chrome, javert, makeSite, sleep, tempFolder } from './lib.mjs';
+import { checks, chrome, javert, makeSite, tempFolder } from './lib.mjs';
 import { mockService } from './mock.mjs';
 
 const shots = process.argv[2];
@@ -15,79 +15,30 @@ const j = javert(temp.dir);
 let browser;
 let mock;
 try {
-  const long = 'A long line of a long post, with [a link](https://example.com/) in it.\n\n'.repeat(6500);
   j.run('site', 'add', makeSite(join(temp.dir, 'made'), {
     'hugo.yaml': 'baseURL: https://made.test/\ntitle: Made\n',
     'content/news/one/index.md': '---\nTitle: One\ndate: 2025-01-02\ncategories: [Even]\ntags: [All]\nweight: 3\n---\nFirst.\r\nSecond.\r\n',
     'content/news/two.md': '---\ntitle: Two\ncategories: [Even, Odd]\ntags: [All]\n---\nText.\n',
-    'content/news/long.md': `---\ntitle: Long\n---\n${long}`,
+    'content/news/long.md': `---\ntitle: Long\n---\nText.\n`,
   }), '--name', 'made');
   await j.start();
   const { token } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body;
   const real = (method, path) => j.send(method, path, { token });
-  mock = await mockService();
+  mock = mockService();
   browser = await chrome(temp.dir);
   console.log(await browser.version());
   const tab = await browser.open('about:blank');
   await tab.intercept('*/api/v1/*', mock.answer);
-  let answer = true;
-  const asked = [];
-  browser.onDialog(tab, ({ message }) => { asked.push(message); return answer; });
   const { code } = (await j.send('POST', '/pairing-codes', { token })).body;
   await tab.send('Page.navigate', { url: `http://127.0.0.1:${j.port}/#code=${code}` });
   await tab.see('Search titles', 20000);
   const idOf = async (title) => (await real('GET', `/sites/made/pages?q=${title}`)).body.items[0].id;
-  const [one, longID] = [await idOf('One'), await idOf('Long')];
+  const one = await idOf('One');
   const go = async (hash, text) => { await tab.run(`location.hash = ${JSON.stringify(hash)}`); await tab.see(text); };
   const click = (text, where = 'button, a') => tab.run(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(where)})].find((b) => b.innerText.trim().startsWith(${JSON.stringify(text)}) && !b.disabled);
     if (!b) throw new Error('nothing to click: ' + ${JSON.stringify(text)}); b.click(); })()`);
   const fill = async (selector, text) => { await tab.run(`(() => { const i = document.querySelector(${JSON.stringify(selector)}); i.focus(); i.select(); })()`); await tab.type(text); };
   const shot = async (name) => { if (shots) await tab.screenshot(join(shots, `${name}.png`)); };
-
-  // The preview.
-  await go(`#/sites/made/pages/${one}`, 'Description');
-  await fill('[name=title]', 'One again');
-  await tab.run('document.querySelector(".body").focus()');
-  await tab.type('More ');
-  await click('Side by side', '.modes label');
-  await tab.until('the preview', 'document.querySelector(".frames iframe:not(.waiting)")');
-  check('the preview holds all that is not saved', JSON.stringify(Object.keys(mock.last('PUT', '/draft').body)) === '["fields","body"]', Object.keys(mock.last('PUT', '/draft').body));
-  await tab.see('Up to date');
-  await sleep(300);
-  await shot('side-by-side');
-  const before = mock.asked.filter((a) => a.path.endsWith('/draft')).length;
-  await tab.run('document.querySelector(".body").focus()');
-  for (const c of 'typing') { await tab.type(c); await sleep(80); }
-  await sleep(300);
-  const during = mock.asked.filter((a) => a.path.endsWith('/draft')).length;
-  await sleep(500);
-  const after = mock.asked.filter((a) => a.path.endsWith('/draft')).length;
-  check('it is refreshed once, half a second after typing stops', during === before && after === before + 1, [before, during, after]);
-  mock.hugoError = 'content/news/one/index.md:9:1: failed to extract shortcode';
-  await tab.type('{{<');
-  await tab.see('failed to extract shortcode');
-  check('Hugo’s error is shown, with the last good preview', await tab.run('!!document.querySelector(".frames iframe")'));
-  await shot('preview-error');
-  mock.hugoError = null;
-
-  // Leaving without saving.
-  answer = false;
-  await tab.run('document.querySelector("nav a").click()');
-  await sleep(200);
-  check('leaving asks first', asked.at(-1).includes('not saved') && (await tab.run('!!document.querySelector(".body")')));
-  answer = true;
-
-  // Typing while Hugo is slow.
-  await go(`#/sites/made/pages/${longID}`, 'Description');
-  mock.hugoTakes = 3000;
-  await tab.until('the text', 'document.querySelector(".body")?.value.length > 400000');
-  await tab.run(`(() => { const b = document.querySelector('.body'); b.focus(); b.setSelectionRange(200000, 200000); window.took = [];
-    b.addEventListener('beforeinput', () => { const t = performance.now(); requestAnimationFrame(() => setTimeout(() => took.push(performance.now() - t))); }); })()`);
-  // Every few keys there is a pause, so that a refresh starts in between.
-  for (let i = 0; i < 40; i++) { await tab.type('x'); await sleep(i % 8 === 7 ? 700 : 30); }
-  const took = (await tab.run('took')).toSorted((a, b) => a - b);
-  check('typing side by side, while Hugo takes 3 s, takes under 50 ms', took.length === 40 && took[37] < 50, `median ${took[20].toFixed(1)} ms, 95% ${took[37].toFixed(1)} ms, most ${took.at(-1).toFixed(1)} ms, ${Math.round(long.length / 1000)} kB`);
-  mock.hugoTakes = 60;
 
   // Topics.
   const tick = (name) => tab.run(`document.querySelector('[aria-label="Tick ${name}"]').click()`);
@@ -207,7 +158,6 @@ try {
   }
 }
 await browser?.close();
-mock?.preview.close();
 await j.stop();
 temp.remove();
 process.exit(failed() ? 1 : 0);

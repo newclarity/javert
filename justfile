@@ -50,6 +50,10 @@ test-gui shots="":
 test-gui-saving shots="":
     node web/e2e/saving.mjs {{shots}}
 
+# Use the preview in the GUI, with Hugo
+test-gui-preview shots="":
+    node web/e2e/preview.mjs {{shots}}
+
 # Use what changes a site in the GUI, with a mock of the requests that the service does not have yet
 test-gui-writes shots="":
     node web/e2e/writes.mjs {{shots}}

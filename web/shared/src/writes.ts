@@ -1,6 +1,6 @@
 // The requests that change a site, and their replies.
 //
-// Drafts, plans, changes and publications are not in api/v1/openapi.yaml yet.
+// Plans, changes and publications are not in api/v1/openapi.yaml yet.
 // What is here was agreed with those who build them, or is marked as assumed.
 // Once the document has them, it is right and this file has to follow. Nothing
 // outside this file, and the mock of the tests, knows the shapes.
@@ -43,12 +43,19 @@ export interface PageFile {
 export interface Draft {
   /** Where the last preview is that Hugo could make. */
   url: string | null;
-  /** Which text the service got last. */
+  /** Which text the service got last. A later one is higher, but can skip some. */
   revision: number;
   /** Which text is at url. */
   shown_revision: number | null;
   up_to_date: boolean;
   error: string | null;
+  /** Which text the error is about. */
+  error_revision: number | null;
+}
+
+/** Whether Hugo is done with a text: it is shown, or cannot be. */
+export function isDone(draft: Draft, revision: number): boolean {
+  return (draft.shown_revision ?? -1) >= revision || (draft.error_revision ?? -1) >= revision;
 }
 
 export interface Publication {
