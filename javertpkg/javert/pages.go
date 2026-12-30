@@ -319,7 +319,7 @@ func (w *workspace) change(args Args, page sitequery.PageDetail, c pageedit.Chan
 	switch {
 	case err != nil:
 	case done.Change == 0:
-		args.Writer.Printf("%s already is like that.\n", page.Path)
+		args.Writer.Printf("Nothing to change: %s has these values already.\n", page.Path)
 	default:
 		args.Writer.Printf("Saved %s (change %d)\n", page.Path, done.Change)
 	}

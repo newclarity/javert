@@ -36,12 +36,14 @@ javert page archive 12
 javert page delete 12
 ```
 
-A page is given by its id or by its file. With more than one site, `--site` says
+A page is given by its id, which `page list` shows, or by its file: an absolute
+path, or one relative to the site's folder. With more than one site, `--site` says
 which. The same rules hold as for a browser, with one exception: a page that was
 published for longer than the site's grace period can be deleted or made a draft
 here, after macOS has asked for Touch ID or your password (elsewhere, `sudo`
 does). `page delete` asks why, and what is to be at the old URL: a redirect to
-another page, a page that says it was removed, or nothing.
+another page, a page that says it was removed, or nothing, which is a 404 on most
+web hosts.
 
 Two flags are for pages that may not be kept, for legal reasons say. Each is
 explained and has to be agreed to by itself:

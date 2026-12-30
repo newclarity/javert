@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +29,8 @@ type workspace struct {
 	listed sitelist.Site
 	git    localgit.Source
 	store  *localdir.Store
+	// database is the file that the site is loaded in.
+	database dt.Filepath
 	// old reports whether there was a database already.
 	old bool
 }
@@ -74,6 +78,7 @@ func openUnloaded(args Args, name string) (w *workspace, err error) {
 	if err != nil {
 		goto end
 	}
+	w.database = database
 	info, err = database.Stat()
 	if err != nil {
 		goto end
@@ -138,20 +143,57 @@ func (w *workspace) find(ctx context.Context, which string) (page sitequery.Page
 	var id int64
 
 	id, err = strconv.ParseInt(which, 10, 64)
-	if err != nil {
+	isFile := err != nil
+	if isFile {
 		// Without a match the id stays 0, which no page has.
 		id = 0
-		err = w.Site.DB().QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM pages WHERE path = ?`, strings.TrimPrefix(which, "./")).Scan(&id)
+		err = w.Site.DB().QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM pages WHERE path = ?`, w.fromRoot(which)).Scan(&id)
 	}
 	if err != nil {
 		goto end
 	}
 	page, err = w.Page(ctx, id)
-	if errors.Is(err, sitequery.ErrNotFound) {
-		err = NewErr(ErrNoPage, "page", which)
+	switch {
+	case !errors.Is(err, sitequery.ErrNotFound):
+	case isFile:
+		err = NewErr(ErrNoPage, "file", which, "looked_in", w.listed.Folder)
+	default:
+		err = NewErr(ErrNoPage, "id", which)
 	}
 end:
 	return page, err
+}
+
+// fromRoot returns the path from the site's folder of a file that is given like
+// that, or as an absolute path. One that is elsewhere stays as it is.
+func (w *workspace) fromRoot(file string) (name string) {
+	var rel string
+	var err error
+
+	name = filepath.ToSlash(filepath.Clean(file))
+	if !filepath.IsAbs(file) {
+		goto end
+	}
+	for _, root := range []string{string(w.listed.Folder), realPath(string(w.listed.Folder))} {
+		for _, whole := range []string{file, realPath(file)} {
+			rel, err = filepath.Rel(root, whole)
+			if err == nil && filepath.IsLocal(rel) {
+				name = filepath.ToSlash(rel)
+				goto end
+			}
+		}
+	}
+end:
+	return name
+}
+
+// realPath follows the links in a path, if it is there.
+func realPath(name string) string {
+	followed, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		followed = name
+	}
+	return followed
 }
 
 // withSite runs do on a site.
@@ -217,15 +259,49 @@ func newAsker(args Args) *asker {
 // ask returns one line. If there is nobody to answer, the error names the flag
 // that would have.
 func (a *asker) ask(question, flag string) (answer string, err error) {
+	var lines = make(chan line, 1)
+	var got line
+
 	a.args.Writer.Printf("%s ", question)
-	answer, err = a.input.ReadString('\n')
-	answer = strings.TrimSpace(answer)
+	go func() {
+		text, err := a.input.ReadString('\n')
+		lines <- line{text, err}
+	}()
+	select {
+	case got = <-lines:
+	case <-a.args.Context.Done():
+		// Some commands catch Ctrl-C, so the reading goes on.
+		a.args.Writer.Printf("\n")
+		err = NewErr(ErrCancelled, a.args.Context.Err())
+		goto end
+	}
+	answer, err = strings.TrimSpace(got.text), got.err
 	if errors.Is(err, io.EOF) {
 		err = nil
 		if answer == "" {
 			a.args.Writer.Printf("\n")
 			err = NewErr(ErrNoAnswer, "instead", flag)
 		}
+	}
+end:
+	return answer, err
+}
+
+// line is what was read, and how that ended.
+type line struct {
+	text string
+	err  error
+}
+
+// choose asks until the answer is one of a few words.
+func (a *asker) choose(question, flag string, words ...string) (answer string, err error) {
+	for {
+		answer, err = a.ask(question, flag)
+		answer = strings.ToLower(answer)
+		if err != nil || slices.Contains(words, answer) {
+			break
+		}
+		a.args.Writer.Printf("%q is not one of the answers.\n", answer)
 	}
 	return answer, err
 }
@@ -234,9 +310,9 @@ func (a *asker) ask(question, flag string) (answer string, err error) {
 func (a *asker) agree(question, word, flag string) (err error) {
 	var answer string
 
-	answer, err = a.ask(question+" Type "+word+" to go on:", flag)
+	answer, err = a.ask(question+" Type "+word+" to go on (Ctrl-C to cancel):", flag)
 	if err == nil && !strings.EqualFold(answer, word) {
-		err = NewErr(ErrCancelled)
+		err = NewErr(ErrCancelled, "answer", answer, "needed", word)
 	}
 	return err
 }

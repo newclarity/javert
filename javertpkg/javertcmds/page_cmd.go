@@ -25,7 +25,7 @@ func NewPageCmd() cliutil.Command {
 
 // pageArg is the argument that says which page.
 func pageArg(which *string) []*cliutil.ArgDef {
-	return []*cliutil.ArgDef{{Name: "page", Usage: "The page's id, or its file from the site's root", Required: true, String: which, Example: "12"}}
+	return []*cliutil.ArgDef{{Name: "page", Usage: "The page's id, as `javert page list` shows it, or its file: absolute, or relative to the site's folder", Required: true, String: which, Example: "12"}}
 }
 
 // siteFlag says which site.

@@ -203,8 +203,8 @@ func TestPageCommands(t *testing.T) {
 	c.ok("First published on", "", "page", "show", "content/cone/index.md")
 	c.ok("Never published", "", "page", "show", "content/draft/index.md")
 	c.ok(`"flavours"`, "", "page", "show", "content/cone/index.md", "--json")
-	c.refused("no page with that id", "", "page", "show", "content/none.md")
-	c.refused("no page with that id", "", "page", "show", "999")
+	c.refused("no such page", "", "page", "show", "content/none.md")
+	c.refused("no such page", "", "page", "show", "999")
 	c.refused("no site has that name", "", "page", "list", "--site", "other")
 
 	c.ok("a draft: content/cups/two-cups/index.md", "Hello.\n", "page", "create", "--title", "Two Cups", "--section", "cups",
@@ -213,12 +213,12 @@ func TestPageCommands(t *testing.T) {
 	if got := c.tree()[file]; got != "---\ntitle: Two Cups\ndraft: true\nrating: 4\nsize:\n  cm: 3\nnote: a=b\nflavours:\n  - Mint\n  - Dark, bitter\n---\nHello.\n" {
 		t.Errorf("created:\n%s", got)
 	}
-	c.refused("one already", "", "page", "create", "--title", "Two Cups", "--section", "cups")
+	c.refused("there already", "", "page", "create", "--title", "Two Cups", "--section", "cups")
 	c.refused("either a draft or", "", "page", "edit", file, "--draft", "--publish")
 	c.refused("key=value", "", "page", "edit", file, "--field", "x")
-	c.refused("nothing was asked for", "", "page", "edit", file)
+	c.refused("nothing to change", "", "page", "edit", file)
 	c.ok("Saved", "", "page", "edit", file, "--title", "Cups", "--remove-field", "size", "--no-terms", "flavours", "--field", "note=")
-	c.ok("already is like that", "", "page", "edit", file, "--title", "Cups")
+	c.ok("has these values already", "", "page", "edit", file, "--title", "Cups")
 	c.ok("Saved", "", "page", "archive", file)
 	c.ok("Cups", "", "page", "list", "--archived")
 	c.ok("Saved", "", "page", "unarchive", file)
@@ -262,9 +262,9 @@ func TestDeleteOldPage(t *testing.T) {
 	c.refused("not confirmed", "", "page", "edit", cone, "--draft", "--reason", "Wrong", "--yes")
 	c.wantTree(before, "without the password")
 	c.isOwner = true
-	c.refused("nobody to answer", "", "page", "delete", cone)
-	c.refused("no reason", "\n", "page", "delete", cone)
-	c.refused("nothing was changed", "Why\n9\n", "page", "delete", cone)
+	c.refused("was not answered", "", "page", "delete", cone)
+	c.refused("reason cannot be empty", "\n", "page", "delete", cone)
+	c.refused(`"9" is not one of the answers`, "Why\n9\n", "page", "delete", cone)
 	c.refused("nothing was changed", "Why\n3\nno\n", "page", "delete", cone)
 	c.refused("only one of", "", append(flags, "--gone")...)
 	c.refused("only regular pages", "", "page", "delete", "content/_index.md", "--reason", "x", "--yes")
@@ -293,17 +293,33 @@ func TestDeleteOldPage(t *testing.T) {
 	if _, err := exec.LookPath("hugo"); err != nil {
 		return
 	}
-	text = c.ok("Deleted", "Moved\n1\ncontent/cream.md\ndelete\n", "page", "delete", cone)
+	text = c.ok("Deleted", "Moved\n1\ncontent/cream.md\nyes\ndelete\n", "page", "delete", cone)
 	if !strings.Contains(c.tree()["content/cream.md"], "- /cone/") {
 		t.Errorf("no redirect:\n%s", c.tree()["content/cream.md"])
 	}
 	c.undo(text)
-	text = c.ok("status 200", "Removed\n2\ndelete\n", "page", "delete", cone)
+	text = c.ok("status 200", "Removed\n2\nyes\ndelete\n", "page", "delete", cone)
 	if !strings.Contains(c.tree()[cone], "This page was removed.") {
 		t.Errorf("no such page:\n%s", c.tree()[cone])
 	}
 	c.undo(text)
 	c.wantTree(before, "after undoing all")
+
+	// Back from what was learned after choosing, twice, with nothing lost.
+	text = c.ok("Deleted", "Kept\n2\nback\n1\nback\n1\n999\ncontent/none.md\ncontent/draft/index.md\ncontent/cone/index.md\n\n"+
+		filepath.Join(c.dir, "content/cream.md")+"\nback\n2\nwhat\nyes\ndelete\n", "page", "delete", cone)
+	for _, want := range []string{"Please provide a reason for deleting this page.\nThis is kept in history. (Ctrl-C to cancel)\nReason:",
+		"https://ice.test/cone/ will stop working", "404 (Not Found)", "id=999", "file=content/none.md", "it is a draft", "it is the page that is deleted",
+		"will redirect to https://ice.test/cream/", "(Cream, content/cream.md)", `"what" is not one of the answers`, "1 other file in its folder"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("want %q in\n%s", want, text)
+		}
+	}
+	if strings.Count(text, "Reason:") != 1 || strings.Contains(c.tree()["content/cream.md"], "aliases") {
+		t.Errorf("going back lost the reason, or left the redirect:\n%s", text)
+	}
+	c.undo(text)
+	c.wantTree(before, "after going back")
 }
 
 func TestLegalRemovalAsks(t *testing.T) {
@@ -316,8 +332,8 @@ func TestLegalRemovalAsks(t *testing.T) {
 	c.isOwner = true
 	head := c.git.Git("rev-parse", "HEAD")
 	// Each has to be agreed to by itself, and --yes is not enough.
-	c.refused("nobody to answer", "", both...)
-	c.refused("nobody to answer", "erase\n", both...)
+	c.refused("was not answered", "", both...)
+	c.refused("was not answered", "erase\n", both...)
 	c.refused("nothing was changed", "erase\nyes\n", both...)
 	c.refused("nothing was changed", "rewrite\nerase\n", both...)
 	c.wantTree(before, "after refusals")

@@ -166,25 +166,15 @@ func (e Editor) redirect(ctx context.Context, page sitequery.PageDetail, to int6
 	if err != nil {
 		goto end
 	}
+	err = e.CheckRedirect(ctx, page, target)
+	if err != nil {
+		goto end
+	}
 	old, err = e.urlOf(ctx, page)
 	if err != nil {
 		goto end
 	}
 	address, err = e.urlOf(ctx, target)
-	if err != nil {
-		goto end
-	}
-	switch {
-	case target.ID == page.ID:
-		err = NewErr(ErrBadRedirect, "reason", "it is the page that is deleted")
-	case target.Draft:
-		err = NewErr(ErrBadRedirect, "path", target.Path, "reason", "it is a draft")
-	case target.Language != page.Language:
-		// Hugo puts the language in front of an alias.
-		err = NewErr(ErrBadRedirect, "path", target.Path, "reason", "it is in another language")
-	case strings.HasPrefix(target.Path, folderOf(page)):
-		err = NewErr(ErrBadRedirect, "path", target.Path, "reason", "it is deleted as well")
-	}
 	if err != nil {
 		goto end
 	}
@@ -212,6 +202,48 @@ func (e Editor) redirect(ctx context.Context, page sitequery.PageDetail, to int6
 	}
 end:
 	return err
+}
+
+// CheckRedirect returns why the URL of a page that is to be deleted cannot lead
+// to another page, or nil. It needs the site's URLs; see engine.Site.LoadURLs.
+func (e Editor) CheckRedirect(ctx context.Context, page, target sitequery.PageDetail) (err error) {
+	switch {
+	case target.ID == page.ID:
+		err = NewErr(ErrBadRedirect, "reason", "it is the page that is deleted")
+	case target.Draft:
+		err = NewErr(ErrBadRedirect, "path", target.Path, "reason", "it is a draft")
+	case target.Language != page.Language:
+		// Hugo puts the language in front of an alias.
+		err = NewErr(ErrBadRedirect, "path", target.Path, "reason", "it is in another language")
+	case strings.HasPrefix(target.Path, folderOf(page)):
+		err = NewErr(ErrBadRedirect, "path", target.Path, "reason", "it is deleted as well")
+	}
+	if err != nil {
+		goto end
+	}
+	_, err = aliasesOf(target)
+	if err != nil {
+		goto end
+	}
+	_, err = e.urlOf(ctx, target)
+end:
+	return err
+}
+
+// Address returns the whole URL of a page, as readers see it. It needs the
+// site's URLs; see engine.Site.LoadURLs.
+func (e Editor) Address(ctx context.Context, page sitequery.PageDetail) (address string, err error) {
+	var base *url.URL
+	var name string
+
+	base, _, name, err = e.hugoURL(ctx, page)
+	if err == nil {
+		address = base.Scheme + "://" + base.Host + name
+	}
+	if err == nil && base.Host == "" {
+		address = name
+	}
+	return address, err
 }
 
 // folderOf returns the folder that is deleted with a page, with a slash at the
@@ -243,9 +275,16 @@ func aliasesOf(page sitequery.PageDetail) (aliases []string, err error) {
 // urlOf returns the URL of a page as front matter has it: not escaped, and from
 // the site's root, which can be a folder on its host.
 func (e Editor) urlOf(ctx context.Context, page sitequery.PageDetail) (name string, err error) {
+	_, name, _, err = e.hugoURL(ctx, page)
+	return name, err
+}
+
+// hugoURL returns the site's base URL, the URL of a page as urlOf does, and as
+// Hugo gives it: escaped, and from the root of the host.
+func (e Editor) hugoURL(ctx context.Context, page sitequery.PageDetail) (base *url.URL, name, whole string, err error) {
 	var pages []sitequery.HugoPage
 	var baseURL string
-	var base, u *url.URL
+	var u *url.URL
 	var below bool
 
 	err = sitequery.Snapshot(ctx, e.Site.DB(), func(q sitequery.Querier) (err error) {
@@ -258,25 +297,27 @@ func (e Editor) urlOf(ctx context.Context, page sitequery.PageDetail) (name stri
 	if err != nil {
 		goto end
 	}
+	base, err = url.Parse(baseURL)
+	if err != nil {
+		goto end
+	}
 	for _, p := range pages {
 		if p.Language != page.Language || p.URL == nil {
 			continue
 		}
-		base, err = url.Parse(baseURL)
-		if err == nil {
-			u, err = url.Parse(*p.URL)
-		}
+		u, err = url.Parse(*p.URL)
 		if err != nil {
 			goto end
 		}
 		name, below = strings.CutPrefix(u.Path, strings.TrimSuffix(base.Path, "/"))
 		if below && strings.HasPrefix(name, "/") {
+			whole = *p.URL
 			goto end
 		}
 	}
 	err = NewErr(ErrBadRedirect, "path", page.Path, "reason", "Hugo gives the page no URL")
 end:
-	return name, err
+	return base, name, whole, err
 }
 
 // withoutLanguage takes the language off the start of an old URL if Hugo will

@@ -1,6 +1,9 @@
 package javert
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/newclarity/javert/engine"
@@ -14,7 +17,7 @@ import (
 // PageRemoval says how to delete a page.
 type PageRemoval struct {
 	Site, Reason string
-	// RedirectTo is the id or path of the page that the old URL is to lead to.
+	// RedirectTo is the id or file of the page that the old URL is to lead to.
 	RedirectTo string
 	Gone       bool
 	// NoRedirect leaves nothing at the old URL, without asking.
@@ -32,6 +35,7 @@ func DeletePage(args Args, which string, r PageRemoval) error {
 		var may pageedit.Allowances
 		var belongs func(sitefiles.Path) bool
 		var folder bool
+		var files []pageedit.File
 		var traces localgit.Traces
 		var removal pageedit.Removal
 		var done pageedit.Done
@@ -56,35 +60,37 @@ func DeletePage(args Args, which string, r PageRemoval) error {
 				goto end
 			}
 		}
-		err = w.describe(args, page, may.Delete)
+		files, err = w.Files(args.Context, page.ID)
 		if err != nil {
 			goto end
 		}
+		describe(args, page, may.Delete)
 		if may.Delete.Err != nil || r.EraseCopy || r.EraseGit {
+			args.Writer.Printf("%s\n", ownerText)
 			err = owner.Confirm(args.Context, "delete "+page.Path)
 			if err != nil {
 				goto end
 			}
 			removal.Override = may.Delete.Err != nil
 		}
-		removal.Reason, err = a.reason(r.Reason)
+		if r.EraseCopy || r.EraseGit {
+			removal.Reason, err = a.reason(r.Reason, "erasing this page for good", erasedReasonText)
+		} else {
+			removal.Reason, err = a.reason(r.Reason, "deleting this page", "")
+		}
 		if err != nil {
 			goto end
 		}
-		err = a.oldURL(&r, may.Delete.Publication)
+		err = w.oldURL(a, page, r, may.Delete.Publication, &removal)
 		if err != nil {
 			goto end
 		}
-		err = w.oldURL(args, r, &removal)
-		if err != nil {
-			goto end
-		}
-		err = a.erasing(r, traces)
+		err = w.erasing(a, r, traces)
 		if err != nil {
 			goto end
 		}
 		if !r.Yes {
-			err = a.agree("Delete this page?", "delete", "--yes")
+			err = a.agree("Delete "+page.Path+withFiles(files)+"?", "delete", "--yes")
 			if err != nil {
 				goto end
 			}
@@ -105,7 +111,7 @@ func DeletePage(args Args, which string, r PageRemoval) error {
 			if err != nil {
 				goto end
 			}
-			args.Writer.Printf("Erased Javert's own copy. The deletion cannot be undone.\n")
+			args.Writer.Printf("Erased the copy in Javert's database. The deletion cannot be undone.\n")
 		}
 		if r.EraseGit || r.EraseCopy {
 			args.Writer.Printf("%s", elsewhereText)
@@ -116,40 +122,84 @@ func DeletePage(args Args, which string, r PageRemoval) error {
 }
 
 // describe says what would be deleted.
-func (w *workspace) describe(args Args, page sitequery.PageDetail, a engine.Allowance) (err error) {
-	var files []pageedit.File
-
-	files, err = w.Files(args.Context, page.ID)
-	if err != nil {
-		goto end
-	}
+func describe(args Args, page sitequery.PageDetail, a engine.Allowance) {
 	args.Writer.Printf("%s\n%s, a %s page. %s\n", textOf(page.Title), page.Path, stateOf(page.Page), publishedText(a.Publication))
-	if len(files) > 0 {
-		args.Writer.Printf("Its folder has %d other files.\n", len(files))
-	}
 	if a.Err != nil {
 		args.Writer.Printf("Archiving it instead keeps its URL: javert page archive %d\n", page.ID)
 	}
-end:
-	return err
 }
 
-// reason asks why, unless the user said so.
-func (a *asker) reason(given string) (reason string, err error) {
+// withFiles says how many files go with a page.
+func withFiles(files []pageedit.File) (text string) {
+	switch len(files) {
+	case 0:
+	case 1:
+		text = " and the 1 other file in its folder"
+	default:
+		text = fmt.Sprintf(" and the %d other files in its folder", len(files))
+	}
+	return text
+}
+
+const ownerText = "This needs Touch ID or your password, to show that it is you."
+
+const erasedReasonText = "It stays there after the erasing, so do not repeat what has to go.\n"
+
+// reason asks why, unless the user said so. doing is what the reason is for,
+// and more, if any, is a line of its own.
+func (a *asker) reason(given, doing, more string) (reason string, err error) {
 	reason = strings.TrimSpace(given)
-	if reason == "" {
-		reason, err = a.ask("Why? This is kept in the history:", "--reason")
+	if reason != "" {
+		goto end
 	}
-	if err == nil && reason == "" {
-		err = NewErr(ErrNoReason)
+	a.args.Writer.Printf("\nPlease provide a reason for %s.\nThis is kept in history. (Ctrl-C to cancel)\n%s", doing, more)
+	for reason == "" {
+		reason, err = a.ask("Reason:", "--reason")
+		if err != nil {
+			goto end
+		}
+		if reason == "" {
+			a.args.Writer.Printf("The reason cannot be empty.\n")
+		}
 	}
+end:
 	return reason, err
 }
 
-// oldURL asks what is to be at the URL of a page that was published.
-func (a *asker) oldURL(r *PageRemoval, p engine.Publication) (err error) {
-	var answer string
+const (
+	choiceRedirect = "1"
+	choiceGone     = "2"
+	choiceNothing  = "3"
+
+	wordYes  = "yes"
+	wordBack = "back"
+)
+
+const oldURLText = `
+%s will stop working. What should be there instead?
+  1  a redirect to another page
+  2  a page that says "This page was removed."
+  3  nothing: it returns 404 (Not Found) on most web hosts
+`
+
+const goneText = `
+Most web hosts will send that page with the status 200 (OK), and not
+410 (Gone), because the files of a static site cannot set the status.
+`
+
+const targetText = `
+Which page should it redirect to? Give one of these:
+- its id, from the column id of the SQLite table pages, which "javert page list"
+  shows too (the database is %s)
+- its file, as an absolute path or relative to the site's folder,
+  %s
+`
+
+// oldURL finds out what is to be at the URL of a page that was published: what
+// the flags say, or else what the user chooses.
+func (w *workspace) oldURL(a *asker, page sitequery.PageDetail, r PageRemoval, p engine.Publication, removal *pageedit.Removal) (err error) {
 	var chosen int
+	var askErr error
 
 	for _, given := range []bool{r.RedirectTo != "", r.Gone, r.NoRedirect} {
 		if given {
@@ -160,90 +210,164 @@ func (a *asker) oldURL(r *PageRemoval, p engine.Publication) (err error) {
 		err = NewErr(ErrBadFlag, "reason", "give only one of --redirect-to, --gone and --no-redirect")
 		goto end
 	}
-	if chosen == 1 || p.State == engine.NeverPublished {
+	if r.NoRedirect || chosen == 0 && p.State == engine.NeverPublished {
 		goto end
 	}
-	a.args.Writer.Printf("Its URL will stop working. Instead, it can\n  1  lead to another page\n  2  say that the page was removed\n  3  give an error, like any wrong URL\n")
-	answer, err = a.ask("Which?", "--redirect-to, --gone or --no-redirect")
-	if err != nil {
+	// Only Hugo knows the URLs.
+	askErr = w.Site.LoadURLs(a.args.Context)
+	if chosen == 0 {
+		err = w.chooseOldURL(a, page, askErr, removal)
 		goto end
 	}
-	switch answer {
-	case "1":
-		r.RedirectTo, err = a.ask("The id or file of the other page:", "--redirect-to")
-		if err == nil && r.RedirectTo == "" {
-			err = NewErr(ErrCancelled)
-		}
-	case "2":
-		r.Gone = true
-	case "3":
-		r.NoRedirect = true
-	default:
-		err = NewErr(ErrCancelled)
+	err = askErr
+	if err == nil && r.RedirectTo != "" {
+		_, err = w.redirectTo(a.args.Context, page, r.RedirectTo, removal)
+	}
+	if err == nil && r.Gone {
+		removal.Gone = true
+		a.args.Writer.Printf("%s", goneText)
 	}
 end:
 	return err
 }
 
-// oldURL prepares what is to be at the old URL.
-func (w *workspace) oldURL(args Args, r PageRemoval, removal *pageedit.Removal) (err error) {
-	var target sitequery.PageDetail
+// chooseOldURL asks what is to be at the old URL. Whoever learns something new
+// after choosing can go back. askErr is why the URLs are unknown, if they are.
+func (w *workspace) chooseOldURL(a *asker, page sitequery.PageDetail, askErr error, removal *pageedit.Removal) (err error) {
+	const flags = "--redirect-to, --gone or --no-redirect"
+	var answer string
+	var address = "Its URL"
 
-	if r.RedirectTo == "" && !r.Gone {
-		goto end
+	if askErr == nil {
+		// Without a URL the redirect and the other page are refused below.
+		address, askErr = w.Address(a.args.Context, page)
+		if askErr != nil {
+			address = "Its URL"
+		}
 	}
-	removal.Gone = r.Gone
-	if r.RedirectTo != "" {
-		target, err = w.find(args.Context, r.RedirectTo)
+	for answer != wordYes {
+		removal.RedirectTo, removal.Gone = 0, false
+		a.args.Writer.Printf(oldURLText, address)
+		answer, err = a.choose("Type 1, 2 or 3 (Ctrl-C to cancel):", flags, choiceRedirect, choiceGone, choiceNothing)
+		if err != nil || answer == choiceNothing {
+			goto end
+		}
+		if askErr != nil {
+			a.args.Writer.Printf("\nThat cannot be done, because the page's URL is not known: %v\n", askErr)
+			continue
+		}
+		if answer == choiceGone {
+			removal.Gone = true
+			a.args.Writer.Printf("%s", goneText)
+		} else {
+			answer, err = w.askTarget(a, page, removal)
+		}
 		if err != nil {
 			goto end
 		}
-		removal.RedirectTo = target.ID
-	}
-	// Only Hugo knows the URLs.
-	err = w.Site.LoadURLs(args.Context)
-	if err == nil && r.Gone {
-		args.Writer.Printf("Most web hosts will send that page with the status 200, and not 410 (Gone).\n")
+		if answer == wordBack {
+			continue
+		}
+		answer, err = a.choose("Type yes to go on with this, or back to choose again (Ctrl-C to cancel):", flags, wordYes, wordBack)
+		if err != nil {
+			goto end
+		}
 	}
 end:
 	return err
 }
 
+// askTarget asks for the page to redirect to until there is one that will do.
+// The answer is wordBack if the user would rather choose something else.
+func (w *workspace) askTarget(a *asker, page sitequery.PageDetail, removal *pageedit.Removal) (answer string, err error) {
+	var said string
+
+	a.args.Writer.Printf(targetText, w.database, w.listed.Folder)
+	for {
+		answer, err = a.ask("Page, or back to choose again (Ctrl-C to cancel):", "--redirect-to")
+		if err != nil || strings.EqualFold(answer, wordBack) {
+			answer = strings.ToLower(answer)
+			goto end
+		}
+		if answer == "" {
+			continue
+		}
+		said, err = w.redirectTo(a.args.Context, page, answer, removal)
+		if err == nil {
+			a.args.Writer.Printf("\nThe old URL will redirect to %s\n", said)
+			goto end
+		}
+		if !errors.Is(err, ErrNoPage) && !errors.Is(err, pageedit.ErrBadRedirect) {
+			goto end
+		}
+		a.args.Writer.Printf("%v\n", err)
+	}
+end:
+	return answer, err
+}
+
+// redirectTo has the old URL lead to a page, and says which one that is.
+func (w *workspace) redirectTo(ctx context.Context, page sitequery.PageDetail, which string, removal *pageedit.Removal) (said string, err error) {
+	var target sitequery.PageDetail
+	var address string
+
+	target, err = w.find(ctx, which)
+	if err != nil {
+		goto end
+	}
+	err = w.CheckRedirect(ctx, page, target)
+	if err != nil {
+		goto end
+	}
+	address, err = w.Address(ctx, target)
+	if err != nil {
+		goto end
+	}
+	removal.RedirectTo = target.ID
+	said = fmt.Sprintf("%s\n(%s, %s)", address, textOf(target.Title), target.Path)
+end:
+	return said, err
+}
+
 const eraseCopyText = `
-Erasing Javert's own copy: the page's text and files go from Javert's history
-for good, and so do all plans that were not carried out. The deletion can then
-NOT be undone. Who deleted the page, when and why stays.
+Erasing the copy in Javert's database
+(%s):
+- The text and files of the page are erased from the history of changes, in the
+  table change_files.
+- All plans that were not carried out are deleted, in the table plans.
+- The deletion can then NOT be undone.
+- Who deleted the page, when and why stays, in the table changes.
 `
 
 const elsewhereText = `
 The page can still be in these places, which are up to you:
-- the published site, until you publish it again, and a "public" folder that
-  Hugo made on this computer
+- the published site, until you publish it again, and the folder that Hugo builds
+  the site in on this computer, by default "public"
 - a preview that is open in the browser, until you stop "javert serve"
 - backups, such as those of Time Machine
 `
 
 const eraseGitText = `
 Removing the page from the site's Git history:
-- Every commit since the page was first added is made anew, on every branch and
-  tag of this computer, and loses its signature if it has one.
-- It counts only after a forced push, which Javert does not do. It will tell you
-  the command.
+- Every commit since the page was first added is rewritten and gets a new hash, on
+  all branches and tags of this computer. Signatures of those commits are lost.
+- The Git server keeps the old commits until you force-push. Javert does not do
+  that; it prints the command.
 - Everyone else who has the repository must clone it again. If someone pushes
   from an old clone, the page is back.
 - Forks, pull requests, search engines, web archives and GitHub's own caches can
   still have the text. GitHub's support can remove what GitHub keeps.
-- Messages of commits stay as they are, even if they mention the page.
+- Commit messages stay as they are, even if they mention the page.
 `
 
 // erasing explains what erasing does, and asks about each kind by itself.
-func (a *asker) erasing(r PageRemoval, traces localgit.Traces) (err error) {
+func (w *workspace) erasing(a *asker, r PageRemoval, traces localgit.Traces) (err error) {
 	// These cannot be answered with a flag, on purpose.
 	const inPerson = "a terminal to answer in"
 
 	if r.EraseCopy {
-		a.args.Writer.Printf("%s", eraseCopyText)
-		err = a.agree("Erase Javert's own copy?", "erase", inPerson)
+		a.args.Writer.Printf(eraseCopyText, w.database)
+		err = a.agree("Erase the copy in Javert's database?", "erase", inPerson)
 		if err != nil {
 			goto end
 		}
@@ -251,12 +375,12 @@ func (a *asker) erasing(r PageRemoval, traces localgit.Traces) (err error) {
 	if !r.EraseGit {
 		goto end
 	}
-	a.args.Writer.Printf("%s\nThese files go from the history:\n  %s\n", eraseGitText, strings.Join(traces.Files, "\n  "))
+	a.args.Writer.Printf("%s\nThese files are removed from the history:\n  %s\n", eraseGitText, strings.Join(traces.Files, "\n  "))
 	if len(traces.StillUsed) > 0 {
-		a.args.Writer.Printf("The page had these names too, but another file has them now, so their history stays:\n  %s\n",
+		a.args.Writer.Printf("The page once had these paths too, but another file has them now, so their history stays:\n  %s\n",
 			strings.Join(traces.StillUsed, "\n  "))
 	}
-	err = a.agree("Remove the page from the Git history?", "rewrite", inPerson)
+	err = a.agree("Rewrite the Git history without the page?", "rewrite", inPerson)
 end:
 	return err
 }
@@ -295,16 +419,17 @@ func (w *workspace) confirmDraft(args Args, page sitequery.PageDetail, yes bool,
 	if err != nil || may.MakeDraft.Err == nil {
 		goto end
 	}
-	args.Writer.Printf("%s\n%s\nAs a draft its URL stops working. Archiving it keeps the URL: javert page archive %d\n", page.Path,
+	args.Writer.Printf("%s\n%s\nAs a draft its URL returns 404 (Not Found) on most web hosts.\nArchiving it instead keeps its URL: javert page archive %d\n", page.Path,
 		publishedText(may.MakeDraft.Publication), page.ID)
+	args.Writer.Printf("%s\n", ownerText)
 	err = owner.Confirm(args.Context, "make "+page.Path+" a draft")
 	if err != nil {
 		goto end
 	}
 	p.Override = true
-	p.Reason, err = a.reason(p.Reason)
+	p.Reason, err = a.reason(p.Reason, "making this page a draft", "")
 	if err == nil && !yes {
-		err = a.agree("Make this page a draft?", "draft", "--yes")
+		err = a.agree("Make "+page.Path+" a draft?", "draft", "--yes")
 	}
 end:
 	return err

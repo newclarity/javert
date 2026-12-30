@@ -36,7 +36,7 @@ func NewPageEditCmd() cliutil.Command {
 			{Name: "body-file", Usage: "A file with the text, or - for the standard input", String: &c.edit.BodyFile},
 			{Name: "remove-field", Usage: "A front matter key to remove", Strings: &c.edit.RemoveFields},
 			{Name: "no-terms", Usage: "A taxonomy in which the page is to have no terms", Strings: &c.edit.ClearTerms},
-			{Name: "draft", Usage: "Make it a draft; its URL stops working", Bool: &c.edit.Draft},
+			{Name: "draft", Usage: "Make it a draft; its URL then returns 404 (Not Found) on most web hosts", Bool: &c.edit.Draft},
 			{Name: "publish", Usage: "Make it live", Bool: &c.edit.Publish},
 			{Name: "reason", Usage: "Why, for the history", String: &c.edit.Reason},
 			{Name: "yes", Usage: "Do not ask whether to make it a draft; you may still have to show who you are", Bool: &c.edit.Yes},
