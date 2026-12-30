@@ -3,6 +3,7 @@ package javert
 import (
 	"cmp"
 	"os"
+	"strings"
 
 	"github.com/mikeschinkel/go-cliutil"
 	"github.com/mikeschinkel/go-dt"
@@ -14,13 +15,10 @@ import (
 // its own files.
 const StateDirEnv = "JAVERT_STATE_DIR"
 
-// LiveCheckEnv names the environment variable that, set to LiveCheckOff, keeps
-// the service from looking at the live site after it published. It is for
-// trying Javert on a copy of a site, whose address is that of the real one.
-const (
-	LiveCheckEnv = "JAVERT_LIVE_CHECK"
-	LiveCheckOff = "off"
-)
+// LiveCheckEnv names the environment variable that, set to off, keeps the
+// service from looking at the live site after it published. It is for trying
+// Javert on a copy of a site, whose address is that of the real one.
+const LiveCheckEnv = "JAVERT_LIVE_CHECK"
 
 const stateDirFlag = "state-dir"
 
@@ -77,4 +75,19 @@ func stateDir(chosen string) (dir dt.DirPath, err error) {
 	dir = dt.DirPathJoin3(home, ".config", ConfigSlug)
 end:
 	return dir, err
+}
+
+// liveCheck reports whether the service may look at the live site. A value
+// that is not understood is an error: whoever sets it wants to be sure that
+// nobody looks.
+func liveCheck() (on bool, err error) {
+	value := os.Getenv(LiveCheckEnv)
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "on", "true", "1":
+		on = true
+	case "off", "false", "0":
+	default:
+		err = NewErr(ErrBadLiveCheck, "value", value)
+	}
+	return on, err
 }

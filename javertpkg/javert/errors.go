@@ -21,5 +21,6 @@ var (
 	ErrSQLEdits     = errors.New("the site's database has edits that are not saved; `javert change save-sql` saves them")
 	ErrPlanStale    = errors.New("the site changed after this was worked out, so nothing was done; run the command again")
 	ErrStartingUp   = errors.New("the service is just starting; try again")
+	ErrBadLiveCheck = errors.New(LiveCheckEnv + " must be on or off (or true or false, or 1 or 0)")
 	ErrNotPublished = errors.New("the site was not published")
 )

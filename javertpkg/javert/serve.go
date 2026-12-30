@@ -25,6 +25,7 @@ type Args struct {
 // Serve runs the service until the user or the system stops it.
 func Serve(args Args) (err error) {
 	var service *localapi.Service
+	var looks bool
 
 	ctx, cancel := signal.NotifyContext(args.Context, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -32,10 +33,14 @@ func Serve(args Args) (err error) {
 	if err != nil {
 		goto end
 	}
+	looks, err = liveCheck()
+	if err != nil {
+		goto end
+	}
 	service, err = localapi.Start(localapi.Args{
 		Folder:      folder,
 		Logger:      slog.New(slog.NewTextHandler(args.Writer.ErrWriter(), nil)),
-		NoLiveCheck: os.Getenv(LiveCheckEnv) == LiveCheckOff,
+		NoLiveCheck: !looks,
 	})
 	if err != nil {
 		goto end

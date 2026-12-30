@@ -85,6 +85,12 @@ try {
     const remote = join(temp.dir, 'remotes', `${s.name}.git`);
     check(`${s.name}: publishing pushes to the copy’s own remote`, run.state === 'done' && run.pushed && gitIn(temp.dir, remote, 'show', `main:${made.path}`).includes('New'), `${run.state}: ${run.message}`);
   }
+  // The real site is checked every day. A copy waits until someone asks.
+  const links = async () => (await api('GET', '/sites/copy/dead-links')).body.state;
+  check('a copy of a site that is checked daily asks no other site by itself', (await links()) === 'never', await links());
+  await api('POST', '/sites/copy/check-links');
+  check('and does when it is told to', (await until('the links to be checked', async () => /done|failed/.test(await links()) && links())) === 'done');
+
   // The copy has the address of the real site. Javert may not even look there.
   const asked = [];
   const web = http.createServer((request, reply) => { asked.push(request.url); reply.end('old'); });

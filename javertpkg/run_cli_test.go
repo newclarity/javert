@@ -143,3 +143,12 @@ func TestHelpNamesEveryCommand(t *testing.T) {
 	want(t, true, "remove", "help", "site")
 	want(t, false, "", "nonsense")
 }
+
+// TestServeRefusesAnUnclearLiveCheck checks that nothing starts, and that the
+// message says what to write.
+func TestServeRefusesAnUnclearLiveCheck(t *testing.T) {
+	newHome(t)
+	t.Setenv(javert.LiveCheckEnv, "nope")
+	want(t, false, javert.LiveCheckEnv+" must be on or off", "serve")
+	want(t, false, "nope", "serve")
+}

@@ -125,7 +125,8 @@ changed pages on the live site for about ten minutes, and `live` becomes true on
 they have the changes. If it does not see them, `live_check` is `unconfirmed`, which
 need not mean that anything is wrong. `javert publish` does not wait for this.
 If the service runs with `JAVERT_LIVE_CHECK=off`, it never looks, and `live_check` is
-`none`. That is for trying Javert on a copy of a site, which has the address of the
+`none`. `false` and `0` do the same, in any case; `on`, `true` and `1` are the usual,
+and the service does not start with any other value. That is for trying Javert on a copy of a site, which has the address of the
 real one.
 
 ### Checks
