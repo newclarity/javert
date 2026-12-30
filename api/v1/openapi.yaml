@@ -365,6 +365,10 @@ paths:
         each page that has one. With `redirects: false` such a plan is refused if the
         page was published longer ago than the grace period.
 
+        An `edit_pages` that changes nothing a URL can depend on, such as only
+        `archived` or added terms, can be planned even if Hugo cannot be asked. It then
+        has an `addresses_unknown` warning.
+
         An `undo` is the other way around: it restores the files exactly, and adds
         redirects only with `redirect: true`.
       requestBody:

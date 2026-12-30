@@ -89,12 +89,17 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 	var _, isUndo = edit.(UndoChange)
 	var before, after *addresses
 	var seen string
+	var hugoErr error
+	// needed reports whether the edit cannot go on without Hugo's answers.
+	var needed = !opts.NoRedirects
+	var pages, isPages = edit.(EditPages)
+	var onlyPages = isPages && len(pages.RemoveTerms) == 0
 
 	if !isUndo {
-		before, err = s.addressesAfter(ctx, nil)
+		before, hugoErr = s.addressesAfter(ctx, nil)
 	}
-	if err != nil && !opts.NoRedirects {
-		err = NewErr(ErrURLsUnknown, err)
+	if hugoErr != nil && needed && !onlyPages {
+		err = NewErr(ErrURLsUnknown, hugoErr)
 		goto end
 	}
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
@@ -115,10 +120,19 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 				goto end
 			}
 		}
+		if onlyPages && needed {
+			// As with a save, Hugo matters only if a URL can change. Taking a term
+			// off its last page can make the term's own page go away.
+			needed, err = canMove(ctx, tx, d.edits())
+		}
 	end:
 		return err
 	})
 	if err != nil {
+		goto end
+	}
+	if hugoErr != nil && needed {
+		err = NewErr(ErrURLsUnknown, hugoErr)
 		goto end
 	}
 	if len(d.edits()) == 0 {
@@ -126,10 +140,10 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 		goto end
 	}
 	if before != nil {
-		after, err = s.addressesAfter(ctx, d.edits())
+		after, hugoErr = s.addressesAfter(ctx, d.edits())
 	}
-	if err != nil && !opts.NoRedirects {
-		err = NewErr(ErrURLsUnknown, err)
+	if hugoErr != nil && needed {
+		err = NewErr(ErrURLsUnknown, hugoErr)
 		goto end
 	}
 	p = &Proposal{Kind: edit.Kind(), madeFrom: seen}
@@ -177,6 +191,15 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 	}
 end:
 	return p, err
+}
+
+// canMove reports whether edits change front matter that the URL of a page can
+// depend on.
+func canMove(ctx context.Context, q querier, edits []sitefiles.Edit) (can bool, err error) {
+	var files []sitefiles.Path
+
+	files, _, err = urlCandidates(ctx, q, edits, false)
+	return len(files) > 0, err
 }
 
 // settleProposal looks at the URLs of the pages that the draft changes. The

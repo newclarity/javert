@@ -344,6 +344,49 @@ func TestURLsWhenHugoFails(t *testing.T) {
 	}
 }
 
+// TestPlansWhenHugoFails checks that a plan needs Hugo only if it can move a
+// page, or take away that of a term.
+func TestPlansWhenHugoFails(t *testing.T) {
+	ts := newMovingSite(t, nil)
+	hugo := ts.urls
+	failing := fakeSource(func() ([]siteurls.Page, error) { return nil, siteurls.ErrUnknown })
+	yesPlease := true
+	old := []int64{ts.page("content/old.md")}
+	term := ts.term("en", "tags", "x")
+	before := ts.tree()
+	for name, tt := range map[string]struct {
+		edit  EditPages
+		needs bool
+	}{
+		"archived":     {EditPages{Pages: old, Archived: &yesPlease}, false},
+		"adding a tag": {EditPages{Pages: old, AddTerms: map[string][]string{"tags": {"New Tag"}}}, false},
+		"weight":       {EditPages{Pages: old, Set: map[string]frontmatter.Value{"weight": "4"}}, false},
+		"slug":         {EditPages{Pages: old, Set: map[string]frontmatter.Value{"slug": `"new"`}}, true},
+		"taking a tag": {EditPages{Pages: old, RemoveTerms: []int64{term}}, true},
+	} {
+		// It can also fail only once the edit is there.
+		asked := 0
+		later := fakeSource(func() ([]siteurls.Page, error) {
+			asked++
+			if asked > 1 {
+				return nil, siteurls.ErrUnknown
+			}
+			return hugo.Pages(t.Context())
+		})
+		for when, source := range map[string]siteurls.Source{"at once": failing, "later": later} {
+			ts.urls = source
+			plan, err := ts.MakePlan(t.Context(), tt.edit, ProposeOptions{By: bob})
+			if errors.Is(err, ErrURLsUnknown) != tt.needs || err != nil && !tt.needs {
+				t.Errorf("%s, failing %s: %v", name, when, err)
+			}
+			if err == nil && len(plan.Files) == 0 {
+				t.Errorf("%s, failing %s: nothing is planned", name, when)
+			}
+		}
+	}
+	ts.wantOnly(before, nil)
+}
+
 func TestPlansThatMovePages(t *testing.T) {
 	ts := newMovingSite(t, nil)
 	edit := EditPages{Pages: []int64{ts.page("content/old.md"), ts.page("content/sec/one.md")}}
