@@ -130,6 +130,10 @@ func (s *Site) start(good, waiting []localhugo.Draft) {
 	if s.life.Err() != nil {
 		goto end
 	}
+	if s.builder == nil {
+		// The rest is over, but there is nothing to show for it.
+		s.replace(nil, false)
+	}
 	switch {
 	case len(waiting) == 0:
 		// Something else in the site is wrong.

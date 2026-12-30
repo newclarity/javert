@@ -33,6 +33,13 @@ const previewName = "javertpreview"
 // preview does not count as a visit to the site.
 const previewEnvironment = "development"
 
+const (
+	// tempPrefix starts the name of every temporary folder for drafts.
+	tempPrefix = "javert-preview-"
+	// overlayName is the config file in it.
+	overlayName = "overlay.json"
+)
+
 // Draft is a text to preview in place of a content file.
 type Draft struct {
 	// File is the content file, from the site's root with slashes.
@@ -92,7 +99,7 @@ func (p Preview) arrange(ctx context.Context, drafts []Draft) (l *layout, err er
 	l = &layout{preview: p, added: map[string]int{}}
 	// Hugo takes a comma in the name of a config file for the start of another
 	// one, so this is not in Work, whose name can have one.
-	l.dir, err = os.MkdirTemp("", "javert-preview-")
+	l.dir, err = os.MkdirTemp("", tempPrefix)
 	if err != nil {
 		goto end
 	}
@@ -187,7 +194,7 @@ func (l *layout) writeConfig(site config, mounts []map[string]any, paths []strin
 	if err != nil {
 		goto end
 	}
-	l.config = filepath.Join(l.dir, "overlay.json")
+	l.config = filepath.Join(l.dir, overlayName)
 	err = os.WriteFile(l.config, data, 0o600)
 	l.config = strings.Join(append(l.preview.rootConfig(), l.config), ",")
 end:

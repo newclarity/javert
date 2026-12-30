@@ -221,7 +221,13 @@ func (s *Site) Close() (err error) {
 }
 
 func (s *Site) statusOf(p *post) (status Status) {
-	status = Status{Revision: p.text.Revision, Shown: p.good.Revision, Failure: p.reason, FailedRevision: p.failed}
+	status = Status{Revision: p.text.Revision, Failure: p.reason, FailedRevision: p.failed}
+	if s.builder == nil && !s.asleep {
+		// There is nothing at the URL. During a rest there is: asking for it
+		// ends the rest.
+		return status
+	}
+	status.Shown = p.good.Revision
 	if p.url != "" {
 		status.URL = s.hugo.Host + p.url
 	}

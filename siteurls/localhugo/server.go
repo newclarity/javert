@@ -99,6 +99,7 @@ func (s *Server) start() (err error) {
 		_ = s.command.Wait()
 		close(s.done)
 	}()
+	err = s.writeRecord()
 end:
 	return err
 }
@@ -276,6 +277,7 @@ func (s *Server) Stop() (err error) {
 	}
 	<-s.done
 	s.client.CloseIdleConnections()
+	err = errors.Join(err, os.Remove(s.recordFile()))
 end:
 	return errors.Join(err, os.RemoveAll(s.dir))
 }

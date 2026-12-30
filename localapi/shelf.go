@@ -39,6 +39,25 @@ func newShelf(list *sitelist.List, state dt.DirPath, log *slog.Logger) *shelf {
 	return &shelf{list: list, state: state, log: log, hugo: make(chan struct{}, maxHugos), open: map[string]*openSite{}}
 }
 
+// cleanUp stops the Hugo servers of a service that was killed. No other
+// service runs, or this one would not have started.
+func (s *shelf) cleanUp() {
+	left, err := localhugo.FindLeftovers(dt.DirPathJoin(s.state, previewsDir))
+	if err != nil {
+		s.log.Warn("Hugo servers of an earlier run were not looked for", "error", err)
+		return
+	}
+	s.tasks.Go(func() {
+		stopped, err := left.Stop(context.Background())
+		if err != nil {
+			s.log.Warn("a Hugo server of an earlier run was not stopped", "error", err)
+		}
+		if stopped > 0 {
+			s.log.Info("stopped Hugo servers of an earlier run", "servers", stopped)
+		}
+	})
+}
+
 // sync makes the shelf hold the sites that are in the list now. New ones load
 // in the background.
 func (s *shelf) sync() (err error) {

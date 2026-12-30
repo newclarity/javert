@@ -124,6 +124,7 @@ func Start(args Args) (s *Service, err error) {
 		err = s.publish()
 	}
 	if err == nil {
+		s.shelf.cleanUp()
 		err = s.shelf.sync()
 	}
 	if err != nil {

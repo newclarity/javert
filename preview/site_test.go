@@ -338,8 +338,33 @@ func TestRest(t *testing.T) {
 	if ts.current() != nil || running(pid) {
 		t.Error("Hugo still runs")
 	}
+	// The old URL still works, as it wakes Hugo.
 	if got := ts.get(url); got != "New|a1" {
 		t.Errorf("after the rest: %s", got)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if ts.current() != nil {
+		t.Error("Hugo does not rest again")
+	}
+	ts.put("a", "a2")
+	ts.shows("a", "a2")
+	time.Sleep(2500 * time.Millisecond)
+	if status, _ := ts.Status('a'); ts.get(status.URL) != "New|a2" {
+		t.Errorf("GET after the rest: %+v", status)
+	}
+}
+
+// TestNoURLWithoutAPreview breaks the site so that Hugo cannot start.
+func TestNoURLWithoutAPreview(t *testing.T) {
+	ts := newTestSite(t, 700*time.Millisecond, nil)
+	ts.put("a", "a1")
+	ts.shows("a", "a1")
+	time.Sleep(2500 * time.Millisecond)
+	ts.write("hugo.yaml", "baseURL: [\n")
+	ts.put("a", "a2")
+	status := ts.wait("a")
+	if status.URL != "" || status.Shown != 0 || status.Failure == nil {
+		t.Errorf("without a preview: %+v", status)
 	}
 }
 
