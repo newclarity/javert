@@ -13,7 +13,10 @@ import (
 // archivedKey marks a page as archived in its front matter.
 const archivedKey = "archived"
 
-const yes frontmatter.Value = "true"
+const (
+	yes frontmatter.Value = "true"
+	no  frontmatter.Value = "false"
+)
 
 // The kinds of pages.
 const (

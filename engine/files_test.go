@@ -232,6 +232,14 @@ func TestTakeDowns(t *testing.T) {
 		check(t, err, drafted)
 		ts.wantOnly(before, nil)
 	})
+	t.Run("values that Hugo may take for a draft", func(t *testing.T) {
+		ts := setup(t, "")
+		old := map[sitefiles.Path]error{"content/old.md": was}
+		for value, want := range map[string]map[sitefiles.Path]error{`"true"`: old, `1`: old, `"yes"`: old, `null`: old, `false`: nil} {
+			_, err := ts.save(setField, "content/old.md", "Draft", value)
+			check(t, err, want)
+		}
+	})
 	t.Run("the site's own grace period", func(t *testing.T) {
 		ts := setup(t, "publish_grace: 6h\n")
 		check(t, ts.CheckTakeDowns(t.Context(), ts.removal(all...), bob, "", nil), nil)

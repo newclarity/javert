@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/newclarity/javert/frontmatter"
 	"github.com/newclarity/javert/sitefiles"
 )
 
@@ -70,6 +71,38 @@ func (e *RefusedError) Unwrap() (errs []error) {
 // those pages without one.
 func (s *Site) CheckTakeDowns(ctx context.Context, edits []sitefiles.Edit, by By, reason string, o *Override) error {
 	return s.checkTakeDowns(ctx, s.db, edits, by, reason, o)
+}
+
+// Allowance says whether a page may be taken down without an Override.
+type Allowance struct {
+	// Err is why not, as in Refusal, or nil.
+	Err error
+	// Until is when it no longer may be, if it was published a short while
+	// ago, or else zero.
+	Until       time.Time
+	Publication Publication
+}
+
+// MayTakeDown tells, for one page, what CheckTakeDowns would say now. It is
+// only advice, as the answer can change with time.
+func (s *Site) MayTakeDown(ctx context.Context, file sitefiles.Path) (a Allowance, err error) {
+	var settings Settings
+	var now = time.Now()
+
+	settings, err = loadSettings(ctx, s.store)
+	if err != nil {
+		goto end
+	}
+	a.Publication, err = s.Published(ctx, file)
+	if err != nil {
+		goto end
+	}
+	a.Err = a.Publication.mayEnd(now, settings.publishGrace())
+	if a.Err == nil && a.Publication.State == PublishedOnce {
+		a.Until = a.Publication.First.Add(settings.publishGrace())
+	}
+end:
+	return a, err
 }
 
 func (s *Site) checkTakeDowns(ctx context.Context, q querier, edits []sitefiles.Edit, by By, reason string, o *Override) (err error) {
@@ -136,12 +169,8 @@ func takeDowns(ctx context.Context, q querier, edits []sitefiles.Edit) (down []R
 		if !isContent(e.Path) || !e.Before.Exists {
 			continue
 		}
-		if e.After.Exists {
-			before, beforeKnown := isLive(e.Before.Data)
-			after, afterKnown := isLive(e.After.Data)
-			if beforeKnown && !before || !afterKnown || after {
-				continue
-			}
+		if e.After.Exists && !becomesDraft(e.Before.Data, e.After.Data) {
+			continue
 		}
 		kind, err = kindOf(ctx, q, e.Path)
 		if err != nil {
@@ -160,6 +189,27 @@ func takeDowns(ctx context.Context, q querier, edits []sitefiles.Edit) (down []R
 	}
 end:
 	return down, err
+}
+
+// becomesDraft reports whether an edit makes a live page a draft. Only `true`
+// is sure to make a draft, but Hugo takes some texts and numbers for it too, so
+// a value that is neither absent nor `false` counts when it is new.
+func becomesDraft(before, after []byte) (becomes bool) {
+	var was frontmatter.Value
+	var is frontmatter.Value
+
+	old, oldErr := frontmatter.Parse(before)
+	doc, err := frontmatter.Parse(after)
+	if err != nil {
+		goto end
+	}
+	is = doc.Get(draftKey)
+	if oldErr == nil {
+		was = old.Get(draftKey)
+	}
+	becomes = !was.Equal(yes) && !is.Equal(was) && is != frontmatter.Absent && !is.Equal(no)
+end:
+	return becomes
 }
 
 // kindOf returns what a content file is, or "" if it is none of the site's
@@ -183,7 +233,7 @@ func kindOf(ctx context.Context, q querier, file sitefiles.Path) (kind string, e
 		var other string
 		err := scan(&other)
 		below := strings.HasPrefix(string(file), path.Dir(other)+"/")
-		if below && (path.Dir(other) != path.Dir(string(file)) || !isIndex(file)) {
+		if below && (path.Dir(other) != path.Dir(string(file)) || !IsIndex(file)) {
 			kind = KindResource
 		}
 		return err
@@ -193,13 +243,6 @@ end:
 		err = NewErr(ErrDatabase, "path", file, err)
 	}
 	return kind, err
-}
-
-// isIndex reports whether a file is the one that makes its folder a page, in
-// any language.
-func isIndex(file sitefiles.Path) bool {
-	name, _, _ := strings.Cut(path.Base(string(file)), ".")
-	return isContent(file) && (strings.EqualFold(name, leafName) || strings.EqualFold(name, branchName))
 }
 
 // publishGrace returns the site's own grace period, or the usual one.
