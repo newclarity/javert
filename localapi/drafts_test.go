@@ -42,7 +42,9 @@ func browse(t *testing.T, url any) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(string(data))
+	// The previews' address adds a script to each page.
+	_, page, _ := strings.Cut(string(data), "</script>")
+	return strings.TrimSpace(page)
 }
 
 func TestDrafts(t *testing.T) {

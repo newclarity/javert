@@ -94,6 +94,10 @@ func (s *Site) replace(b builder, asleep bool) {
 	s.mu.Lock()
 	old, loading := s.builder, s.loading
 	s.builder, s.asleep, s.loading = b, asleep, &sync.WaitGroup{}
+	if b != nil {
+		// Whoever waited for it has yet to use it, however long it took.
+		s.used = time.Now()
+	}
 	close(s.changed)
 	s.changed = make(chan struct{})
 	s.mu.Unlock()
