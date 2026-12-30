@@ -58,8 +58,10 @@ try {
   check('it says so if there is text that is not saved', online(site, made.path) === null);
   await click('Close');
   await tab.run('document.querySelector(".editor-bar button.main").click()');
-  await tab.until('it to be saved', 'document.querySelector(".editor-bar span[aria-live]").innerText === "Saved"');
-  await click('Publish');
+  // As fast as can be: the moment that the page says so, it must hold.
+  await tab.run(`new Promise((done) => { const bar = document.querySelector('.editor-bar span[aria-live]');
+    const look = () => { if (bar.innerText !== 'Saved') return false; document.querySelector('.publish').click(); done(); return true; };
+    if (!look()) new MutationObserver((_, o) => look() && o.disconnect()).observe(bar, { childList: true, characterData: true, subtree: true }); })`);
   await see('Your host is building the site');
   check('one click publishes what was saved', online(site, made.path)?.includes('Not saved. New.'), await said());
   check('it does not say that the page is live, nor that it is waiting to see it', (await said()).includes('Javert is not checking whether it is live') && !/It is live|waiting/.test(await said()));

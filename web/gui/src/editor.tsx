@@ -1,5 +1,5 @@
 // The editor of one post or page.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, sitePath } from '@javert/shared/api';
 import type { PageDetail, Site } from '@javert/shared/types';
 import { SiteWrites, takeDownOf, type Allowed } from '@javert/shared/writes';
@@ -106,7 +106,8 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   useEffect(() => setSame(edits === settled && edits !== savedAt && changes() === null), [settled, savedAt, page]);
   const dirty = edits !== savedAt && !(same && edits === settled);
 
-  useEffect(() => {
+  // At once, so that it is never at odds with what the page says is saved.
+  useLayoutEffect(() => {
     if (!dirty) return;
     const allow = guardLeaving(() => confirm('What you typed is not saved. Leave this page anyway?'));
     const withdraw = offerUnsaved(() => ({ site: site.name, page: latest.current.page, values: values() }));
