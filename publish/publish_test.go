@@ -292,13 +292,13 @@ func TestStopsWhenTheRemoteIsAhead(t *testing.T) {
 	other.Git("push", "-q", f.host, "HEAD:main")
 	f.save("content/a.md", "---\ntitle: A2\n---\n")
 	head := f.Git("rev-parse", "HEAD")
-	f.fails(Behind, "has 1 commits that this computer does not have in main. Get them with `git pull`")
+	f.fails(Behind, "has 1 commit that this computer does not have in main. Run `git pull`")
 	if f.Git("rev-parse", "HEAD") != head {
 		t.Error("something was committed")
 	}
 	// From another branch.
 	f.Git("checkout", "-q", "-b", "dev")
-	f.fails(Behind, "Merge them into dev")
+	f.fails(Behind, "Merge that branch into dev")
 }
 
 func TestAsksAboutCommitsByOthers(t *testing.T) {

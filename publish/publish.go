@@ -387,11 +387,16 @@ func (j *job) notBehind(ctx context.Context, there, name string) (err error) {
 	if err != nil {
 		goto end
 	}
-	message = "The branch " + name + " on " + j.remote + " has " + count + " commits that this computer does not have in " + j.branch + ". "
-	if name == j.branch {
-		message += "Get them with `git pull`, and publish again"
+	if count == "1" {
+		count += " commit"
 	} else {
-		message += "Merge them into " + j.branch + ", and publish again"
+		count += " commits"
+	}
+	message = "The branch " + name + " on " + j.remote + " has " + count + " that this computer does not have in " + j.branch + ". "
+	if name == j.branch {
+		message += "Run `git pull`, and publish again"
+	} else {
+		message += "Merge that branch into " + j.branch + ", and publish again"
 	}
 	err = refuse(Behind, message, nil)
 end:
