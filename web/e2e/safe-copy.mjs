@@ -79,7 +79,7 @@ export function commit(temp, dir, message, when = new Date().toISOString()) {
 /** Runs Git in a copy, as the tests need it. */
 export const gitIn = (temp, dir, ...args) => git(temp, dir, args).trim();
 
-/** Takes the site's own commands out of its settings, since they can deploy it. */
+/** Takes out of a site's settings what Javert would do by itself, or with the site's own commands. */
 function dropCommands(dir) {
   const file = join(dir, SETTINGS);
   if (!existsSync(file)) return;
@@ -88,6 +88,8 @@ function dropCommands(dir) {
   if (settings.contents === null) return;
   // The branch goes too: the copy has only main.
   settings.delete('publish');
+  // Other sites are asked only if someone asks for it.
+  settings.delete('external_links');
   writeFileSync(file, settings.toString());
 }
 
@@ -130,8 +132,9 @@ export function assertSafe(temp, dir) {
 
   const settings = join(dir, SETTINGS);
   if (existsSync(settings)) {
-    const publish = parseDocument(readFileSync(settings, 'utf8')).toJS()?.publish;
+    const { publish, external_links: links } = parseDocument(readFileSync(settings, 'utf8')).toJS() ?? {};
     if (publish?.check || publish?.deploy) refuse('its settings have commands of their own to publish it');
+    if (links) refuse('its settings have other sites asked by themselves');
   }
 
   const own = join(dir, '.git');

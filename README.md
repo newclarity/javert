@@ -317,7 +317,7 @@ folder. The site's own `check` and `deploy` commands are taken out of the copy.
 `just test-gui-saving` writes, saves and deletes posts, and `just test-gui-preview`
 previews them with Hugo. `just test-gui-plans` changes
 topics, tags and many posts at once, and undoes it all. `just test-gui-publish`
-publishes.
+publishes, and `just test-gui-links` lists dead links.
 
 If Javert is restarted on another port, choosing "Open Javert" in the extension
 takes the open tabs along, with the text in them that is not saved. The text goes

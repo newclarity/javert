@@ -66,6 +66,10 @@ test-safety:
 test-gui-publish shots="":
     node web/e2e/publish.mjs {{shots}}
 
+# Use the list of dead links in the GUI; no other site is asked
+test-gui-links shots="":
+    node web/e2e/links.mjs {{shots}}
+
 # Build the browser extension, into web/extension/.output
 extension: web-packages
     cd web && npm run build:extension

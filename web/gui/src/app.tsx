@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { sitePath } from '@javert/shared/api';
 import type { List, Site, SiteSummary } from '@javert/shared/types';
 import { At } from './at';
+import { DeadLinks } from './dead-links';
 import { Editor } from './editor';
 import { useLoad } from './hooks';
 import { taxonomyLabel } from './labels';
@@ -240,6 +241,7 @@ function About({ site, reload }: { site: Site; reload: () => void }) {
           <dd>{names.map((n) => taxonomyLabel(n, names)).join(', ') || 'nothing'}</dd>
         </dl>
       )}
+      {site.state === 'ready' && <DeadLinks site={site} />}
       {site.urls_error && (
         <>
           <h2>The addresses of topics and tags are unknown</h2>

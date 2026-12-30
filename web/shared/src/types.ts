@@ -122,3 +122,23 @@ export interface HugoPage {
   page_id: number | null;
   term_id: number | null;
 }
+
+/** How a check of the links to other sites is going, and what the last one found. */
+export interface DeadLinks extends Part<DeadLink> {
+  state: 'never' | 'running' | 'done' | 'failed';
+  /** When the last whole check ended. */
+  finished: string | null;
+  error: string | null;
+  /** 0 until Hugo has built the site. */
+  links_total: number;
+  links_checked: number;
+}
+
+export interface DeadLink {
+  url: string;
+  reason: string;
+  since: string;
+  /** Some of the pages that have the link. */
+  pages: { id: number | null; path: string | null; url: string; title: string | null }[];
+  pages_total: number;
+}

@@ -126,6 +126,9 @@ dialog { width: min(46rem, 92vw); border: 1px solid var(--line); border-radius: 
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h2 { margin-top: 0; }
 .output { max-height: 45vh; overflow: auto; padding: .8rem; background: var(--shade); border-radius: 6px; }
+.dead-links { list-style: none; padding: 0; display: grid; gap: .9rem; }
+.dead-links .path { overflow-wrap: anywhere; }
+h3 { font-size: 1rem; }
 .asked { max-height: 40vh; overflow: auto; }
 .files { border: 0; margin: 0; padding: 0; display: grid; gap: .5rem; min-width: 0; }
 .files legend { font-size: .8rem; color: var(--quiet); }
