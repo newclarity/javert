@@ -93,6 +93,7 @@ and permissions back, and the page its id.
 | `hugoconf` | Reads the taxonomies, languages and content folders from the Hugo config. |
 | `frontmatter` | Edits one key of YAML, TOML or JSON front matter and leaves the rest alone. |
 | `sitequery` | Lists and shows pages, terms and types from a site's database. |
+| `pageedit` | Creates, changes and deletes pages and their files, by the same rules for the service and the commands. |
 | `localapi` | The service. |
 | `pairing` | Codes, tokens and proofs, by which an extension and the service trust each other. |
 | `sitelist` | The list of the user's sites. |
