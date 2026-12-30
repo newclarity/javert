@@ -1,0 +1,129 @@
+package localapi
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/mikeschinkel/go-dt"
+
+	"github.com/newclarity/javert/sitelist"
+)
+
+// maxHugos is how many sites may have Hugo working at once.
+const maxHugos = 2
+
+// shelf keeps every site in the list open.
+type shelf struct {
+	list  *sitelist.List
+	state dt.DirPath
+	log   *slog.Logger
+	hugo  chan struct{}
+	// tasks are the loads and closings that go on in the background.
+	tasks sync.WaitGroup
+
+	mu     sync.Mutex
+	closed bool
+	open   map[string]*openSite
+}
+
+func newShelf(list *sitelist.List, state dt.DirPath, log *slog.Logger) *shelf {
+	return &shelf{list: list, state: state, log: log, hugo: make(chan struct{}, maxHugos), open: map[string]*openSite{}}
+}
+
+// sync makes the shelf hold the sites that are in the list now. New ones load
+// in the background.
+func (s *shelf) sync() (err error) {
+	var listed []sitelist.Site
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		goto end
+	}
+	listed, err = s.list.Sites()
+	if err != nil {
+		goto end
+	}
+	for name, site := range s.open {
+		if !slices.Contains(listed, site.listed) {
+			delete(s.open, name)
+			s.close(site)
+		}
+	}
+	for _, site := range listed {
+		_, isOpen := s.open[site.Name]
+		if !isOpen {
+			s.open[site.Name] = s.start(site)
+		}
+	}
+end:
+	return err
+}
+
+func (s *shelf) start(listed sitelist.Site) (site *openSite) {
+	life, end := context.WithCancel(context.Background())
+	site = &openSite{
+		listed:   listed,
+		database: func() (dt.Filepath, error) { return s.list.Database(listed) },
+		scrub:    newScrubber(listed.Folder, s.state),
+		log:      s.log,
+		hugo:     s.hugo,
+		life:     life,
+		end:      end,
+		state:    Loading,
+	}
+	s.tasks.Go(func() {
+		// The site keeps the error, and has logged it.
+		if site.load() == nil {
+			s.log.Info("site loaded", "site", listed.Name)
+		}
+	})
+	return site
+}
+
+func (s *shelf) close(site *openSite) {
+	s.tasks.Go(func() {
+		err := site.close()
+		if err != nil {
+			s.log.Error("site not closed", "site", site.listed.Name, "error", err)
+		}
+	})
+}
+
+// sites returns the sites, by name.
+func (s *shelf) sites() (sites []*openSite) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, site := range s.open {
+		sites = append(sites, site)
+	}
+	slices.SortFunc(sites, func(a, b *openSite) int { return strings.Compare(a.listed.Name, b.listed.Name) })
+	return sites
+}
+
+func (s *shelf) find(name string) (site *openSite, err error) {
+	var exists bool
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	site, exists = s.open[name]
+	if !exists {
+		err = newProblem(CodeNotFound, "No site has that name.", nil)
+	}
+	return site, err
+}
+
+// closeAll closes every site, and waits for that.
+func (s *shelf) closeAll() {
+	s.mu.Lock()
+	s.closed = true
+	for name, site := range s.open {
+		delete(s.open, name)
+		s.close(site)
+	}
+	s.mu.Unlock()
+	s.tasks.Wait()
+}

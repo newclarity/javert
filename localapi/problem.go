@@ -1,0 +1,95 @@
+package localapi
+
+import (
+	"net/http"
+)
+
+// problemBase starts the type of every problem. Its end is the code.
+const problemBase = "https://javert.app/problems/"
+
+// Codes of problems. A client can rely on them; the texts can change.
+const (
+	CodeBadRequest       = "bad_request"
+	CodeUnknownParameter = "unknown_parameter"
+	CodeUnauthorized     = "unauthorized"
+	CodeOriginRefused    = "origin_refused"
+	CodePairingRefused   = "pairing_refused"
+	CodeNotFound         = "not_found"
+	CodeMethodNotAllowed = "method_not_allowed"
+	CodeUnsavedEdits     = "unsaved_edits"
+	CodeTooLarge         = "too_large"
+	CodeWrongHost        = "wrong_host"
+	CodeSiteUnreadable   = "site_unreadable"
+	CodeInternal         = "internal"
+	CodeSiteNotReady     = "site_not_ready"
+)
+
+// Problem is an error reply, as in RFC 9457, with two members of our own.
+type Problem struct {
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Status int    `json:"status"`
+	Detail string `json:"detail,omitempty"`
+	// Code is stable, and short.
+	Code string `json:"code"`
+	// Details holds what a program may want to know, by name.
+	Details map[string]any `json:"details,omitempty"`
+
+	// cause is for the log only.
+	cause error
+}
+
+// problemKind is what all problems with one code have in common.
+type problemKind struct {
+	status int
+	title  string
+}
+
+var problemKinds = map[string]problemKind{
+	CodeBadRequest:       {http.StatusBadRequest, "The request is not valid"},
+	CodeUnknownParameter: {http.StatusBadRequest, "The request has a parameter that does not exist here"},
+	CodeUnauthorized:     {http.StatusUnauthorized, "The request needs the token of a pairing"},
+	CodeOriginRefused:    {http.StatusForbidden, "The request may not come from there"},
+	CodePairingRefused:   {http.StatusForbidden, "The code cannot be used"},
+	CodeNotFound:         {http.StatusNotFound, "There is no such thing"},
+	CodeMethodNotAllowed: {http.StatusMethodNotAllowed, "That cannot be done with this URL"},
+	CodeUnsavedEdits:     {http.StatusConflict, "The site has edits that are not saved"},
+	CodeTooLarge:         {http.StatusRequestEntityTooLarge, "The request is too large"},
+	CodeWrongHost:        {http.StatusMisdirectedRequest, "The request is for another host"},
+	CodeSiteUnreadable:   {http.StatusUnprocessableEntity, "The site cannot be read"},
+	CodeInternal:         {http.StatusInternalServerError, "Something went wrong in Javert"},
+	CodeSiteNotReady:     {http.StatusServiceUnavailable, "The site is not loaded"},
+}
+
+// newProblem returns the problem with this code. The cause only goes in the
+// log; the caller sees detail, so it must hold no secrets and no paths.
+func newProblem(code, detail string, cause error) *Problem {
+	kind := problemKinds[code]
+	return &Problem{Type: problemBase + code, Title: kind.title, Status: kind.status, Detail: detail, Code: code, cause: cause}
+}
+
+// with adds something to the details.
+func (p *Problem) with(name string, value any) *Problem {
+	if p.Details == nil {
+		p.Details = map[string]any{}
+	}
+	p.Details[name] = value
+	return p
+}
+
+// Error implements error.
+func (p *Problem) Error() (text string) {
+	text = p.Code
+	if p.Detail != "" {
+		text += ": " + p.Detail
+	}
+	if p.cause != nil {
+		text += ": " + p.cause.Error()
+	}
+	return text
+}
+
+// Unwrap returns the cause.
+func (p *Problem) Unwrap() error {
+	return p.cause
+}
