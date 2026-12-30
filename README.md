@@ -83,6 +83,8 @@ whole site's, or only those of the files the edit is about.
 | `sitefiles/localdir` | A `Store` for a folder on this computer. |
 | `siteurls` | The `Source` interface through which the engine asks for addresses. |
 | `siteurls/localhugo` | A `Source` that runs the Hugo on this computer. |
+| `sitehistory` | The `Source` interface through which the engine asks what files held before. |
+| `sitehistory/localgit` | A `Source` that runs the Git on this computer. |
 | `hugoconf` | Reads the taxonomies, languages and content folders from the Hugo config. |
 | `frontmatter` | Edits one key of YAML, TOML or JSON front matter and leaves the rest alone. |
 | `sitequery` | Lists and shows pages, terms and types from a site's database. |
@@ -130,6 +132,29 @@ publishes or lists. Asking writes nothing to the site.
 A page is archived if its front matter says `archived: true`. The `archived`
 column of `pages` is 1 or 0. Saving 1 writes the setting, and saving 0 removes
 it.
+
+## Whether a page was ever published
+
+```go
+site, err := engine.Open(ctx, engine.Options{
+	Store:    store,
+	Database: "/path/to/site.db",
+	History:  localgit.Source{Dir: "/path/to/site"},
+})
+// ...
+one, err := site.Published(ctx, "content/a.md")
+all, err := site.AllPublished(ctx)
+```
+
+A page counts as published if any commit in the site's Git repository, on any
+branch or tag, or any change in Javert's own history, holds a version of it that
+is not a draft. Earlier names of the file count too, and so do pages that are
+gone. `First` is the time of the earliest one. Git records when a commit was
+made, not when it was pushed.
+
+If the history is not all there, as in a shallow clone, or a folder without Git,
+the state is `PublishUnknown` unless something shows that the page was published.
+`Exact` is then false, as it may have been published earlier.
 
 ## Settings for one site
 

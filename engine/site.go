@@ -21,6 +21,7 @@ import (
 
 	"github.com/newclarity/javert/hugoconf"
 	"github.com/newclarity/javert/sitefiles"
+	"github.com/newclarity/javert/sitehistory"
 	"github.com/newclarity/javert/siteurls"
 )
 
@@ -50,6 +51,7 @@ type Site struct {
 	db          *sql.DB
 	environment string
 	urls        siteurls.Source
+	history     sitehistory.Source
 }
 
 // Options says what to open.
@@ -63,6 +65,9 @@ type Options struct {
 	// URLs asks Hugo for the site's addresses, for LoadURLs. Without it they
 	// stay unknown.
 	URLs siteurls.Source
+	// History reads the site's Git history, for Published. Without it, most
+	// answers are unknown.
+	History sitehistory.Source
 }
 
 // Open opens a site's database, first making it from the site's files if it
@@ -71,7 +76,7 @@ type Options struct {
 func Open(ctx context.Context, opts Options) (s *Site, err error) {
 	var fresh bool
 
-	s = &Site{store: opts.Store, environment: opts.Environment, urls: opts.URLs}
+	s = &Site{store: opts.Store, environment: opts.Environment, urls: opts.URLs, history: opts.History}
 	if s.environment == "" {
 		s.environment = hugoconf.Production
 	}
