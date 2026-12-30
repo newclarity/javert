@@ -113,7 +113,9 @@ try {
   const longID = (await j.send('GET', '/sites/made/pages?q=Long', { token: paired.token })).body.items[0].id;
   await go(`#/sites/made/pages/${longID}`, 'Description');
   await tab.until('the long text', 'document.querySelector(".body")?.value.length > 400000');
-  check('says that saving is not there yet', (await tab.run('document.querySelector(".editor > .not-yet")?.innerText'))?.includes('Saving') && (await tab.run('document.querySelector("button.main").disabled')));
+  // It is known once the page has read what the service can do.
+  await tab.see('Saving isn’t available yet');
+  check('says that saving is not there yet', await tab.run('document.querySelector("button.main").disabled'));
   // How long a key keeps the page busy, until the next picture is on screen.
   const measure = async (mode) => {
     await tab.run(`[...document.querySelectorAll('.modes label')].find((l) => l.innerText.trim() === ${JSON.stringify(mode)}).click()`);
