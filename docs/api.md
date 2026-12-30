@@ -65,6 +65,28 @@ To check an implementation:
 | Challenge | `Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFy` |
 | Proof | `ICFjXqhTaTxVjxQVOQUv24vJ4trA6xA-3ju_FI54HYI` |
 
+## Previews
+
+`PUT /sites/{site}/pages/{id}/draft` shows a page with edits that are not saved.
+The preview's URL is on `localhost`, on a port of its own, and a client can put it
+in a frame. It stays the same for as long as the service runs.
+
+- `PUT` answers at once. Ask with `GET` until `shown_revision` is the revision that
+  was sent, and load the frame again whenever `shown_revision` changes.
+- Hugo's own server makes the previews. It looks for changes twice a second, so a
+  refresh takes up to about half a second. Wait for a pause in the typing before
+  sending the next draft.
+- If Hugo cannot make a page of a draft, the frame keeps the last good preview, and
+  `error` says what is wrong. Other pages with a draft are not affected.
+- Hugo builds only the pages with a draft. Other links in a preview lead nowhere,
+  and a list on a page shows the other pages as they are in their files.
+- A preview is built for Hugo's `development` environment, as `hugo server` does.
+  Parts of a page that are for `production` only, such as visitor counts, are not
+  in it.
+- Hugo writes nothing to the site's folder.
+- A site with a base URL for each language cannot be previewed yet; `error` says
+  so.
+
 ## The service's own pages
 
 A paired client can open a page that the service itself serves without the user
