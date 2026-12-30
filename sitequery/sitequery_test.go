@@ -13,6 +13,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/engine"
+	"github.com/newclarity/javert/sitefiles"
 	"github.com/newclarity/javert/sitefiles/localdir"
 	"github.com/newclarity/javert/siteurls"
 )
@@ -77,6 +78,10 @@ func (answer) Pages(context.Context) ([]siteurls.Page, error) {
 		{Language: "en", Kind: "page", URL: "/flavours/zest/", MadeFrom: siteurls.FromFile, File: "content/ice/quote.md", Unbuilt: siteurls.Draft},
 		{Language: "en", Kind: "page", MadeFrom: siteurls.FromFile, File: "content/plain.md", Unbuilt: siteurls.NeverRendered},
 	}, nil
+}
+
+func (a answer) PagesAfter(ctx context.Context, _ []sitefiles.Edit) ([]siteurls.Page, error) {
+	return a.Pages(ctx)
 }
 
 func TestHugoPages(t *testing.T) {

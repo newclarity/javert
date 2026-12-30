@@ -15,6 +15,7 @@ the content files; a page can be in the list twice. */ -}}
   {{- $page := dict "language" .Language.Lang "kind" .Kind "path" .Path "title" .Title "home" $home "url" .RelPermalink "render" $render "draft" .Draft
     "future" (.PublishDate.After now) "expired" (and (not .ExpiryDate.IsZero) (.ExpiryDate.Before now)) -}}
   {{- with .File }}{{ $page = merge $page (dict "file" .Filename) }}{{ end -}}
+  {{- if eq .Kind "taxonomy" }}{{ $page = merge $page (dict "taxonomy" .Data.Plural) }}{{ end -}}
   {{- if eq .Kind "term" }}{{ $page = merge $page (dict "taxonomy" .Data.Plural "term" .Data.Term) }}{{ end -}}
   {{- $page | jsonify }}
 {{ end -}}

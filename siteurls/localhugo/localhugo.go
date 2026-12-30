@@ -19,6 +19,7 @@ import (
 	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/hugoconf"
+	"github.com/newclarity/javert/sitefiles"
 	"github.com/newclarity/javert/siteurls"
 )
 
@@ -42,14 +43,20 @@ var _ siteurls.Source = Source{}
 
 // Pages asks Hugo for every page of the site. A page that a content adapter
 // makes with `list: never` is missing, because Hugo tells nobody about it.
-func (s Source) Pages(ctx context.Context) (pages []siteurls.Page, err error) {
+func (s Source) Pages(ctx context.Context) ([]siteurls.Page, error) {
+	return s.PagesAfter(ctx, nil)
+}
+
+// PagesAfter is Pages for the site as it would be after some edits. Hugo reads
+// a copy of the content with the edits in it.
+func (s Source) PagesAfter(ctx context.Context, edits []sitefiles.Edit) (pages []siteurls.Page, err error) {
 	var temp string
 
 	temp, err = os.MkdirTemp("", "javert-hugo-")
 	if err != nil {
 		goto end
 	}
-	pages, err = s.ask(ctx, temp)
+	pages, err = s.ask(ctx, temp, edits)
 end:
 	if temp != "" {
 		err = errors.Join(err, os.RemoveAll(temp))
@@ -62,7 +69,8 @@ end:
 }
 
 // ask has Hugo list the pages, with everything it writes in the folder temp.
-func (s Source) ask(ctx context.Context, temp string) (pages []siteurls.Page, err error) {
+func (s Source) ask(ctx context.Context, temp string, edits []sitefiles.Edit) (pages []siteurls.Page, err error) {
+	var copies staged
 	var overlay string
 	var data []byte
 	var site config
@@ -75,11 +83,17 @@ func (s Source) ask(ctx context.Context, temp string) (pages []siteurls.Page, er
 	if err != nil {
 		goto end
 	}
-	err = s.writeListPage(ctx, temp)
+	if len(edits) > 0 {
+		copies, err = s.stage(temp, site.Module.Mounts, edits)
+		if err != nil {
+			goto end
+		}
+	}
+	err = s.writeListPage(ctx, temp, copies)
 	if err != nil {
 		goto end
 	}
-	overlay, err = writeOverlay(temp, site)
+	overlay, err = writeOverlay(temp, site, copies)
 	if err != nil {
 		goto end
 	}
@@ -93,7 +107,7 @@ func (s Source) ask(ctx context.Context, temp string) (pages []siteurls.Page, er
 	if err != nil {
 		goto end
 	}
-	pages, err = s.readPages(data, site)
+	pages, err = s.readPages(data, site, copies)
 end:
 	return pages, err
 }
@@ -107,8 +121,9 @@ type config struct {
 	BuildExpired bool `json:"buildexpired"`
 	Theme        any  `json:"theme"`
 	Module       struct {
-		Imports      []any `json:"imports"`
-		Replacements any   `json:"replacements"`
+		Mounts       []map[string]any `json:"mounts"`
+		Imports      []any            `json:"imports"`
+		Replacements any              `json:"replacements"`
 	} `json:"module"`
 }
 
@@ -131,12 +146,12 @@ end:
 
 // writeListPage writes the page that the list is on, with the names of the
 // content files for the layout to look up.
-func (s Source) writeListPage(ctx context.Context, temp string) (err error) {
+func (s Source) writeListPage(ctx context.Context, temp string, copies staged) (err error) {
 	var names []string
 	var data []byte
 	var dir = filepath.Join(temp, "module", "content")
 
-	names, err = s.contentNames(ctx)
+	names, err = s.contentNames(ctx, copies)
 	if err != nil {
 		goto end
 	}
@@ -158,16 +173,21 @@ end:
 
 // writeOverlay writes the config file that adds the module and keeps the
 // build out of the site's folder.
-func writeOverlay(temp string, site config) (file string, err error) {
+func writeOverlay(temp string, site config, copies staged) (file string, err error) {
+	var module map[string]any
 	var data []byte
 	var replacements []string
 
 	replacements = append(texts(site.Module.Replacements), listName+" -> "+filepath.Join(temp, "module"))
+	module = map[string]any{
+		"imports":      append(site.Module.Imports, map[string]any{"path": listName}),
+		"replacements": replacements,
+	}
+	if copies.mounts != nil {
+		module["mounts"] = copies.mounts
+	}
 	data, err = json.Marshal(map[string]any{
-		"module": map[string]any{
-			"imports":      append(site.Module.Imports, map[string]any{"path": listName}),
-			"replacements": replacements,
-		},
+		"module": module,
 		"outputFormats": map[string]any{listName: map[string]any{
 			"mediaType": "application/json", "baseName": listName, "isPlainText": true, "notAlternative": true,
 		}},

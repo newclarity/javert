@@ -5,6 +5,8 @@ package siteurls
 import (
 	"context"
 	"errors"
+
+	"github.com/newclarity/javert/sitefiles"
 )
 
 // ErrUnknown means that Hugo could not be asked. Nothing is known then; a
@@ -66,8 +68,8 @@ type Page struct {
 	File    string
 	Unbuilt Unbuilt
 	// Taxonomy is the plural, in any case, and Term the term as one of its
-	// pages writes it, or as its content folder is named. They are set for a
-	// term only.
+	// pages writes it, or as its content folder is named. Taxonomy is set for
+	// a taxonomy and a term, and Term for a term only.
 	Taxonomy, Term string
 }
 
@@ -77,4 +79,8 @@ type Source interface {
 	// drafts, expired and future pages included. It returns ErrUnknown if it
 	// cannot find out.
 	Pages(ctx context.Context) ([]Page, error)
+
+	// PagesAfter returns the pages that there would be after some edits of
+	// content files. It writes nothing to the site.
+	PagesAfter(ctx context.Context, edits []sitefiles.Edit) ([]Page, error)
 }

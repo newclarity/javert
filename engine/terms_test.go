@@ -15,6 +15,7 @@ import (
 
 	"github.com/mikeschinkel/go-dt"
 
+	"github.com/newclarity/javert/sitefiles"
 	"github.com/newclarity/javert/siteurls"
 	"github.com/newclarity/javert/siteurls/localhugo"
 )
@@ -267,6 +268,10 @@ func TestOnlyALanguagesOwnTaxonomiesHoldTerms(t *testing.T) {
 type fakeSource func() ([]siteurls.Page, error)
 
 func (f fakeSource) Pages(context.Context) ([]siteurls.Page, error) {
+	return f()
+}
+
+func (f fakeSource) PagesAfter(context.Context, []sitefiles.Edit) ([]siteurls.Page, error) {
 	return f()
 }
 

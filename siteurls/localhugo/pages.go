@@ -25,7 +25,7 @@ const contentTarget = "content"
 
 // contentNames returns the content files as Hugo's GetPage takes them. Hugo
 // lists no page that has `list: never`, but it finds it by that name.
-func (s Source) contentNames(ctx context.Context) (names []string, err error) {
+func (s Source) contentNames(ctx context.Context, copies staged) (names []string, err error) {
 	var data []byte
 	var dec *json.Decoder
 
@@ -61,6 +61,7 @@ func (s Source) contentNames(ctx context.Context) (names []string, err error) {
 			if !filepath.IsAbs(source) {
 				source = filepath.Join(module.Dir, source)
 			}
+			source = copies.of(source)
 			names, err = appendNames(names, source, strings.TrimPrefix(target, contentTarget))
 			if err != nil {
 				goto end
@@ -113,7 +114,7 @@ type listed struct {
 
 // readPages reads what the module published. site has the settings that say
 // which pages Hugo builds.
-func (s Source) readPages(data []byte, site config) (pages []siteurls.Page, err error) {
+func (s Source) readPages(data []byte, site config, copies staged) (pages []siteurls.Page, err error) {
 	var roots []string
 
 	type key struct{ language, path string }
@@ -139,7 +140,7 @@ func (s Source) readPages(data []byte, site config) (pages []siteurls.Page, err 
 		seen[key{l.Language, l.Path}] = true
 		page := siteurls.Page{Language: l.Language, Kind: l.Kind, Title: l.Title, Home: l.Home, URL: l.URL,
 			Unbuilt: l.unbuilt(site), Taxonomy: l.Taxonomy, Term: l.Term}
-		page.MadeFrom, page.File = madeFrom(l.File, roots)
+		page.MadeFrom, page.File = madeFrom(copies.original(l.File), roots)
 		pages = append(pages, page)
 	}
 end:
