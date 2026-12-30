@@ -4,6 +4,9 @@
 --
 -- Meant to be edited: fields, page_terms, pages.archived, pages.body and
 -- data_files.content, and new rows in terms.
+--
+-- After a change here, raise schemaVersion and add a step to upgrades/ that
+-- makes the same change to an older database.
 
 -- One row about the site. loaded is 0 only while the engine fills the tables.
 CREATE TABLE site (
@@ -95,21 +98,67 @@ CREATE TABLE problems (
   message TEXT NOT NULL
 );
 
+-- The id of every page and term there ever was, so that none is given to
+-- another, and one that comes back has the id it had. Loading keeps these two
+-- tables.
+CREATE TABLE page_ids (
+  id   INTEGER PRIMARY KEY,
+  path TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE term_ids (
+  id       INTEGER PRIMARY KEY,
+  language TEXT NOT NULL,
+  taxonomy TEXT NOT NULL,
+  slug     TEXT NOT NULL,
+  UNIQUE (language, taxonomy, slug)
+);
+
+-- Changes that were worked out but not made yet. Loading keeps these two
+-- tables.
+CREATE TABLE plans (
+  id         TEXT PRIMARY KEY, -- the change's batch, once it is made
+  kind       TEXT NOT NULL,
+  summary    TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  made_from  TEXT NOT NULL, -- identifies the site's files, config and unsaved edits as they were
+  notes      TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(notes)) -- redirects and warnings: URLs, paths and codes
+);
+
+-- The only place where a plan holds what is in the site's files. Empty once
+-- the plan is carried out, since change_files has it then.
+CREATE TABLE plan_files (
+  plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+  path    TEXT NOT NULL,
+  before  BLOB, -- NULL = there is no file
+  after   BLOB, -- NULL = the file is to be deleted
+  PRIMARY KEY (plan_id, path)
+);
+
 -- What was saved, for undo. Loading keeps these two tables.
 CREATE TABLE changes (
-  id       INTEGER PRIMARY KEY AUTOINCREMENT,
-  batch    TEXT NOT NULL UNIQUE,
-  author   TEXT NOT NULL CHECK (author <> ''),
-  message  TEXT NOT NULL,
-  saved_at TEXT NOT NULL,
-  undoes   TEXT -- the batch this change took back
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch       TEXT NOT NULL UNIQUE,
+  author      TEXT NOT NULL CHECK (author <> ''),
+  message     TEXT NOT NULL,
+  saved_at    TEXT NOT NULL,
+  undoes      TEXT, -- the batch this change took back
+  source      TEXT NOT NULL DEFAULT '' CHECK (source IN ('', 'browser', 'command line')), -- '' = not recorded
+  source_id   TEXT NOT NULL DEFAULT '',
+  source_name TEXT NOT NULL DEFAULT '',
+  reason      TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE change_files (
-  change_id INTEGER NOT NULL REFERENCES changes(id) ON DELETE CASCADE,
-  path      TEXT    NOT NULL,
-  before    BLOB, -- NULL = there was no file
-  after     BLOB, -- NULL = the file was deleted
+  change_id   INTEGER NOT NULL REFERENCES changes(id) ON DELETE CASCADE,
+  path        TEXT    NOT NULL,
+  before      BLOB, -- NULL = there was no file
+  after       BLOB, -- NULL = the file was deleted
+  before_mode INTEGER, -- permissions; NULL = no file, or not recorded
+  after_mode  INTEGER,
+  erased      INTEGER NOT NULL DEFAULT 0 CHECK (erased IN (0, 1)),
+  erased_live INTEGER CHECK (erased_live IN (0, 1)),
   PRIMARY KEY (change_id, path)
 );
 

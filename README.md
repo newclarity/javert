@@ -169,8 +169,9 @@ or something only it has, such as its taxonomies or sections.
   stored.
 - A content folder shared by several languages. Its files are loaded in one of
   them, with a warning in `site.warnings`.
-- Opening a database made by another version. `Open` refuses it and leaves it as
-  it is. Deleting it has it made again, but its undo history is then lost.
+- Opening a database made by a newer version, or by the first one. `Open` refuses
+  it and leaves it as it is. Deleting it has it made again, but its undo history
+  is then lost. Databases of other older versions are brought up to date.
 - Org mode front matter, content folders outside the site's root, content and
   taxonomies that come from a theme, and pages made by content adapters.
 - Merging text line by line. If a page's text changed on both sides, that is a

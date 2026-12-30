@@ -7,6 +7,7 @@ import (
 var (
 	ErrDatabase        = errors.New("the database cannot be used")
 	ErrOtherSchema     = errors.New("the database was made by another version of Javert; delete it to have it rebuilt from the site's files (edits not saved yet, and the undo history, go with it)")
+	ErrUpgrading       = errors.New("the database of an older version of Javert could not be brought up to date; it is as it was")
 	ErrLoading         = errors.New("the site could not be loaded")
 	ErrInvalidSettings = errors.New("the site's settings file cannot be read")
 	ErrNoAuthor        = errors.New("a change needs an author")

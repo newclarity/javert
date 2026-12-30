@@ -26,11 +26,11 @@ type loader struct {
 
 	insertFile, insertPage, insertField, insertPageTerm *sql.Stmt
 
-	// pageIDs and termIDs are the ids from the previous load, so that a page
-	// or term keeps its id.
+	// pageIDs and termIDs are the ids given so far, so that a page or term
+	// keeps its id, and gets it back if it was away.
 	pageIDs map[string]int64
 	termIDs map[termKey]int64
-	// lastPage and lastTerm are the highest ids in use.
+	// lastPage and lastTerm are the highest ids ever given.
 	lastPage, lastTerm int64
 	terms              map[termKey]*termInfo
 	order              []termKey
@@ -79,6 +79,10 @@ func (s *Site) rebuild(ctx context.Context, tx *sql.Tx) (err error) {
 	if err != nil {
 		goto end
 	}
+	err = keepIDs(ctx, tx)
+	if err != nil {
+		goto end
+	}
 	err = l.dataFiles(ctx, settings.DataFiles)
 	if err != nil {
 		goto end
@@ -99,6 +103,11 @@ end:
 // begin empties the tables, remembering the ids, and fills those that come
 // from the config.
 func (l *loader) begin(ctx context.Context) (err error) {
+	// Someone may have added terms since the last load.
+	err = keepIDs(ctx, l.tx)
+	if err != nil {
+		goto end
+	}
 	l.pageIDs, l.termIDs, err = readIDs(ctx, l.tx)
 	if err != nil {
 		goto end
@@ -147,9 +156,18 @@ end:
 	return err
 }
 
+// keepIDs remembers the ids of the pages and terms there are. An id that once
+// was another term's is not kept, and the term gets a new one.
+func keepIDs(ctx context.Context, tx *sql.Tx) (err error) {
+	_, err = tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO page_ids (id, path) SELECT id, path FROM pages;
+		INSERT OR IGNORE INTO term_ids (id, language, taxonomy, slug) SELECT id, language, taxonomy, slug FROM terms;`)
+	return err
+}
+
 func readIDs(ctx context.Context, tx *sql.Tx) (pages map[string]int64, terms map[termKey]int64, err error) {
 	pages, terms = map[string]int64{}, map[termKey]int64{}
-	err = eachRow(ctx, tx, `SELECT id, path FROM pages`, func(scan scanFunc) error {
+	err = eachRow(ctx, tx, `SELECT id, path FROM page_ids`, func(scan scanFunc) error {
 		var id int64
 		var file string
 		err := scan(&id, &file)
@@ -159,7 +177,7 @@ func readIDs(ctx context.Context, tx *sql.Tx) (pages map[string]int64, terms map
 	if err != nil {
 		goto end
 	}
-	err = eachRow(ctx, tx, `SELECT id, language, taxonomy, slug FROM terms`, func(scan scanFunc) error {
+	err = eachRow(ctx, tx, `SELECT id, language, taxonomy, slug FROM term_ids`, func(scan scanFunc) error {
 		var id int64
 		var key termKey
 		err := scan(&id, &key.language, &key.taxonomy, &key.slug)

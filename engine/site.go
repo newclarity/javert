@@ -10,7 +10,7 @@ package engine
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -27,8 +27,18 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-// schemaVersion changes whenever schema.sql does.
-const schemaVersion = 2
+// upgrades holds a file for each version of the schema, named after it, that
+// brings a database of the version before it up to date.
+//
+//go:embed upgrades/*.sql
+var upgrades embed.FS
+
+const (
+	// schemaVersion changes whenever schema.sql does.
+	schemaVersion = 3
+	// oldestVersion is the oldest one that can be upgraded.
+	oldestVersion = 2
+)
 
 // Revision identifies the content of all of a site's files together.
 type Revision string
@@ -110,8 +120,8 @@ func (s *Site) DB() *sql.DB {
 	return s.db
 }
 
-// prepareSchema makes the tables in an empty database, and refuses one made
-// by another version.
+// prepareSchema makes the tables in an empty database, or brings those of an
+// older version up to date. It refuses a database that it cannot upgrade.
 func (s *Site) prepareSchema(ctx context.Context) (fresh bool, err error) {
 	var version, tables int
 	var tx *sql.Tx
@@ -125,8 +135,10 @@ func (s *Site) prepareSchema(ctx context.Context) (fresh bool, err error) {
 	case err != nil:
 	case tables == 0:
 		_, err = tx.ExecContext(ctx, schemaSQL+"\nPRAGMA user_version = "+strconv.Itoa(schemaVersion)+";")
-	case version != schemaVersion:
+	case version < oldestVersion, version > schemaVersion:
 		err = NewErr(ErrOtherSchema, "want", schemaVersion, "got", version)
+	default:
+		err = upgrade(ctx, tx, version)
 	}
 	err = finish(tx, err)
 	if err != nil {
@@ -136,6 +148,26 @@ func (s *Site) prepareSchema(ctx context.Context) (fresh bool, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM site WHERE loaded = 1)`).Scan(&fresh)
 end:
 	return fresh, err
+}
+
+// upgrade takes a database of an older version through every version since.
+// Nothing in it is lost, unsaved edits included.
+func upgrade(ctx context.Context, tx *sql.Tx, version int) (err error) {
+	var step []byte
+
+	for next := version + 1; next <= schemaVersion; next++ {
+		step, err = upgrades.ReadFile("upgrades/" + strconv.Itoa(next) + ".sql")
+		if err != nil {
+			goto end
+		}
+		_, err = tx.ExecContext(ctx, string(step)+"\nPRAGMA user_version = "+strconv.Itoa(next)+";")
+		if err != nil {
+			err = NewErr(ErrUpgrading, "to_version", next, err)
+			goto end
+		}
+	}
+end:
+	return err
 }
 
 // finish commits tx, or rolls it back if err is set.
