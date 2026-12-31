@@ -80,6 +80,11 @@ export function javert(dir, more = {}) {
   let gone;
   const j = {
     run,
+    /** Runs a command that takes a while. Returns how it ended. */
+    runLong: (...args) => {
+      const command = mine(spawn(exe, args, { env, stdio: ['ignore', 'ignore', 'inherit'] }));
+      return new Promise((r) => command.on('exit', r));
+    },
     port: 0,
     log: () => readFileSync(log, 'utf8'),
     code: () => run('pair').match(/Your code is {2}(\S+)/)[1],

@@ -1,7 +1,7 @@
 // Publishes in a real Chrome, with the real service. The sites are made for
 // it, and push only to repositories in the same temporary folder.
 //   node e2e/publish.mjs [folder for screenshots]
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checks, chrome, copySites, javert, makeSite, sleep, tempFolder, until } from './lib.mjs';
 import { commit, gitIn, makeRepository } from './safe-copy.mjs';
@@ -177,6 +177,40 @@ try {
     check(`${s.name}: editing and publishing a post puts out that file alone`, online(s, post.path).includes('Javert was here. ') && changed.length === 2, (await says()).split('\n').slice(1, 3).join(' '));
     await t.close();
   }
+  // The command line publishes the same site.
+  writeFileSync(join(site.dir, 'javert.yaml'), `publish: {check: "touch '${temp.dir}/checking'; sleep 5"}\n`);
+  rmSync(join(site.dir, 'content/news/broken'), { recursive: true });
+  commit(temp.dir, site.dir, 'Settings');
+  gitIn(temp.dir, site.dir, 'push', '-q', 'origin', 'main');
+  await api('POST', '/sites/made/load');
+  await api('POST', '/sites/made/pages', { section: 'news', fields: { title: 'From the terminal', draft: false }, body: 'x\n' });
+  const command = j.runLong('publish', '--site', 'made');
+  await until('the command to publish', () => existsSync(join(temp.dir, 'checking')));
+  await click('Publish');
+  await see('Javert is already publishing this site from the command line');
+  check('while the command line publishes, it says so, and shows no run', (await said()).includes('Try again when it’s finished') && !/Building|Sent|Checking/.test(await said()), await said());
+  check('the command ends well', (await command) === 0);
+  await click('Try again');
+  await see('nothing to publish');
+  check('and it can be tried again after that', true);
+  await click('Close');
+
+  // Another branch is checked out than the one that is deployed.
+  writeFileSync(join(site.dir, 'javert.yaml'), '');
+  commit(temp.dir, site.dir, 'Settings again');
+  gitIn(temp.dir, site.dir, 'push', '-q', 'origin', 'main');
+  gitIn(temp.dir, site.dir, 'checkout', '-q', '-b', 'dev');
+  gitIn(temp.dir, site.dir, 'push', '-q', 'origin', 'dev');
+  await api('POST', '/sites/made/load');
+  const both = (await api('POST', '/sites/made/pages', { section: 'news', fields: { title: 'Both', draft: false }, body: 'x\n' })).body;
+  await click('Publish');
+  await see('Your host is building the site');
+  const head = gitIn(temp.dir, site.dir, 'rev-parse', 'dev');
+  check('from another branch, both are pushed', tip(site) === head && gitIn(temp.dir, site.remote, 'rev-parse', 'dev') === head && online(site, both.path) !== null);
+  check('and the message names both', /from dev to main/.test(await said()) && /branch dev is up to date/.test(await said()), await said());
+  await shot(tab, 'publish-branches');
+  await click('Close');
+
   // MADE UP replies, for what the service cannot say yet: site checks, and
   // whether the pages are live. This tests the GUI alone.
   const invented = await open(site);

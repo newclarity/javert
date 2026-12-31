@@ -85,6 +85,16 @@ try {
     const remote = join(temp.dir, 'remotes', `${s.name}.git`);
     check(`${s.name}: publishing pushes to the copy’s own remote`, run.state === 'done' && run.pushed && gitIn(temp.dir, remote, 'show', `main:${made.path}`).includes('New'), `${run.state}: ${run.message}`);
   }
+  // From another branch, Javert pushes that one too.
+  const branches = join(temp.dir, 'remotes', 'copy.git');
+  gitIn(temp.dir, copy.dir, 'checkout', '-q', '-b', 'dev');
+  gitIn(temp.dir, copy.dir, 'push', '-q', 'origin', 'dev');
+  await api('POST', '/sites/copy/load');
+  await api('POST', '/sites/copy/pages', { section: 'news', fields: { title: 'Second', draft: false }, body: 'Text.\n' });
+  let { body: second } = await api('POST', '/sites/copy/publications', {});
+  second = await until('publishing to end', async () => { second = (await api('GET', `/sites/copy/publications/${second.id}`)).body; return second.state !== 'running' && second; });
+  const pushed = gitIn(temp.dir, copy.dir, 'rev-parse', 'dev');
+  check('both branches go to the copy’s own remote', second.pushed && ['main', 'dev'].every((b) => gitIn(temp.dir, branches, 'rev-parse', b) === pushed), second.message);
   // The real site is checked every day. A copy waits until someone asks.
   const links = async () => (await api('GET', '/sites/copy/dead-links')).body.state;
   check('a copy of a site that is checked daily asks no other site by itself', (await links()) === 'never', await links());

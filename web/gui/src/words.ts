@@ -14,7 +14,7 @@ const WORDS: Record<string, string> = {
   too_large: 'That is too large for Javert',
   plan_stale: 'The site changed since this list was made',
   already_undone: 'That was undone already',
-  already_publishing: 'This site is being published by the command line',
+  already_publishing: 'Javert is already publishing this site from the command line',
   erased: 'Some of what it changed was erased for good, so it cannot be undone',
   no_redirect: 'An old address could not lead to the new one',
   nothing_to_change: 'There is nothing to change',
@@ -29,7 +29,7 @@ const ADVICE: Record<string, string> = {
   site_not_ready: 'Try again in a moment.',
   unsaved_edits: 'Open History to save or look at them first.',
   plan_stale: 'Make the list again.',
-  already_publishing: 'Wait until that is done, and try again.',
+  already_publishing: 'Try again when it’s finished.',
   urls_unknown: 'Try again in a moment.',
 };
 

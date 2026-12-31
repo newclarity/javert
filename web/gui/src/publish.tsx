@@ -1,5 +1,6 @@
 // The button that publishes a site, with its progress.
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { ApiError } from '@javert/shared/api';
 import { doubtOf, isGoing, runInTheWay, SiteWrites, yesTo, type Confirmed, type Doubt, type Publication, type SiteProblem } from '@javert/shared/writes';
 import { hasUnsaved } from './handover';
 import { useFeature } from './hooks';
@@ -88,7 +89,7 @@ export function Publish({ site }: { site: string }) {
       <dialog ref={dialog}>
         <h2>Publish {site}</h2>
         {there === false && <NotYet what="Publishing" />}
-        <Problem error={error} />
+        <Problem error={error} again={error instanceof ApiError && error.code === 'already_publishing' ? () => void start({}) : undefined} />
         {unsaved && (
           <>
             <p>What you are editing is not saved yet, so it would not be published.</p>
