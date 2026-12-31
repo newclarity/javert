@@ -116,6 +116,17 @@ main { max-width: 75rem; margin: 0 auto; padding: 1.25rem; }
 .modes input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -4px; }
 .terms { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
 .terms input { flex: 1 1 6rem; min-width: 0; }
+small { color: var(--quiet); font-size: .75rem; line-height: 1.35; }
+.others { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: .6rem; }
+.others legend { font-size: .8rem; color: var(--quiet); padding: 0 0 .3rem; }
+.other { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; align-items: end; }
+.other input:not([type=checkbox]), .other textarea { width: 100%; min-width: 0; }
+.other > button { border: 0; background: none; padding: .4rem .5rem; line-height: 1; }
+.nested { min-width: 0; display: grid; gap: .15rem; }
+.nested > span { font-size: .8rem; color: var(--quiet); }
+.nested code { max-height: 6rem; overflow: auto; overflow-wrap: anywhere; }
+.add-other { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; }
+.add-other input { grid-column: 1 / -1; min-width: 0; }
 .chip { display: inline-flex; align-items: center; padding: .1rem .15rem .1rem .6rem; border-radius: 99px; background: var(--shade); border: 1px solid var(--line); }
 .chip button { border: 0; background: none; padding: 0 .4rem; line-height: 1.2; }
 

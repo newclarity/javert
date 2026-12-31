@@ -93,8 +93,10 @@ export function whyDown(error: unknown, changes: PageChanges): string {
   if (!(error instanceof ApiError) || (error.code !== 'was_published' && error.code !== 'publication_unknown')) return '';
   const field = (name: string) => Object.entries(changes.fields ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
   const date = field('date');
+  const expiry = field('expirydate');
   return [
     field('draft') === true && 'A draft is not published, so untick Draft to keep the page online.',
     typeof date === 'string' && Date.parse(date) > Date.now() && 'The date is in the future, and Hugo leaves the page out until then. Pick an earlier date to keep it online.',
+    typeof expiry === 'string' && Date.parse(expiry) <= Date.now() && 'The expiry date has passed, and Hugo leaves the page out from then on. Pick a later date to keep it online.',
   ].filter(Boolean).join(' ');
 }

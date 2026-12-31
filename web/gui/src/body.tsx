@@ -9,6 +9,8 @@ export interface BodyHandle {
   text: () => string;
   /** Puts Markdown where the cursor is. */
   insert: (markdown: string) => void;
+  /** Puts another text in place of all of it. That is no edit. */
+  replace: (text: string) => void;
 }
 
 export interface BodyEditorProps {
@@ -30,6 +32,12 @@ export const BodyEditor = memo(
         a.setRangeText(markdown, a.selectionStart, a.selectionEnd, 'end');
         a.dispatchEvent(new Event('input', { bubbles: true }));
         a.focus();
+      },
+      replace: (text) => {
+        const a = area.current!;
+        const { selectionStart, selectionEnd } = a;
+        a.value = text;
+        a.setSelectionRange(selectionStart, selectionEnd);
       },
     }));
     return <textarea ref={area} class="body" aria-label="Text, in Markdown" defaultValue={initial} spellcheck />;

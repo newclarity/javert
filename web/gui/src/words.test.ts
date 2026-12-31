@@ -27,6 +27,7 @@ test('names the field that would take a page down, if one of them does', () => {
   const refused = refusal('was_published');
   const ahead = new Date(Date.now() + 864e5).toISOString();
   expect(whyDown(refused, { fields: { Date: ahead } })).toContain('in the future');
+  expect(whyDown(refused, { fields: { expiryDate: '2020-01-01' } })).toContain('expiry date has passed');
   expect(whyDown(refused, { fields: { draft: true } })).toContain('untick Draft');
   expect(whyDown(refused, { fields: { date: '2020-01-01', title: 'x' } })).toBe('');
   expect(whyDown(refused, { body: 'x' })).toBe('');

@@ -74,6 +74,10 @@ test-gui-moves shots="":
 test-gui-sites shots="":
     node web/e2e/sites.mjs {{shots}}
 
+# Edit all kinds of front matter in the GUI, with Hugo
+test-gui-fields shots="":
+    node web/e2e/fields.mjs {{shots}}
+
 # Use the list of dead links in the GUI; no other site is asked
 test-gui-links shots="":
     node web/e2e/links.mjs {{shots}}

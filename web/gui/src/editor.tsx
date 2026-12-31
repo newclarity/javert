@@ -4,13 +4,14 @@ import { ApiError, sitePath } from '@javert/shared/api';
 import type { PageDetail, Site } from '@javert/shared/types';
 import { movedOf, SiteWrites, takeDownOf, type Allowed, type PageChanges, type Redirect } from '@javert/shared/writes';
 import { BodyEditor, type BodyHandle } from './body';
-import { canEdit, changesIn, OWN_FIELDS, valuesOf, type FormValues } from './changes';
+import { canEdit, changesIn, rebase, valuesOf, wrongIn, type FormValues } from './changes';
 import { Files } from './files';
 import { carriedFor, dropCarried, leaving, offerUnsaved } from './handover';
 import { useFeature, useLoad, useSettled } from './hooks';
 import { KINDS, taxonomyLabel } from './labels';
 import { allTerms } from './lists';
 import { Moved, NoAddress, Redirected, TakenBy } from './moved';
+import { OtherFields } from './other-fields';
 import { NotYet, Problem } from './parts';
 import { Preview } from './preview';
 import { guardLeaving, linkTo } from './route';
@@ -53,6 +54,8 @@ interface Attempt {
   /** The version that it is saved over. */
   version: string;
   changes: PageChanges;
+  /** All that was in the form. */
+  values: FormValues;
   /** Which edit it has. What was typed later is not in it. */
   at: number;
   redirect: boolean;
@@ -80,8 +83,10 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   });
   /** The page as it was last read or saved: what the changes are changes to. */
   const [page, setPage] = useState(opened);
-  const [start] = useState(() => typed ?? valuesOf(opened));
+  const [start] = useState(() => ({ ...valuesOf(opened), ...typed }));
   const [terms, setTerms] = useState(start.terms);
+  const [others, setOthers] = useState(start.others);
+  const [wrong, setWrong] = useState('');
   const [edits, setEdits] = useState(typed ? 1 : 0);
   const [savedAt, setSavedAt] = useState(typed ? -1 : 0);
   const [saving, setSaving] = useState(false);
@@ -98,8 +103,8 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   const touch = useCallback(() => setEdits((n) => n + 1), []);
 
   // The inputs hold their own values. Only what needs them reads them.
-  const latest = useRef({ page, terms });
-  latest.current = { page, terms };
+  const latest = useRef({ page, terms, others });
+  latest.current = { page, terms, others };
   const values = useCallback((): FormValues => {
     const { elements } = form.current!;
     const input = (name: string) => elements.namedItem(name) as HTMLInputElement;
@@ -108,10 +113,14 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
       date: input('date').value,
       description: input('description').value,
       type: input('type').value,
+      slug: input('slug').value,
+      weight: input('weight').value,
+      expiryDate: input('expiryDate').value,
       images: input('images').value,
       draft: input('draft').checked,
       archived: input('archived').checked,
       terms: latest.current.terms,
+      others: latest.current.others,
       body: body.current!.text(),
     };
   }, []);
@@ -150,8 +159,11 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   const save = async (base = page) => {
     const now = changes();
     if (saving || !canSave) return;
+    const bad = wrongIn(page, values());
+    setWrong(bad);
+    if (bad) return;
     if (now === null) return setSavedAt(edits);
-    await send({ version: base.version, changes: now, at: edits, redirect: false });
+    await send({ version: base.version, changes: now, values: values(), at: edits, redirect: false });
   };
   /**
    * Sends what was refused once more. If a setting was changed since, the
@@ -163,6 +175,22 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
     if (sameSettings(changes(), last.changes)) await send({ ...last, redirect });
     else await save();
   };
+  /**
+   * Shows what the page has now wherever the form still has what was sent. It
+   * can differ, as after saving over what someone else changed.
+   */
+  const adopt = (saved: PageDetail, sent: FormValues) => {
+    const now = values();
+    const page = valuesOf(saved);
+    const { elements } = form.current!;
+    for (const name of ['title', 'date', 'description', 'type', 'slug', 'weight', 'expiryDate', 'images'] as const) {
+      if (now[name] === sent[name] && now[name] !== page[name]) (elements.namedItem(name) as HTMLInputElement).value = page[name];
+    }
+    for (const name of ['draft', 'archived'] as const) if (now[name] === sent[name]) (elements.namedItem(name) as HTMLInputElement).checked = page[name];
+    if (now.body === sent.body && now.body !== page.body) body.current!.replace(page.body);
+    if (now.terms === sent.terms) setTerms(page.terms);
+    setOthers(rebase(now.others, sent.others, saved));
+  };
   const send = async (now: Attempt) => {
     attempt.current = now;
     setSaving(true);
@@ -171,6 +199,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
     setRedirects([]);
     try {
       const saved = await writes.savePage(page.id, now.version, now.changes, now.redirect);
+      adopt(saved, now.values);
       setPage(saved);
       setTheirs(null);
       setRedirects(saved.redirects ?? []);
@@ -230,7 +259,6 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   // Any other refusal says more than that the page was changed.
   const conflict = theirs !== null && (error === null || code === 'page_changed');
   const names = Object.keys(page.terms);
-  const others = Object.entries(page.fields).filter(([key]) => !OWN_FIELDS.includes(key.toLowerCase()));
   const deleting = takeDownOf(page, 'delete');
   const drafting = takeDownOf(page, 'make_draft');
   const useImage = (name: string) => {
@@ -269,6 +297,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
       </div>
       <div class="notes">
         {canSave === false && <NotYet what="Saving" />}
+        {wrong && <div class="problem" role="alert"><strong>{wrong}</strong><span>Nothing was saved yet.</span></div>}
         {moved && (
           <Moved pages={moved} title="This would change an address that is online, so nothing was saved yet." action="Save and redirect the old URL"
             busy={saving} redirect={() => sendAgain(true)} cancel={() => setError(null)}>
@@ -332,6 +361,21 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
           <span>Description</span>
           <textarea name="description" rows={3} defaultValue={start.description} disabled={!canEdit(page, 'description')} />
         </label>
+        <label>
+          <span>Slug</span>
+          <input name="slug" defaultValue={start.slug} disabled={!canEdit(page, 'slug')} aria-describedby="about-slug" />
+          <small id="about-slug">The page’s name in its address. Without one, Hugo uses the file’s name or the title.</small>
+        </label>
+        <label>
+          <span>Weight</span>
+          <input name="weight" inputMode="numeric" defaultValue={start.weight} disabled={!canEdit(page, 'weight')} aria-describedby="about-weight" />
+          <small id="about-weight">Its place in lists: 1 comes first, and pages without a weight last.</small>
+        </label>
+        <label>
+          <span>Expiry date</span>
+          <input name="expiryDate" defaultValue={start.expiryDate} placeholder="2026-01-31" disabled={!canEdit(page, 'expiryDate')} aria-describedby="about-expiry" />
+          <small id="about-expiry">From that day on, publishing the site leaves this page out.</small>
+        </label>
         {names.map((name) => (
           <TermsField key={name} site={site} language={page.language} taxonomy={name} label={taxonomyLabel(name, names)} chosen={terms[name] ?? []}
             choose={(list) => {
@@ -358,19 +402,14 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
           <span>Archived</span>
         </label>
         <Files site={site.name} path={page.path} writes={writes} id={page.id} insert={(markdown) => body.current!.insert(markdown)} useImage={useImage} changed={reload} />
-        {others.length > 0 && (
-          <details>
-            <summary>Other settings of this page</summary>
-            <dl class="facts">
-              {others.map(([key, value]) => (
-                <div key={key}>
-                  <dt>{key}</dt>
-                  <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-        )}
+        <OtherFields
+          page={page}
+          fields={others}
+          set={(fields) => {
+            setOthers(fields);
+            touch();
+          }}
+        />
         <DeletePart {...deleting} remove={remove} />
       </aside>
     </form>
