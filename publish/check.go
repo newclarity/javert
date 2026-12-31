@@ -34,7 +34,7 @@ func (j *job) check(c *comparison, known bool) (err error) {
 	if hostPerLanguage(c.after) {
 		// Its links lead from one host to another, which the checks do not
 		// understand yet.
-		j.log.line("The site has a host for each language, so its links and files were not checked")
+		j.unchecked = true
 		goto end
 	}
 	switch {

@@ -54,7 +54,7 @@ end:
 	return message, err
 }
 
-// about says how many files were left out.
+// about says how many files were left out, and whether the site was checked.
 func (j *job) about() (text string) {
 	switch len(j.leftOut) {
 	case 0:
@@ -62,6 +62,9 @@ func (j *job) about() (text string) {
 		text = " One file that Javert changed was left out: " + j.leftOut[0].Path + "."
 	default:
 		text = " " + strconv.Itoa(len(j.leftOut)) + " files that Javert changed were left out."
+	}
+	if j.unchecked {
+		text += " Its links and files were not checked, because Javert cannot do that yet for a site with a domain for each language."
 	}
 	return text
 }

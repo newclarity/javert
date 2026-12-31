@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -87,6 +89,35 @@ func TestPublished(t *testing.T) {
 	ts.mustSave(setField, "content/draft.md", "draft", "true")
 	ts.exec(`UPDATE changes SET saved_at = ?`, time.Now().Add(-7*time.Hour).UTC().Format(time.RFC3339Nano))
 	ts.wantPublished("content/draft.md", PublishedOnce, 7, true)
+}
+
+// TestOnlyPagesArePublished: the repository has other files with the names of
+// content files.
+func TestOnlyPagesArePublished(t *testing.T) {
+	const page = "---\ntitle: A\n---\n"
+	ts, r := newGitSite(t, map[string]string{
+		"hugo.yaml":        "contentDir: posts\n",
+		"README.md":        "Read me.\n",
+		"layouts/all.html": "x",
+		"posts/a.md":       page,
+		"posts/gone.md":    page + "Another text.\n",
+		"posts/b.html":     page,
+	})
+	r.Commit(50 * time.Hour)
+	r.Git("rm", "-q", "posts/gone.md", "README.md")
+	r.Commit(3 * time.Hour)
+	err := ts.Load(t.Context(), Refuse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := ts.AllPublished(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := slices.Sorted(maps.Keys(all.Pages))
+	if want := []sitefiles.Path{"posts/a.md", "posts/b.html", "posts/gone.md"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 func TestPublishedUnknown(t *testing.T) {

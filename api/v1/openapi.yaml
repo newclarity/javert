@@ -2777,7 +2777,9 @@ components:
             - `deploy_branch_unknown`: set `publish.branch` in `javert.yaml`.
             - `behind`: the remote has commits that this computer does not have.
             - `no_identity`: Git does not know the user's name and address.
-            - `sign_in_failed`, `unreachable`: the Git host refused or did not answer.
+            - `sign_in_failed`: the Git host refused this computer's sign-in, or has no
+              repository that it may see at the address.
+            - `unreachable`: the Git host did not answer.
             - `commit_failed`, `check_failed`, `push_failed`, `deploy_failed`: the
               command failed, and `output` says why.
             - `changed_meanwhile`: the site changed while it was built.

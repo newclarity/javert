@@ -113,8 +113,13 @@ func (r *repo) network(ctx context.Context, failed Reason, args ...string) (out 
 	}
 	message = said(err)
 	switch {
+	case containsAny(message, "Repository not found", "could not be found"):
+		// Hosts say the same of a repository that the user may not see.
+		err = refuse(SignInFailed, "The Git host says that there is no such repository, or that this computer's sign-in may not see it. Check the address that `git remote -v` shows, and try again", err)
+	case containsAny(message, "repository was archived"):
+		err = refuse(failed, "The repository was archived on the Git host, so nothing can be pushed to it", err)
 	case containsAny(message, "Permission denied", "Authentication failed", "could not read Username", "could not read Password",
-		"terminal prompts disabled", "Host key verification failed", "returned error: 401", "returned error: 403", "Repository not found"):
+		"terminal prompts disabled", "Host key verification failed", "returned error: 401", "returned error: 403"):
 		err = refuse(SignInFailed, "The Git host did not accept this computer's sign-in. Check that `git push` works in a terminal, and try again", err)
 	case containsAny(message, "Could not resolve host", "Connection refused", "Connection timed out", "Operation timed out", "Network is unreachable",
 		"does not appear to be a git repository", "unable to access") || ctx.Err() != nil:
@@ -263,6 +268,15 @@ end:
 	return branch, err
 }
 
+// isEmpty reports whether a remote has no branches, as a repository that was
+// just made on a Git host.
+func (r *repo) isEmpty(ctx context.Context, remote string) (empty bool, err error) {
+	var out string
+
+	out, err = r.network(ctx, Unreachable, "ls-remote", "--heads", remote)
+	return err == nil && out == "", err
+}
+
 // Commit is one that somebody made.
 type Commit struct {
 	ID      string
@@ -275,10 +289,14 @@ type Commit struct {
 const trailer = "Javert-Publication"
 
 // others returns the commits after from, up to to, that Javert did not make.
+// If from is "", it goes back to the first commit.
 func (r *repo) others(ctx context.Context, from, to string) (commits []Commit, err error) {
 	var out string
 
-	out, err = r.run(ctx, nil, "log", "-z", "--format=%H%x1f%an%x1f%aI%x1f%s%x1f%(trailers:key="+trailer+",valueonly)", from+".."+to)
+	if from != "" {
+		to = from + ".." + to
+	}
+	out, err = r.run(ctx, nil, "log", "-z", "--format=%H%x1f%an%x1f%aI%x1f%s%x1f%(trailers:key="+trailer+",valueonly)", to)
 	if err != nil {
 		goto end
 	}

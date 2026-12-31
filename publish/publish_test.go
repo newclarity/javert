@@ -322,6 +322,35 @@ func TestAsksAboutCommitsByOthers(t *testing.T) {
 	f.succeeds(Confirmation{Commits: []string{q.Commits[1].ID, q.Commits[0].ID}})
 }
 
+// TestFirstPush: a repository that was just made on a host has no branches.
+func TestFirstPush(t *testing.T) {
+	for name, tt := range map[string]struct {
+		workflow, set, want string
+	}{
+		"the branch checked out":      {want: "dev"},
+		"the branch of the workflow":  {workflow: deployFromMain, want: "main"},
+		"the branch from the setting": {workflow: deployFromMain, set: "live", want: "live"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "", map[string]string{".github/workflows/site.yml": tt.workflow})
+			f.settings.Branch = tt.set
+			f.Git("checkout", "-q", "-b", "dev")
+			f.Git("--git-dir="+f.host, "update-ref", "-d", "refs/heads/main")
+			head := f.Git("rev-parse", "HEAD")
+			f.save("content/a.md", "---\ntitle: A2\n---\n")
+			// All of it goes online, so the user has to agree to all of it.
+			q := f.asks(Confirmation{})
+			if len(q.Commits) != 1 || q.Commits[0].ID != head || len(q.Pages) > 0 || len(q.Problems) > 0 {
+				t.Errorf("%+v", q)
+			}
+			p := f.succeeds(Confirmation{Commits: []string{head}})
+			if p.Branch != tt.want || p.Pushed == nil || !*p.Pushed || f.Git("--git-dir="+f.host, "for-each-ref", "--format=%(refname) %(objectname)") != "refs/heads/"+tt.want+" "+p.Commit {
+				t.Errorf("%+v", p)
+			}
+		})
+	}
+}
+
 func TestAsksAboutPagesThatWouldDisappear(t *testing.T) {
 	f := newFixture(t, "", map[string]string{
 		"content/d.md": "---\ntitle: D\n---\n", "content/e.md": "---\ntitle: E\n---\n", "content/f.md": "---\ntitle: F\n---\n",
@@ -459,6 +488,43 @@ func TestWhatTheRepositoryLacks(t *testing.T) {
 			t.Errorf("%+v, %v", p, err)
 		}
 	})
+}
+
+// TestWhatTheHostSays: these are GitHub's words.
+func TestWhatTheHostSays(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		f := newFixture(t, "", nil)
+		f.save("content/a.md", "---\ntitle: A2\n---\n")
+		script := filepath.Join(t.TempDir(), "ssh")
+		err := os.WriteFile(script, []byte("#!/bin/sh\necho 'ERROR: Repository not found.' >&2; exit 1\n"), 0o755)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Git("config", "core.sshCommand", script)
+		f.Git("remote", "set-url", "origin", "git@host.invalid:me/gone.git")
+		f.fails(SignInFailed, "no such repository")
+	})
+	t.Run("archived", func(t *testing.T) {
+		f := newFixture(t, "", nil)
+		f.save("content/a.md", "---\ntitle: A2\n---\n")
+		hook := filepath.Join(f.host, "hooks", "pre-receive")
+		err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'This repository was archived so it is read-only.' >&2; exit 1\n"), 0o755)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.fails(PushFailed, "was archived")
+	})
+}
+
+// TestDomainPerLanguage: such a site is published, and the user is told that
+// it was not checked.
+func TestDomainPerLanguage(t *testing.T) {
+	f := newFixture(t, "", map[string]string{"hugo.yaml": "languages: {en: {baseURL: 'https://a.test/'}, de: {baseURL: 'https://b.test/'}}\n"})
+	f.save("content/a.md", "---\ntitle: A2\n---\n[Gone](/gone/)\n")
+	p := f.succeeds(Confirmation{})
+	if !strings.Contains(p.Message, "were not checked") || !strings.Contains(p.Message, "a domain for each language") {
+		t.Error(p.Message)
+	}
 }
 
 func (f *fixture) hook(name, script string) {

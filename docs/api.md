@@ -89,7 +89,7 @@ in a frame. It stays the same for as long as the service runs.
 - The previews' address adds a small script to each page on its way to the browser,
   which goes back to where the reader was when the page is loaded again. It is in
   nothing else: not in the site, and not in what is published.
-- A site with a base URL for each language cannot be previewed yet; `error` says
+- A site with a domain for each language cannot be previewed yet; `error` says
   so.
 
 ## Publishing
@@ -114,7 +114,10 @@ nothing asks for a password.
 
 **The branch** is that of a workflow in `.github/workflows` that deploys the site
 when a branch is pushed, or else the remote's default branch. If another branch is
-checked out, such as `dev`, the deploy branch moves forward to its last commit.
+checked out, such as `dev`, the deploy branch moves forward to its last commit. A
+repository that was just made on a Git host has no branches. It gets the one from
+the workflow, or else the one that is checked out, once the user has agreed to all
+the commits.
 
 **Files left out.** A file that Javert changed, and that was changed outside Javert
 since, is not committed. Neither is one that is ignored, or staged in another
@@ -152,7 +155,8 @@ Advice only: what the sitemap lists that search engines should not have (`sitema
 images without a description (`images`) or over 1 MB (`large_images`), pages without
 a description or with the same one (`descriptions`), and Hugo's warnings (`hugo`).
 
-A site whose languages each have a host is not checked yet.
+A site with a domain for each language can be published, but is not checked yet;
+`message` says so.
 
 ### Links to other sites
 

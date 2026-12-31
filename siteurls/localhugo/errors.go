@@ -11,5 +11,5 @@ var (
 	ErrNotContent      = errors.New("the file is in none of the site's content folders")
 	ErrNotShown        = errors.New("Hugo did not show the draft in time")
 	ErrStopped         = errors.New("Hugo's server has ended")
-	ErrHostPerLanguage = errors.New("a site with a host for each language cannot be previewed yet")
+	ErrHostPerLanguage = errors.New("a site with a domain for each language cannot be previewed yet")
 )

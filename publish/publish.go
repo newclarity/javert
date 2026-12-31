@@ -135,6 +135,8 @@ type job struct {
 	// the remote, the branch to deploy from, and that one's commit there.
 	repo                                  *repo
 	branch, head, remote, deploy, remoted string
+	// first is true if the remote has no branches yet, so everything is new.
+	first bool
 	// base is the path of the site's base URL.
 	base string
 	// files are those to commit, from the root of the repository, and all
@@ -152,6 +154,8 @@ type job struct {
 	warnings, oldWarnings bytes.Buffer
 	// config is what Hugo says about the site.
 	config siteConfig
+	// unchecked is true if the checks do not understand the site.
+	unchecked bool
 	// byHistory is true if question.Pages comes from the site's history.
 	byHistory bool
 	// commit is what is published.
@@ -323,7 +327,7 @@ func (j *job) unfit(ctx context.Context, name, state string, dirty bool, left si
 // findTarget finds the branch to push to, and gets it from its remote.
 func (j *job) findTarget(ctx context.Context) (err error) {
 	var names []string
-	var every, exists bool
+	var every, exists, empty bool
 	var usual, behind string
 
 	j.remote, err = j.repo.remote(ctx, j.branch)
@@ -340,6 +344,16 @@ func (j *job) findTarget(ctx context.Context) (err error) {
 		if err != nil {
 			goto end
 		}
+		if usual == "" {
+			empty, err = j.repo.isEmpty(ctx, j.remote)
+			if err != nil {
+				goto end
+			}
+		}
+		if empty {
+			// The first branch that it gets becomes its default.
+			usual = j.branch
+		}
 		j.deploy, err = pickBranch(names, every, usual)
 		if err != nil {
 			goto end
@@ -348,6 +362,16 @@ func (j *job) findTarget(ctx context.Context) (err error) {
 	j.remoted, exists, err = j.repo.fetch(ctx, j.remote, j.deploy)
 	if err != nil {
 		goto end
+	}
+	if !exists && j.settings.Deploy == "" {
+		empty, err = j.repo.isEmpty(ctx, j.remote)
+		if err != nil {
+			goto end
+		}
+		if empty {
+			j.first = true
+			goto end
+		}
 	}
 	if !exists {
 		err = refuse(DeployBranchUnknown, "The remote "+j.remote+" has no branch "+j.deploy+". Push it once, or set publish.branch in javert.yaml to the branch that the site is deployed from", nil)
@@ -487,11 +511,13 @@ func (j *job) ask(ctx context.Context) (err error) {
 	if err != nil {
 		goto end
 	}
-	if j.remoted != "" {
+	if j.remoted != "" || j.first {
 		j.question.Commits, err = j.repo.others(ctx, j.remoted, j.head)
 		if err != nil {
 			goto end
 		}
+	}
+	if j.remoted != "" {
 		differ, err = j.repo.differing(ctx, j.remoted, j.tree)
 		if err != nil {
 			goto end

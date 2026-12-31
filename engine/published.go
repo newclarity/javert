@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/newclarity/javert/frontmatter"
+	"github.com/newclarity/javert/hugoconf"
 	"github.com/newclarity/javert/sitefiles"
 	"github.com/newclarity/javert/sitehistory"
 )
@@ -69,8 +72,18 @@ end:
 // as for one.
 func (s *Site) AllPublished(ctx context.Context) (all Publications, err error) {
 	var e *evidence
+	var config *hugoconf.Config
 
-	e, err = s.gatherEvidence(ctx, s.db, isContent)
+	config, err = hugoconf.Load(ctx, s.store, s.environment)
+	if err != nil {
+		goto end
+	}
+	// The history has the whole repository, with layouts and README files too.
+	e, err = s.gatherEvidence(ctx, s.db, func(file sitefiles.Path) bool {
+		return isContent(file) && slices.ContainsFunc(config.Roots, func(r hugoconf.Root) bool {
+			return strings.HasPrefix(string(file), string(r.Source)+"/")
+		})
+	})
 	if err != nil {
 		goto end
 	}
