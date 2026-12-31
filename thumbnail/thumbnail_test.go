@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/color"
 	"image/png"
 	"io/fs"
@@ -169,6 +170,17 @@ func TestNoPicture(t *testing.T) {
 		if err != fs.ErrNotExist {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// The picture counts, and not how the browser ends after it.
+	var blank bytes.Buffer
+	err := png.Encode(&blank, image.NewGray(image.Rect(0, 0, 2, 2)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, map[string]string{"blank.png": blank.String()})
+	late := fakeBrowser(t, "cp '"+filepath.Join(dir, "blank.png")+"' \"$out\"\nexit 2\n")
+	if got := wait(t, newMaker(t, dir, t.TempDir(), func() string { return late })); got.State != Ready {
+		t.Errorf("it fails after the picture: %+v", got)
 	}
 	// It is not tried again until something changes.
 	tries := 0

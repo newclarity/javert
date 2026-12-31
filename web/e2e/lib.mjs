@@ -15,12 +15,12 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** What was started here. It ends with this program, also if that is interrupted. */
 const children = new Map();
-const mine = (child, signal = 'SIGINT') => {
-  children.set(child, signal);
+const mine = (child, end = () => child.kill('SIGINT')) => {
+  children.set(child, end);
   child.on('exit', () => children.delete(child));
   return child;
 };
-process.on('exit', () => children.forEach((signal, child) => child.kill(signal)));
+process.on('exit', () => children.forEach((end) => end()));
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   // try.mjs has a better way to end.
   process.on(signal, () => process.listenerCount(signal) === 1 && process.exit(1));
@@ -131,16 +131,37 @@ export async function take(ports) {
   };
 }
 
+/** Ends a process with all that it started. */
+function endGroup({ pid }) {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // Nothing is left of it.
+  }
+}
+
 /** Chrome with a new profile, driven over a pipe. */
-export async function chrome(dir, { headless = true } = {}) {
+export async function chrome(dir, options) {
+  for (let tries = 3; ; tries--) {
+    const browser = launch(dir, options);
+    // While it starts, Chrome makes a copy of itself, which now and then hangs.
+    const answers = await Promise.race([browser.version().then(() => true, () => false), sleep(20000).then(() => false)]);
+    if (answers) return browser;
+    browser.end();
+    if (tries === 1) throw new Error('Chrome does not start');
+    console.log('     Chrome hangs, so another one is started');
+  }
+}
+
+function launch(dir, { headless = true } = {}) {
   const profile = mkdtempSync(join(dir, 'profile-'));
   const child = mine(spawn(
     CHROME,
     ['--remote-debugging-pipe', '--enable-unsafe-extension-debugging', `--user-data-dir=${profile}`, '--no-first-run',
       '--no-default-browser-check', '--use-mock-keychain', '--window-size=1280,860', ...(headless ? ['--headless=new'] : []), 'about:blank'],
-    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
-  // A Chrome that hangs ignores the others, and its profile is thrown away.
-  ), 'SIGKILL');
+    // It has a group of its own, to be ended with all that it started.
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: true },
+  ), () => endGroup(child));
   const gone = new Promise((r) => child.on('exit', r));
   const waiting = new Map();
   const listeners = [];
@@ -246,12 +267,14 @@ export async function chrome(dir, { headless = true } = {}) {
       return () => listeners.splice(listeners.indexOf(listener), 1);
     },
     loadExtension: async (path) => (await send('Extensions.loadUnpacked', { path })).id,
+    end: () => endGroup(child),
     async close() {
       send('Browser.close').catch(() => {});
       if ((await Promise.race([gone, sleep(8000).then(() => 'late')])) === 'late') {
-        child.kill('SIGKILL');
+        endGroup(child);
         await gone;
       }
+      endGroup(child);
     },
   };
 }

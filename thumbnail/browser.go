@@ -94,6 +94,7 @@ func shoot(ctx context.Context, browser string, work dt.DirPath, proxy, page str
 	var data []byte
 	var cmd *exec.Cmd
 	var out bytes.Buffer
+	var ended error
 
 	ctx, cancel := context.WithTimeout(ctx, shotWait)
 	defer cancel()
@@ -127,23 +128,27 @@ func shoot(ctx context.Context, browser string, work dt.DirPath, proxy, page str
 	}
 	// It is no loss if it runs as fast as others.
 	_ = slowDown(cmd.Process.Pid)
-	err = errors.Join(err, cmd.Wait(), endGroup(cmd.Process.Pid), os.Remove(note))
+	ended = cmd.Wait()
+	err = errors.Join(err, ctx.Err(), endGroup(cmd.Process.Pid), os.Remove(note))
 	if err != nil {
 		goto end
 	}
 	picture, err = os.ReadFile(file)
+	if err != nil {
+		goto end
+	}
+	// A browser can fail while it ends, when the picture is there already. So
+	// the picture says whether it went well, and not how the browser ended.
+	_, err = png.Decode(bytes.NewReader(picture))
+	if err != nil {
+		err = NewErr(ErrNotPicture, err)
+	}
 end:
 	if err != nil {
-		err = NewErr(ErrBrowser, "output", strings.TrimSpace(tail(out.String())), errors.Join(ctx.Err(), err))
+		err = NewErr(ErrBrowser, "output", strings.TrimSpace(tail(out.String())), errors.Join(err, ended))
 	}
 	if dir != "" {
 		err = errors.Join(err, removeProfile(dir))
-	}
-	if err == nil {
-		_, err = png.DecodeConfig(bytes.NewReader(picture))
-		if err != nil {
-			err = NewErr(ErrNotPicture, err)
-		}
 	}
 	return picture, err
 }
