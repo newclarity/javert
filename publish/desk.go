@@ -120,27 +120,27 @@ func (d *Desk) Start(ctx context.Context, agreed Confirmation) (p Publication, e
 	}
 	if ctx.Err() != nil {
 		// Whoever asked has gone, and did not hear about it.
-		d.forget(e)
 		err = errors.Join(err, d.release(j, lock))
+		d.forget(e)
 		goto end
 	}
 	if err != nil {
-		d.finish(e, j, "", err)
 		d.warn(d.release(j, lock))
+		d.finish(e, j, "", err)
 		p, err = d.of(e), nil
 		goto end
 	}
 	if !j.question.answered(agreed) {
-		d.forget(e)
 		err = errors.Join(&j.question, d.release(j, lock))
+		d.forget(e)
 		goto end
 	}
 	d.set(e, func(p *Publication) { p.Branch, p.LeftOut = j.deploy, j.leftOut; p.report(j.problems) })
 	p = d.of(e)
 	d.tasks.Go(func() {
 		message, err := j.finish(d.life, func(step Step) { d.set(e, func(p *Publication) { p.Step = step }) })
-		d.finish(e, j, message, err)
 		d.warn(d.release(j, lock))
+		d.finish(e, j, message, err)
 		if err == nil && d.looks(j) {
 			// The site can be published again meanwhile.
 			d.looking.Go(func() { d.watch(e, j.expected) })
@@ -176,6 +176,7 @@ func (d *Desk) begin() (e *filed, j *job, lock *flock.Flock, err error) {
 	lock = flock.New(filepath.Join(string(d.site.Work), lockFile), flock.SetPermissions(0o600))
 	free, err = lock.TryLock()
 	if err == nil && !free {
+		// It is not this Desk's, or it would be in the list.
 		err = NewErr(ErrAlready)
 	}
 	if err != nil {
@@ -190,7 +191,9 @@ end:
 	return e, j, lock, err
 }
 
-// release removes what a publication needed for itself.
+// release removes what a publication needed for itself. That comes before
+// finish or forget: whoever sees that it has ended can begin the next one, and
+// until then an ErrAlready has its id.
 func (d *Desk) release(j *job, lock *flock.Flock) (err error) {
 	if j.temp != "" {
 		err = os.RemoveAll(j.temp)

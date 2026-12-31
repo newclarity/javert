@@ -527,6 +527,69 @@ func TestDomainPerLanguage(t *testing.T) {
 	}
 }
 
+// startsAgain is a log handler that begins a publication as soon as another one
+// is said to have failed.
+type startsAgain struct {
+	slog.Handler
+	begin func()
+}
+
+func (h startsAgain) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h startsAgain) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "site not published" {
+		h.begin()
+	}
+	return nil
+}
+
+// TestEndedIsEnded: once a publication is seen to have ended, the next one can
+// begin.
+func TestEndedIsEnded(t *testing.T) {
+	again := func(f *fixture) {
+		e, j, lock, err := f.begin()
+		if err != nil {
+			id, _ := ErrValue[string](err, "id")
+			t.Errorf("the next one was refused, with the id %q: %v", id, err)
+			return
+		}
+		f.forget(e)
+		f.warn(f.release(j, lock))
+	}
+	for name, settings := range map[string]engine.PublishSettings{
+		"build fails":  {},
+		"deploy fails": {Deploy: "false"},
+		// Many files in the temporary folder take a while to delete.
+		"done": {Deploy: `cd "$JAVERT_PUBLIC" && seq 5000 | xargs touch`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "", nil)
+			f.settings = settings
+			f.save("content/a.md", "---\ntitle: A2\n---\n")
+			if name == "build fails" {
+				f.save("content/a.md", "{{< nothing >}}")
+			}
+			begun := false
+			f.log = slog.New(startsAgain{slog.DiscardHandler, func() { begun = true; again(f) }})
+			p, err := f.Start(t.Context(), Confirmation{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for p.State == Running {
+				time.Sleep(time.Millisecond)
+				p, _ = f.Find(p.ID)
+			}
+			if name == "done" {
+				again(f)
+			}
+			f.Wait()
+			if (p.State == Done) != (name == "done") || begun == (name == "done") {
+				t.Errorf("%+v", p)
+			}
+		})
+	}
+}
+
 func (f *fixture) hook(name, script string) {
 	f.t.Helper()
 	err := os.WriteFile(filepath.Join(f.Dir, ".git", "hooks", name), []byte("#!/bin/sh\n"+script+"\n"), 0o755)
