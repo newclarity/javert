@@ -17,6 +17,12 @@ export interface SiteSummary {
   state: State;
   title: string | null;
   base_url: string | null;
+  posts: number | null;
+  pages: number | null;
+  /** How many things about it need a look. */
+  problems: number;
+  /** Only there if it was asked for. */
+  thumbnail?: { state: 'making' | 'ready' | 'unavailable'; version: string | null };
 }
 
 export interface Taxonomy {

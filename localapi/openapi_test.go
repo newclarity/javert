@@ -2,9 +2,12 @@ package localapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -341,7 +344,7 @@ func (d document) checkReply(r reply, sent string) (wrong []string) {
 			return append(wrong, "the type "+r.Header.Get("Content-Type")+" is not described")
 		}
 		value := any(r.json)
-		if slices.Contains([]string{yamlType, bytesType}, r.Header.Get("Content-Type")) {
+		if slices.Contains([]string{yamlType, bytesType, pngType}, r.Header.Get("Content-Type")) {
 			value = r.text
 		}
 		wrong = append(wrong, d.check("the reply", schema, value)...)
@@ -553,6 +556,16 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	if r := p.do("POST", "/sites/ice/load"); len(r.json["problems"].([]any)) != 1 {
 		t.Errorf("the broken file is not in %s", r.text)
 	}
+	// A picture of an earlier run, as not every computer has a browser to make one.
+	pictures := filepath.Join(string(s.folder.Dir()), string(thumbnailsDir), "ice")
+	err := os.MkdirAll(pictures, 0o700)
+	for name, text := range map[string]string{"picture.png": "picture", "thumbnail.json": `{"version": "1"}`} {
+		err = errors.Join(err, os.WriteFile(filepath.Join(pictures, name), []byte(text), 0o600))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.do("GET", "/sites/ice/thumbnail")
 	for _, o := range d.operations() {
 		if !s.answered[o.name()] {
 			t.Errorf("no good reply to %s was checked", o.name())

@@ -105,6 +105,14 @@ database for each site, in `~/.config/javert`, or in the folder that
 `--state-dir` or `JAVERT_STATE_DIR` names. `javert site remove` only takes a site
 off the list. Its database stays, as it may hold edits that were not saved.
 
+The list of sites in the GUI has a picture of each home page. For that, Hugo
+builds the home page from the site's folder, and a Chromium browser that is
+installed (Chrome, Chromium, Brave or Edge) shows it, without a window, in a new
+profile. The browser can reach only that page and the site's files, and never the
+live site. So a picture counts as no visit, and what the page loads from
+elsewhere, such as fonts, is missing in it. `JAVERT_BROWSER` names another
+browser, or is `off` for no pictures.
+
 ## The engine
 
 - The site's files are the truth. The database can be deleted and is made
@@ -167,6 +175,7 @@ and permissions back, and the page its id.
 | `pageedit` | Creates, changes and deletes pages and their files, by the same rules for the service and the commands. |
 | `localapi` | The service. |
 | `webaddress` | Reads the address that a browser shows: which page of the site it is. |
+| `thumbnail` | Pictures of the sites' home pages, made with Hugo and an installed browser. |
 | `webui` | The GUI's pages, as built from `web/gui`. |
 | `preview` | Shows pages with edits that are not saved, in a Hugo server that keeps running. |
 | `publish` | Builds a site, commits what Javert changed, and pushes it to where the site is deployed from. |

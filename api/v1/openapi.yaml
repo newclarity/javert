@@ -261,6 +261,14 @@ paths:
       description: |
         These are the sites that were added with `javert site add`. The service
         notices within a second that one was added or removed.
+      parameters:
+        - name: thumbnails
+          in: query
+          description: |
+            Whether each site has a `thumbnail`, which has the picture of its home page
+            made, or made again if the site's files changed. The reply does not wait
+            for that. Ask again after a second or two while a `state` is `making`.
+          schema: {type: boolean, default: false}
       responses:
         "200":
           description: All sites.
@@ -275,7 +283,14 @@ paths:
                     items: {$ref: "#/components/schemas/SiteSummary"}
               example:
                 items:
-                  - {name: example.com, state: ready, title: Example, base_url: https://example.com/}
+                  - name: example.com
+                    state: ready
+                    title: Example
+                    base_url: https://example.com/
+                    posts: 120
+                    pages: 4
+                    problems: 0
+                    thumbnail: {state: ready, version: 3e3a6b4b7329b17e}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
@@ -291,6 +306,35 @@ paths:
       summary: Get one site
       responses:
         "200": {$ref: "#/components/responses/Site"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/thumbnail:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: getThumbnail
+      tags: [Sites]
+      summary: Get the picture of the home page
+      description: |
+        It is the last one that was made, 1280 pixels wide and 800 high. The list of
+        sites says whether there is one, and has it made.
+
+        Hugo builds the home page from the site's folder, and a browser that is
+        installed shows it. The browser cannot reach anything else, so the live site
+        is never asked, and what the page has from elsewhere is missing.
+      responses:
+        "200":
+          description: The picture.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+          content:
+            image/png:
+              schema: {type: string}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
@@ -2222,12 +2266,44 @@ components:
         - `failed` if there is no database to use.
     SiteSummary:
       type: object
-      required: [name, state, title, base_url]
+      required: [name, state, title, base_url, posts, pages, problems]
       properties:
         name: {type: string}
         state: {$ref: "#/components/schemas/State"}
         title: {type: [string, "null"], description: Null unless the site is ready.}
         base_url: {type: [string, "null"], description: Null unless the site is ready.}
+        posts:
+          type: [integer, "null"]
+          minimum: 0
+          description: |
+            How many regular pages are in a section, without the archived ones. Null
+            unless the site is ready.
+        pages:
+          type: [integer, "null"]
+          minimum: 0
+          description: The same for regular pages at the top, which are in no section.
+        problems:
+          type: integer
+          minimum: 0
+          description: |
+            How many things need a look: the `warnings` and `problems` of the site, and
+            its `load_error`.
+        thumbnail:
+          type: object
+          description: The picture of the home page. Only there if it was asked for.
+          required: [state, version]
+          properties:
+            state:
+              type: string
+              enum: [making, ready, unavailable]
+              description: |
+                `making` if it is being made, or it is not known yet whether it is still
+                right; `unavailable` if none can be made, as without a Chromium browser.
+            version:
+              type: [string, "null"]
+              description: |
+                Changes with the picture. Null if there is none. There can be an older one
+                in every state.
     Site:
       type: object
       description: Only the required members are there if the site is not ready.

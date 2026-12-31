@@ -70,6 +70,10 @@ test-gui-publish shots="":
 test-gui-moves shots="":
     node web/e2e/moves.mjs {{shots}}
 
+# Use the list of sites in the GUI, with pictures of home pages
+test-gui-sites shots="":
+    node web/e2e/sites.mjs {{shots}}
+
 # Use the list of dead links in the GUI; no other site is asked
 test-gui-links shots="":
     node web/e2e/links.mjs {{shots}}

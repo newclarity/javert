@@ -13,6 +13,7 @@ import { Posts } from './posts';
 import { Publish } from './publish';
 import { linkTo, useRoute } from './route';
 import { api, onSession } from './session';
+import { Sites } from './sites';
 import { Terms } from './terms';
 import { Types } from './types';
 
@@ -130,7 +131,7 @@ function Shell() {
           }}
         </SiteGate>
       ) : (
-        sites.data && <SiteList sites={list} />
+        sites.data && !only && <Sites />
       )}
     </>
   );
@@ -153,32 +154,6 @@ function SiteNav({ site, section }: { site: string; section: string }) {
         </a>
       ))}
     </nav>
-  );
-}
-
-const STATES = { loading: 'Loading…', ready: '', failed: 'Could not be loaded' };
-
-function SiteList({ sites }: { sites: SiteSummary[] }) {
-  return (
-    <main>
-      <h1>Your sites</h1>
-      {sites.length === 0 && (
-        <p>
-          Javert has no sites yet. Add one in the terminal, with <code>javert site add</code> and the site’s folder.
-        </p>
-      )}
-      <ul class="cards">
-        {sites.map((s) => (
-          <li key={s.name}>
-            <a href={linkTo(['sites', s.name, 'pages'])}>
-              <strong>{s.title || s.name}</strong>
-              <span>{s.name}</span>
-              <span class="quiet">{STATES[s.state] || s.base_url}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </main>
   );
 }
 

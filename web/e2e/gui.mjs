@@ -51,7 +51,7 @@ try {
   await tab.see('Your sites');
   check('the code signs in', true);
   check('no secret is in the address or a cookie', !(await tab.run('location.href + document.cookie')).includes(code) && (await tab.run('document.cookie')) === '');
-  check('all sites are listed', (await tab.run('document.querySelectorAll(".cards li").length')) === sites.length, sites.map((s) => s.name));
+  check('all sites are listed', (await tab.run('document.querySelectorAll(".sites li").length')) === sites.length, sites.map((s) => s.name));
   if (shots) await tab.screenshot(join(shots, 'sites.png'));
 
   const go = async (hash, text) => {

@@ -20,6 +20,10 @@ const StateDirEnv = "JAVERT_STATE_DIR"
 // Javert on a copy of a site, whose address is that of the real one.
 const LiveCheckEnv = "JAVERT_LIVE_CHECK"
 
+// BrowserEnv names the environment variable with the Chromium browser that makes
+// the pictures of home pages. Without it one is looked for, and off means none.
+const BrowserEnv = "JAVERT_BROWSER"
+
 const stateDirFlag = "state-dir"
 
 var _ cliutil.Options = (*Options)(nil)

@@ -19,6 +19,7 @@ import (
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/sitequery"
 	"github.com/newclarity/javert/siteurls/localhugo"
+	"github.com/newclarity/javert/thumbnail"
 )
 
 // State is how far along a site is.
@@ -49,7 +50,9 @@ type openSite struct {
 	publisher *publish.Desk
 	// outside checks the links to other sites.
 	outside *deadlinks.Checker
-	log     *slog.Logger
+	// thumbnail makes the picture of the home page.
+	thumbnail *thumbnail.Maker
+	log       *slog.Logger
 	// hugo limits how many run at once. It is shared by all sites.
 	hugo chan struct{}
 
@@ -379,6 +382,7 @@ func (s *openSite) close() (err error) {
 	s.end()
 	s.publisher.Close()
 	s.outside.Close()
+	s.thumbnail.Close()
 	s.loading.Lock()
 	s.mu.Lock()
 	s.closed = true

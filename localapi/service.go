@@ -90,7 +90,13 @@ type Args struct {
 	Ports []int
 	// NoLiveCheck keeps the service from looking at the live sites.
 	NoLiveCheck bool
+	// Browser makes the pictures of home pages. "" means one that is found, and
+	// NoBrowser none.
+	Browser string
 }
+
+// NoBrowser is the Browser of a service that makes no pictures.
+const NoBrowser = "off"
 
 // Service answers requests until it is stopped.
 type Service struct {
@@ -122,6 +128,13 @@ func Start(args Args) (s *Service, err error) {
 		s.shelf = newShelf(sitelist.NewList(s.folder), s.folder.Dir(), s.log)
 		if !args.NoLiveCheck {
 			s.shelf.browser = &http.Client{Timeout: liveWait}
+		}
+		switch args.Browser {
+		case "":
+		case NoBrowser:
+			s.shelf.pictureBrowser = func() string { return "" }
+		default:
+			s.shelf.pictureBrowser = func() string { return args.Browser }
 		}
 		s.routes, err = s.newRoutes()
 	}

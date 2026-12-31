@@ -16,6 +16,7 @@ import (
 	"github.com/newclarity/javert/publish"
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/siteurls/localhugo"
+	"github.com/newclarity/javert/thumbnail"
 )
 
 // previewsDir is where, in the state folder, Hugo keeps what it can use again
@@ -41,6 +42,9 @@ func LinksFolder(state dt.DirPath, site string) dt.DirPath {
 	return dt.DirPathJoin(dt.DirPathJoin(state, linksDir), dt.PathSegment(site))
 }
 
+// thumbnailsDir is the same for the pictures of home pages.
+const thumbnailsDir = dt.PathSegment("thumbnails")
+
 // liveWait is how long a page of a live site is waited for.
 const liveWait = 20 * time.Second
 
@@ -53,6 +57,10 @@ type shelf struct {
 	state dt.DirPath
 	log   *slog.Logger
 	hugo  chan struct{}
+	// picture is for the one site that a picture is made of.
+	picture chan struct{}
+	// pictureBrowser returns the browser that makes the pictures, or "".
+	pictureBrowser func() string
 	// tasks are the loads and closings that go on in the background.
 	tasks sync.WaitGroup
 
@@ -64,12 +72,25 @@ type shelf struct {
 }
 
 func newShelf(list *sitelist.List, state dt.DirPath, log *slog.Logger) *shelf {
-	return &shelf{list: list, state: state, log: log, hugo: make(chan struct{}, maxHugos), open: map[string]*openSite{}}
+	return &shelf{list: list, state: state, log: log, hugo: make(chan struct{}, maxHugos), picture: make(chan struct{}, 1), pictureBrowser: thumbnail.FindBrowser, open: map[string]*openSite{}}
 }
 
-// cleanUp stops the Hugo servers of a service that was killed. No other
-// service runs, or this one would not have started.
+// cleanUp stops the Hugo servers and the browsers of a service that was killed.
+// No other service runs, or this one would not have started.
 func (s *shelf) cleanUp() {
+	browsers, err := thumbnail.FindLeftovers(dt.DirPathJoin(s.state, thumbnailsDir))
+	if err != nil {
+		s.log.Warn("browsers of an earlier run were not looked for", "error", err)
+	}
+	s.tasks.Go(func() {
+		ended, err := browsers.End(context.Background())
+		if err != nil {
+			s.log.Warn("a browser of an earlier run was not ended", "error", err)
+		}
+		if ended > 0 {
+			s.log.Info("ended browsers of an earlier run", "browsers", ended)
+		}
+	})
 	left, err := localhugo.FindLeftovers(dt.DirPathJoin(s.state, previewsDir))
 	if err != nil {
 		s.log.Warn("Hugo servers of an earlier run were not looked for", "error", err)
@@ -137,6 +158,8 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 	}
 	site.outside = deadlinks.NewChecker(deadlinks.Args{Dir: listed.Folder, Work: LinksFolder(s.state, listed.Name), Logger: s.log, Local: askLocal})
 	site.tasks.Go(site.checkDaily)
+	site.thumbnail = thumbnail.NewMaker(thumbnail.Args{Dir: listed.Folder, Work: dt.DirPathJoin(dt.DirPathJoin(s.state, thumbnailsDir), dt.PathSegment(listed.Name)),
+		Browser: s.pictureBrowser, Slot: s.picture, Logger: s.log})
 	site.publisher = publish.NewDesk(publish.Site{
 		Dir:       listed.Folder,
 		Work:      PublishFolder(s.state, listed.Name),

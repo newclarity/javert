@@ -65,6 +65,8 @@ type Preview struct {
 	Work dt.DirPath
 	// Host is where browsers get the preview, as in http://localhost:1234.
 	Host string
+	// home has the home pages built too, and leaves out what is not public.
+	home bool
 }
 
 // layout is how the drafts are laid over a site. The drafts folder is mounted
@@ -82,6 +84,8 @@ type layout struct {
 	files    []string
 	// added is how many lines the mark adds to each draft.
 	added map[string]int
+	// static are the mounts that Hugo does not have to copy, for a home page.
+	static []staticMount
 }
 
 func (l *layout) draftFile(file string) string {
@@ -135,6 +139,13 @@ func (p Preview) arrange(ctx context.Context, drafts []Draft) (l *layout, err er
 		paths = append(paths, pagePaths(name, site.languages())...)
 		l.files = append(l.files, d.File)
 		err = l.write(d)
+		if err != nil {
+			goto end
+		}
+	}
+	if p.home {
+		paths = append(paths, "/")
+		err = l.leaveStatic(&site)
 		if err != nil {
 			goto end
 		}
@@ -336,9 +347,12 @@ func (l *layout) holds(file string) bool {
 }
 
 // args returns the arguments that a server and a single run have in common.
-func (l *layout) args() []string {
-	return []string{"--config", l.config, "--baseURL", strings.TrimSuffix(l.preview.Host, "/") + l.base,
-		"--buildDrafts", "--buildExpired", "--buildFuture", "--noBuildLock"}
+func (l *layout) args() (args []string) {
+	args = []string{"--config", l.config, "--baseURL", strings.TrimSuffix(l.preview.Host, "/") + l.base, "--noBuildLock"}
+	if !l.preview.home {
+		args = append(args, "--buildDrafts", "--buildExpired", "--buildFuture")
+	}
+	return args
 }
 
 // readShown reads the list that the module published.

@@ -2,6 +2,7 @@ package localapi
 
 import (
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/newclarity/javert/pageedit"
 	"github.com/newclarity/javert/pairing"
 	"github.com/newclarity/javert/sitequery"
+	"github.com/newclarity/javert/thumbnail"
 )
 
 // Names of parameters.
@@ -32,6 +34,8 @@ const (
 	paramSort      = "sort"
 	paramLimit     = "limit"
 	paramOffset    = "offset"
+	// paramThumbnails asks for pictures, which are only made for who wants them.
+	paramThumbnails = "thumbnails"
 )
 
 const (
@@ -52,8 +56,9 @@ func (s *Service) routeList() []route {
 		{method: http.MethodGet, path: "/pairings", answer: s.listPairings},
 		{method: http.MethodDelete, path: "/pairings/{id}", answer: s.removePairing},
 		{method: http.MethodPost, path: "/pairing-codes", answer: s.newGUICode},
-		{method: http.MethodGet, path: "/sites", answer: s.listSites},
+		{method: http.MethodGet, path: "/sites", parameters: []string{paramThumbnails}, answer: s.listSites},
 		{method: http.MethodGet, path: "/sites/{site}", answer: s.showSite},
+		{method: http.MethodGet, path: "/sites/{site}/thumbnail", answer: s.getThumbnail},
 		{method: http.MethodPost, path: "/sites/{site}/load", answer: s.loadSite},
 		{method: http.MethodGet, path: "/sites/{site}/pages", answer: s.listPages, parameters: slices.Concat(windowParams,
 			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramWords})},
@@ -250,10 +255,62 @@ type siteItem struct {
 	// Title and BaseURL are null until the site is loaded.
 	Title   *string `json:"title"`
 	BaseURL *string `json:"base_url"`
+	// Posts and Pages are null too until then. A page at the top is no post.
+	Posts *int `json:"posts"`
+	Pages *int `json:"pages"`
+	// Problems is how many things about the site need a look.
+	Problems  int            `json:"problems"`
+	Thumbnail *thumbnailItem `json:"thumbnail,omitempty"`
 }
+
+// thumbnailItem says whether there is a picture of the home page.
+type thumbnailItem struct {
+	State thumbnail.State `json:"state"`
+	// Version is null if there is no picture. It is also the picture's ETag.
+	Version *string `json:"version"`
+}
+
+func newThumbnailItem(status thumbnail.Status) (item *thumbnailItem) {
+	item = &thumbnailItem{State: status.State}
+	if status.Version != "" {
+		item.Version = &status.Version
+	}
+	return item
+}
+
+func (s *Service) getThumbnail(c *call) (result any, err error) {
+	var site *openSite
+	var picture []byte
+	var version string
+
+	site, err = s.site(c)
+	if err != nil {
+		goto end
+	}
+	picture, version, err = site.thumbnail.Picture()
+	if errors.Is(err, fs.ErrNotExist) {
+		err = newProblem(CodeNotFound, "There is no picture of the home page.", nil)
+	}
+	if err != nil {
+		goto end
+	}
+	c.reply.Header().Set(etagHeader, etagOf(version))
+	result = file{contentType: pngType, data: picture}
+end:
+	return result, err
+}
+
+const pngType = "image/png"
 
 func (s *Service) listSites(c *call) (result any, err error) {
 	var detail siteReply
+	var pictures *bool
+
+	p := parameters{query: c.URL.Query()}
+	pictures = p.yesNo(paramThumbnails)
+	if p.err != nil {
+		return nil, p.err
+	}
 
 	list := itemList[siteItem]{Items: []siteItem{}}
 	s.syncSites()
@@ -265,12 +322,46 @@ func (s *Service) listSites(c *call) (result any, err error) {
 		item := siteItem{Name: detail.Name, State: detail.State}
 		if detail.SiteDetail != nil {
 			item.Title, item.BaseURL = &detail.Title, &detail.BaseURL
+			item.Problems = len(detail.Warnings) + len(detail.Problems)
+			err = item.count(c, site)
+			if err != nil {
+				goto end
+			}
+		}
+		if detail.LoadError != "" {
+			item.Problems++
+		}
+		if pictures != nil && *pictures {
+			item.Thumbnail = newThumbnailItem(site.thumbnail.Want())
 		}
 		list.Items = append(list.Items, item)
 	}
 	result = list
 end:
 	return result, err
+}
+
+// count counts the site's current pages.
+func (i *siteItem) count(c *call, site *openSite) (err error) {
+	var sections []sitequery.SectionCount
+
+	err = site.read(c.Context(), func(q sitequery.Querier) (err error) {
+		sections, err = sitequery.Sections(c.Context(), q)
+		return err
+	})
+	if err != nil {
+		goto end
+	}
+	i.Posts, i.Pages = new(0), new(0)
+	for _, section := range sections {
+		if section.Section == "" {
+			*i.Pages += section.CurrentPages
+			continue
+		}
+		*i.Posts += section.CurrentPages
+	}
+end:
+	return err
 }
 
 // siteReply is all about a site. Without a database it has only the first few

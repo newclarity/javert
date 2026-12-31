@@ -41,6 +41,7 @@ func Serve(args Args) (err error) {
 		Folder:      folder,
 		Logger:      slog.New(slog.NewTextHandler(args.Writer.ErrWriter(), nil)),
 		NoLiveCheck: !looks,
+		Browser:     os.Getenv(BrowserEnv),
 	})
 	if err != nil {
 		goto end
