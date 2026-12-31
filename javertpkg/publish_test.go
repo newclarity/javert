@@ -37,6 +37,7 @@ func TestPublishCommand(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 	want(t, true, "There is nothing to publish", "publish", "--site", "ice.test")
 
+	repo.Git("checkout", "-q", "-b", "dev")
 	repo.Git("rm", "-q", "content/a.md")
 	repo.Git("commit", "-q", "-m", "Remove a page")
 	head, online := repo.Git("rev-parse", "HEAD"), func() string { return repo.Git("--git-dir="+host, "rev-parse", "main") }
@@ -48,12 +49,13 @@ func TestPublishCommand(t *testing.T) {
 	for _, text := range []string{"", "no\n", "y\n"} {
 		code, out := answer(text)
 		if code == 0 || !strings.Contains(out, "content/a.md (deleted) /a/") || !strings.Contains(out, "Ann Author: Remove a page") ||
+			!strings.Contains(out, "This publishes from your branch dev to main.") ||
 			!strings.Contains(out, "Nothing was committed or published yet") || online() == head {
 			t.Errorf("answer %q: exit %d, %s", text, code, out)
 		}
 	}
 	code, out := answer("yes\n")
-	if code != 0 || !strings.Contains(out, "Pushed to main on origin. The host is now building the site.") || online() != head {
+	if code != 0 || !strings.Contains(out, "Published from dev to main on origin. The host is now building the site.") || online() != head {
 		t.Errorf("exit %d, %s", code, out)
 	}
 }

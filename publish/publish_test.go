@@ -285,6 +285,117 @@ func TestWorkBranch(t *testing.T) {
 	}
 }
 
+// TestWorkBranchGoesAlong: the branch that is checked out is moved forward on
+// the host too, if it is there.
+func TestWorkBranchGoesAlong(t *testing.T) {
+	const refused = "#!/bin/sh\n[ \"$1\" != refs/heads/dev ] || { echo 'not this one' >&2; exit 1; }\n"
+	f := newFixture(t, "", nil)
+	hook := filepath.Join(f.host, "hooks", "update")
+	// Its upstream is main, as Git sets it for a branch made from origin/main.
+	f.Git("checkout", "-q", "-b", "dev", "--track", "origin/main")
+	n := 0
+	publish := func(want string) (p Publication) {
+		t.Helper()
+		n++
+		f.save("content/a.md", fmt.Sprintf("---\ntitle: A%d\n---\n", n))
+		p = f.succeeds(Confirmation{})
+		if !*p.Pushed || p.Branch != "main" || p.Step != StepPush || !strings.HasPrefix(f.online("main"), p.Commit) || !strings.Contains(p.Message, want) {
+			t.Errorf("want %q: %+v", want, p)
+		}
+		return p
+	}
+	publish("dev is not on origin")
+	if f.online("dev") != "" {
+		t.Error("the branch was made on the host")
+	}
+	f.Git("push", "-q", "origin", "dev")
+	p := publish("dev is up to date there too")
+	if !strings.HasPrefix(f.online("dev"), p.Commit) {
+		t.Errorf("dev is %q", f.online("dev"))
+	}
+	err := os.WriteFile(hook, []byte(refused), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = publish("dev could not be updated there. The output says why")
+	if strings.HasPrefix(f.online("dev"), p.Commit) || !strings.Contains(p.Output, "not this one") {
+		t.Errorf("dev is %q, %s", f.online("dev"), p.Output)
+	}
+	// The next time makes up for it, also if there is nothing else to do.
+	err = os.Remove(hook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = f.succeeds(Confirmation{})
+	if p.Step != StepBuild || !strings.Contains(p.Message, "nothing to publish") || !strings.HasPrefix(f.online("dev"), p.Commit) {
+		t.Errorf("%+v, dev is %q", p, f.online("dev"))
+	}
+	// Somebody pushes to dev after Javert has looked.
+	other := testgit.Clone(t, f.host)
+	other.Commit(0)
+	other.Git("commit", "-q", "--allow-empty", "-m", "Theirs")
+	theirs := other.Git("rev-parse", "HEAD")
+	other.Git("push", "-q", f.host, "HEAD:refs/heads/theirs")
+	err = os.WriteFile(filepath.Join(f.host, "hooks", "post-receive"), []byte("#!/bin/sh\ngit update-ref refs/heads/dev "+theirs+"\n"), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publish("dev could not be updated there, because it has got new commits meanwhile")
+	if !strings.HasPrefix(f.online("dev"), theirs) {
+		t.Errorf("their commit is gone: %q", f.online("dev"))
+	}
+	// The site's own command does as it likes with the branches.
+	err = os.Remove(filepath.Join(f.host, "hooks", "post-receive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Git("--git-dir="+f.host, "update-ref", "refs/heads/dev", "main")
+	before := f.online("dev")
+	f.settings.Deploy = "git push -q origin HEAD:main"
+	f.save("content/a.md", "---\ntitle: Own\n---\n")
+	p = f.succeeds(Confirmation{})
+	if f.online("dev") != before || strings.Contains(p.Message, "Your branch") {
+		t.Errorf("%+v, dev is %q", p, f.online("dev"))
+	}
+}
+
+// TestSaysWhichBranches: the user may not expect the branch that Javert found.
+func TestSaysWhichBranches(t *testing.T) {
+	const why = "because a workflow in .github/workflows deploys from it; publish.branch"
+	for name, tt := range map[string]struct {
+		usual, work, set, says string
+		why                    bool
+	}{
+		"one branch":               {usual: "main", work: "main", says: "Pushed to main on origin."},
+		"another one checked out":  {usual: "main", work: "dev", says: "Published from dev to main on origin."},
+		"another default":          {usual: "dev", work: "dev", says: "Published from dev to main on origin.", why: true},
+		"another default, and set": {usual: "dev", work: "dev", set: "main", says: "Published from dev to main on origin."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "", nil)
+			f.settings.Branch = tt.set
+			if tt.work != "main" {
+				f.Git("checkout", "-q", "-b", tt.work)
+				f.Git("push", "-q", "origin", tt.work)
+			}
+			f.Git("--git-dir="+f.host, "symbolic-ref", "HEAD", "refs/heads/"+tt.usual)
+			f.Git("commit", "-q", "--allow-empty", "-m", "Mine")
+			q := f.asks(Confirmation{})
+			from, to := "", ""
+			if tt.work != "main" {
+				from, to = tt.work, "main"
+			}
+			if q.From != from || q.To != to {
+				t.Errorf("asked about %q to %q", q.From, q.To)
+			}
+			p := f.succeeds(Confirmation{Commits: []string{q.Commits[0].ID}})
+			if !strings.HasPrefix(p.Message, tt.says) || strings.Contains(p.Message, why) != tt.why {
+				t.Error(p.Message)
+			}
+		})
+	}
+}
+
 func TestStopsWhenTheRemoteIsAhead(t *testing.T) {
 	f := newFixture(t, "", nil)
 	other := testgit.Clone(t, f.host)

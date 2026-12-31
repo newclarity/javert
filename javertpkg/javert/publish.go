@@ -105,6 +105,9 @@ func follow(ctx context.Context, desk *publish.Desk, p publish.Publication) publ
 // show prints what the user has to agree to, and returns what a yes means.
 func show(args Args, q *publish.Question) (agreed publish.Confirmation) {
 	w := args.Writer
+	if q.From != "" {
+		w.Printf("\nThis publishes from your branch %s to %s.\n", q.From, q.To)
+	}
 	if len(q.Pages) > 0 {
 		w.Printf("\nThese pages may be live, and would disappear:\n")
 	}

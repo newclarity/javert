@@ -71,6 +71,9 @@ type Confirmation struct {
 type Question struct {
 	Pages   []LostPage
 	Commits []Commit
+	// From is the branch checked out, and To the one that it would go to. They
+	// are "" if they are the same, or if Javert does not push.
+	From, To string
 	// Problems are those that the changes cause.
 	Problems []sitecheck.Problem
 	// Incomplete is why there may be more pages than those, or "".
@@ -135,6 +138,12 @@ type job struct {
 	// the remote, the branch to deploy from, and that one's commit there.
 	repo                                  *repo
 	branch, head, remote, deploy, remoted string
+	// shared is the commit of the branch checked out on the remote, or "" if
+	// that is the deploy branch, or not there.
+	shared string
+	// byWorkflow is true if a workflow says that this is the deploy branch, and
+	// the remote has another default.
+	byWorkflow bool
 	// first is true if the remote has no branches yet, so everything is new.
 	first bool
 	// base is the path of the site's base URL.
@@ -328,7 +337,7 @@ func (j *job) unfit(ctx context.Context, name, state string, dirty bool, left si
 func (j *job) findTarget(ctx context.Context) (err error) {
 	var names []string
 	var every, exists, empty bool
-	var usual, behind string
+	var usual string
 
 	j.remote, err = j.repo.remote(ctx, j.branch)
 	if err != nil {
@@ -358,6 +367,7 @@ func (j *job) findTarget(ctx context.Context) (err error) {
 		if err != nil {
 			goto end
 		}
+		j.byWorkflow = j.deploy != usual
 	}
 	j.remoted, exists, err = j.repo.fetch(ctx, j.remote, j.deploy)
 	if err != nil {
@@ -385,9 +395,9 @@ func (j *job) findTarget(ctx context.Context) (err error) {
 	if err != nil || j.branch == j.deploy {
 		goto end
 	}
-	behind, exists, err = j.repo.fetch(ctx, j.remote, j.branch)
+	j.shared, exists, err = j.repo.fetch(ctx, j.remote, j.branch)
 	if err == nil && exists {
-		err = j.notBehind(ctx, behind, j.branch)
+		err = j.notBehind(ctx, j.shared, j.branch)
 	}
 end:
 	if err != nil {
@@ -506,6 +516,9 @@ func (j *job) ask(ctx context.Context) (err error) {
 	var c = comparison{public: j.path("public"), live: j.path(liveFolder), base: j.base}
 	var known bool
 
+	if j.settings.Deploy == "" && j.branch != j.deploy {
+		j.question.From, j.question.To = j.branch, j.deploy
+	}
 	hugo := localhugo.Source{Hugo: j.site.Hugo, Dir: j.folder("src")}
 	c.after, err = hugo.Pages(ctx)
 	if err != nil {

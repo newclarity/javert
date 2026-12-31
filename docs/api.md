@@ -117,7 +117,17 @@ when a branch is pushed, or else the remote's default branch. If another branch 
 checked out, such as `dev`, the deploy branch moves forward to its last commit. A
 repository that was just made on a Git host has no branches. It gets the one from
 the workflow, or else the one that is checked out, once the user has agreed to all
-the commits.
+the commits. `message` names both branches if they differ. If a workflow's branch
+is not the remote's default, it says why Javert chose it.
+
+**The branch checked out**, if it is another one, is then pushed to the branch of
+the same name on the remote, so that the user's other computers can get it. Its
+commits are in the deploy branch by then, so nothing goes out that is not
+published. If the remote has no such branch, Javert makes none. If this push fails,
+the site is published all the same, and `message` says that the branch was not
+updated. A workflow that runs for that branch, such as for a staging site, runs as
+after any push. With a `deploy` command of the site's own, this is left to the
+command.
 
 **Files left out.** A file that Javert changed, and that was changed outside Javert
 since, is not committed. Neither is one that is ignored, or staged in another

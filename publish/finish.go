@@ -24,7 +24,7 @@ func (j *job) finish(ctx context.Context, at func(Step)) (message string, err er
 		// No step after the build has begun, which is how a client can tell; see
 		// the API document.
 		j.pushed = new(true)
-		message = "There is nothing to publish: the branch " + j.deploy + " on " + j.remote + " has everything already."
+		message = "There is nothing to publish: the branch " + j.deploy + " on " + j.remote + " has everything already." + j.share(ctx)
 		goto end
 	}
 	if j.settings.Check != "" {
@@ -177,7 +177,8 @@ func (j *job) command(ctx context.Context, command string, failed Reason, messag
 	return err
 }
 
-// push moves the deploy branch forward to the commit, and never anything else.
+// push moves the deploy branch forward to the commit, and then the one that is
+// checked out.
 func (j *job) push(ctx context.Context) (message string, err error) {
 	var there string
 	var exists bool
@@ -202,9 +203,52 @@ func (j *job) push(ctx context.Context) (message string, err error) {
 		goto end
 	}
 	message = "Pushed to " + j.deploy + " on " + j.remote + ". The host is now building the site."
+	if j.branch != j.deploy {
+		message = "Published from " + j.branch + " to " + j.deploy + " on " + j.remote + ". The host is now building the site."
+	}
+	if j.byWorkflow {
+		message += " Javert chose " + j.deploy + " because a workflow in .github/workflows deploys from it; publish.branch in javert.yaml can name another branch."
+	}
+	message += j.share(ctx)
 	err = j.follow(ctx)
 end:
 	return message, err
+}
+
+// share moves the branch that is checked out forward on the remote too, so that
+// the user's other computers can get it. The deploy branch has the commit by
+// then, so nothing goes out that is not online. The site is published whether
+// this works or not, so there is no error; the message says how it went.
+//
+// It takes the branch of the same name, as `git push` does, and not the
+// upstream: that of a new branch is often the one that it was made from.
+func (j *job) share(ctx context.Context) (message string) {
+	var err error
+	var text string
+
+	if j.branch == j.deploy || j.shared == j.commit {
+		goto end
+	}
+	if j.shared == "" {
+		message = " Your branch " + j.branch + " is not on " + j.remote + ", so it was not pushed."
+		goto end
+	}
+	j.log.line("Pushing to " + j.branch + " on " + j.remote)
+	_, err = j.repo.network(ctx, PushFailed, "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", j.remote, j.commit+":refs/heads/"+j.branch)
+	if err == nil {
+		message = " Your branch " + j.branch + " is up to date there too."
+		goto end
+	}
+	text = said(err)
+	j.log.line(text)
+	message = " But your branch " + j.branch + " could not be updated there"
+	if containsAny(text, "non-fast-forward", "fetch first") {
+		message += ", because it has got new commits meanwhile. Get them with `git pull`."
+		goto end
+	}
+	message += ". The output says why."
+end:
+	return message
 }
 
 // follow moves the deploy branch on this computer forward too, if the user
