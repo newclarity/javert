@@ -52,6 +52,7 @@ type Site struct {
 	environment string
 	urls        siteurls.Source
 	history     sitehistory.Source
+	trial       Trial
 }
 
 // Options says what to open.
@@ -68,6 +69,9 @@ type Options struct {
 	// History reads the site's Git history, for Published. Without it, most
 	// answers are unknown.
 	History sitehistory.Source
+	// Trial builds the site to see what an edit breaks, for Propose. Without it,
+	// only the addresses are compared.
+	Trial Trial
 }
 
 // Open opens a site's database, first making it from the site's files if it
@@ -76,7 +80,7 @@ type Options struct {
 func Open(ctx context.Context, opts Options) (s *Site, err error) {
 	var fresh bool
 
-	s = &Site{store: opts.Store, environment: opts.Environment, urls: opts.URLs, history: opts.History}
+	s = &Site{store: opts.Store, environment: opts.Environment, urls: opts.URLs, history: opts.History, trial: opts.Trial}
 	if s.environment == "" {
 		s.environment = hugoconf.Production
 	}

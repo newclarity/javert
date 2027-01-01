@@ -1,51 +1,114 @@
 package localhugo
 
 import (
+	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+
+	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/sitefiles"
 )
 
-// staged says where the copies of the site's content folders are. The zero
-// value is for a site that Hugo reads as it is.
-type staged struct {
-	// mounts are the site's, with the copies in the place of the content.
-	mounts []map[string]any
-	copies []copied
-}
+// edited makes a copy of the site's folder in temp, with the edits in it, and
+// returns a Source for that. A template can read a file by its name, so it is
+// not enough to have Hugo find the edits in the place of the content.
+//
+// The folders around the site are linked, as a config can lead to them, as in
+// ../themes, and Git has its own folder there. Nothing may be written to those.
+func (s Source) edited(temp string, edits []sitefiles.Edit) (copied Source, err error) {
+	var real, to string
+	var entries []fs.DirEntry
 
-// copied is a folder and its copy, both as full names.
-type copied struct {
-	from, to string
-}
-
-// of returns the copy of a folder, or the folder itself if there is none.
-func (s staged) of(dir string) string {
-	i := slices.IndexFunc(s.copies, func(c copied) bool { return c.from == filepath.Clean(dir) })
-	if i >= 0 {
-		dir = s.copies[i].to
+	copied = s
+	real, err = filepath.Abs(string(s.Dir))
+	if err != nil {
+		goto end
 	}
-	return dir
+	real = realName(real)
+	to = filepath.Join(realName(temp), "around", strings.TrimPrefix(real, filepath.VolumeName(real)))
+	err = os.MkdirAll(to, 0o700)
+	if err != nil {
+		goto end
+	}
+	linkAround(real, to)
+	entries, err = os.ReadDir(real)
+	if err != nil {
+		goto end
+	}
+	for _, e := range entries {
+		err = copyEntry(filepath.Join(real, e.Name()), filepath.Join(to, e.Name()))
+		if err != nil {
+			goto end
+		}
+	}
+	err = makeEdits(to, edits)
+	copied.Dir = dt.DirPath(to)
+end:
+	if err != nil {
+		err = NewErr(ErrStaging, err)
+	}
+	return copied, err
 }
 
-// original returns the site's own file for one in a copy.
-func (s staged) original(file string) string {
-	for _, c := range s.copies {
-		for _, dir := range []string{c.to, realName(c.to)} {
-			rel, inside := strings.CutPrefix(file, dir+string(os.PathSeparator))
-			if inside {
-				return filepath.Join(c.from, rel)
+// linkAround links what is beside the site, and beside each folder above it.
+// What cannot be listed or linked is left out; if the site needs it, Hugo says
+// that it is missing.
+func linkAround(from, to string) {
+	for filepath.Dir(from) != from {
+		name := filepath.Base(from)
+		from, to = filepath.Dir(from), filepath.Dir(to)
+		entries, err := os.ReadDir(from)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.Name() == name {
+				continue
+			}
+			err = os.Symlink(filepath.Join(from, e.Name()), filepath.Join(to, e.Name()))
+			if err != nil {
+				break
 			}
 		}
 	}
-	return file
+}
+
+// linked are folders that Hugo makes or that other tools read, which can be very
+// large. Hugo's functions for files do not see through a link, so all others
+// must really be there.
+var linked = []string{"node_modules", "public", "resources"}
+
+// copyEntry copies or links something at the top of the site.
+func copyEntry(from, to string) (err error) {
+	var info fs.FileInfo
+	var done bool
+	var name = filepath.Base(from)
+
+	info, err = os.Stat(from)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// It is a link to nothing.
+		err = nil
+	case err != nil:
+	case info.Mode().IsRegular():
+		err = copyFile(from, to)
+	case !info.IsDir():
+		// Hugo reads no such thing.
+	case strings.HasPrefix(name, ".") || slices.Contains(linked, name):
+		err = os.Symlink(from, to)
+	default:
+		done, err = clone(realName(from), to)
+		if err == nil && !done {
+			err = copyFolder(realName(from), to)
+		}
+	}
+	return err
 }
 
 // realName returns a name without symbolic links. The system's folder for
@@ -56,44 +119,6 @@ func realName(name string) string {
 		real = name
 	}
 	return real
-}
-
-// stage copies the site's content folders to temp and makes the edits there.
-func (s Source) stage(temp string, mounts []map[string]any, edits []sitefiles.Edit) (copies staged, err error) {
-	for i, mount := range mounts {
-		source, _ := mount["source"].(string)
-		target, _ := mount["target"].(string)
-		target = path.Clean(filepath.ToSlash(target))
-		isContent := target == contentTarget || strings.HasPrefix(target, contentTarget+"/")
-		changed := map[string]any{}
-		for name, value := range mount {
-			changed[name] = value
-		}
-		copies.mounts = append(copies.mounts, changed)
-		// A folder outside the site is not the site's own, so no edit is in it.
-		if !isContent || !sitefiles.Path(path.Clean(filepath.ToSlash(source))).Valid() {
-			continue
-		}
-		c := copied{from: filepath.Join(string(s.Dir), source), to: filepath.Join(temp, "content"+strconv.Itoa(i))}
-		if !isDir(c.from) {
-			continue
-		}
-		err = copyFolder(c.from, c.to)
-		if err != nil {
-			goto end
-		}
-		err = editFolder(c.to, path.Clean(filepath.ToSlash(source)), edits)
-		if err != nil {
-			goto end
-		}
-		changed["source"] = c.to
-		copies.copies = append(copies.copies, c)
-	}
-end:
-	if err != nil {
-		err = NewErr(ErrStaging, err)
-	}
-	return copies, err
 }
 
 // copyFolder copies the plain files in a folder. Hugo reads no others there.
@@ -117,8 +142,10 @@ func copyFolder(from, to string) error {
 	})
 }
 
+// copyFile copies a file and its time, which Hugo can take for a page's date.
 func copyFile(from, to string) (err error) {
 	var in, out *os.File
+	var info fs.FileInfo
 
 	in, err = os.Open(from)
 	if err != nil {
@@ -129,31 +156,82 @@ func copyFile(from, to string) (err error) {
 		_, err = io.Copy(out, in)
 		err = CombineErrs([]error{err, out.Close()})
 	}
+	if err == nil {
+		info, err = in.Stat()
+	}
+	if err == nil {
+		err = os.Chtimes(to, info.ModTime(), info.ModTime())
+	}
 	err = CombineErrs([]error{err, in.Close()})
 end:
 	return err
 }
 
-// editFolder makes the edits that are in one of the site's folders in its
-// copy.
-func editFolder(to, folder string, edits []sitefiles.Edit) (err error) {
+// makeEdits makes the edits in a copy of the site. A link in the copy can lead
+// to the site itself, so nothing is written through one.
+func makeEdits(dir string, edits []sitefiles.Edit) (err error) {
 	for _, e := range edits {
-		rel, inside := strings.CutPrefix(string(e.Path), folder+"/")
-		if !inside {
-			continue
+		name := filepath.Join(dir, filepath.FromSlash(string(e.Path)))
+		if throughLink(dir, name) {
+			err = NewErr(ErrLinked, "path", e.Path)
 		}
-		name := filepath.Join(to, filepath.FromSlash(rel))
-		if !e.After.Exists {
-			err = os.Remove(name)
-		} else {
+		if err == nil && e.After.Exists {
 			err = os.MkdirAll(filepath.Dir(name), 0o700)
-			if err == nil {
-				err = os.WriteFile(name, e.After.Data, 0o600)
-			}
+		}
+		if err == nil {
+			err = os.Remove(name)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		if err == nil && e.After.Exists {
+			err = os.WriteFile(name, e.After.Data, 0o600)
 		}
 		if err != nil {
 			break
 		}
+	}
+	return err
+}
+
+// throughLink reports whether a folder between dir and a file in it is a link.
+func throughLink(dir, name string) (is bool) {
+	for folder := filepath.Dir(name); !is && len(folder) > len(dir); folder = filepath.Dir(folder) {
+		info, err := os.Lstat(folder)
+		is = err == nil && info.Mode()&fs.ModeSymlink != 0
+	}
+	return is
+}
+
+// BuildAfter builds the whole site, as it would be published after some edits,
+// into the folder public. It writes nothing to the site. What Hugo makes of
+// images is kept in the folder work for the next time.
+func (s Source) BuildAfter(ctx context.Context, edits []sitefiles.Edit, public, work dt.DirPath) (err error) {
+	var temp string
+	var copied Source
+	var site config
+	var env []string
+
+	temp, err = os.MkdirTemp("", "javert-hugo-")
+	if err != nil {
+		goto end
+	}
+	copied, err = s.edited(temp, edits)
+	if err != nil {
+		goto end
+	}
+	site, err = copied.readConfig(ctx)
+	if err != nil {
+		goto end
+	}
+	env = []string{"HUGO_RESOURCEDIR=" + filepath.Join(string(work), "resources")}
+	if within(string(copied.Dir), site.CacheDir) || within(string(s.Dir), site.CacheDir) {
+		env = append(env, "HUGO_CACHEDIR="+filepath.Join(string(work), "cache"))
+	}
+	_, err = copied.runWith(ctx, env, "--destination", string(public), "--noBuildLock", "--logLevel", "error")
+end:
+	if temp != "" {
+		err = CombineErrs([]error{err, os.RemoveAll(temp)})
 	}
 	return err
 }

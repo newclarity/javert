@@ -51,6 +51,8 @@ type draft struct {
 	leaving []termKey
 	pages   map[termKey]sitefiles.Path
 	removal bool
+	// lost are the addresses that the user is told nothing will be at.
+	lost []string
 	// settled says that the edit has dealt with addresses already, as an undo
 	// has: everything goes back to what it was.
 	settled  bool

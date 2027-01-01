@@ -37,6 +37,9 @@ type Settings struct {
 	// ExternalLinks says when links to other sites are checked: ExternalDaily,
 	// or "" for only when the user asks.
 	ExternalLinks string `yaml:"external_links"`
+	// TrialBuild is false if a plan should not build the site to see what the
+	// edit breaks, as that takes long for a very large site.
+	TrialBuild *bool `yaml:"trial_build"`
 }
 
 // ExternalDaily has links to other sites checked once a day.

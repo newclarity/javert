@@ -2846,7 +2846,7 @@ components:
       properties:
         code:
           type: string
-          enum: [shared_address, address_gone, text_dropped, files_left, no_term_page, links_left, addresses_unknown, page_may_move, files_changed]
+          enum: [shared_address, address_gone, text_dropped, files_left, no_term_page, links_left, addresses_unknown, page_may_move, files_changed, build_fails, site_problem, not_tried]
           description: |
             - `shared_address`: several pages have an address, and Hugo publishes only
               one of them. No redirect takes its place.
@@ -2860,6 +2860,11 @@ components:
             - `addresses_unknown`: Hugo could not be asked, so links were not changed.
             - `page_may_move`: a key changes that a page's address can depend on, and Hugo could not be asked.
             - `files_changed`: files changed since the edits in the database were begun.
+            - `build_fails`: Hugo cannot build the site after the change.
+            - `site_problem`: a build of the site after the change has a serious problem
+              that it does not have now.
+            - `not_tried`: the change could not be tried out, as when Hugo cannot build
+              the site as it is now.
         message: {type: string}
         path: {type: [string, "null"], description: The file it is about. Null if it is about no single file.}
     Conflicting:

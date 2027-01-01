@@ -2,6 +2,8 @@ package localhugo
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -103,5 +105,91 @@ func TestPagesAfterOnSites(t *testing.T) {
 			wantSamePages(t, got, want)
 			t.Logf("%d pages", len(got))
 		})
+	}
+}
+
+// readingSite is a site whose templates read its files by name, and whose theme
+// is beside it.
+func readingSite(t *testing.T) (dir string) {
+	t.Helper()
+	around := newSite(t, map[string]string{
+		"themes/plain/layouts/all.html": `{{ .Title }}{{ if not (fileExists "content/tags/a/_index.md") }}{{ errorf "no page for a" }}{{ end }}`,
+		"site/hugo.yaml":                "baseURL: https://read.test/\ntheme: plain\nthemesDir: ../themes\nbuild: {buildStats: {enable: true}}\n",
+		"site/static/x.txt":             "x",
+		"site/content/tags/a/_index.md": "---\ntitle: A\n---\n",
+		"site/content/all/_content.gotmpl": `{{ range os.ReadDir "content/tags" }}{{ if .IsDir }}{{ $.AddPage (dict "path" .Name "title" .Name) }}{{ end }}{{ end }}` +
+			`{{ range $name, $x := hugo.Data.made }}{{ $.AddPage (dict "path" $name "title" $name) }}{{ end }}`,
+		"site/data/made.yaml": "one: 1\n",
+	})
+	return filepath.Join(around, "site")
+}
+
+// TestPagesMadeFromFiles checks that the pages which an adapter makes from the
+// site's files follow the edits, whichever way it reads the files.
+func TestPagesMadeFromFiles(t *testing.T) {
+	needHugo(t)
+	dir := readingSite(t)
+	original := tree(t, filepath.Dir(dir))
+	got, err := Source{Dir: dt.DirPath(dir)}.PagesAfter(t.Context(), []sitefiles.Edit{
+		edit("content/tags/a/_index.md", ""), edit("content/tags/b/_index.md", "---\ntitle: B\n---\n"), edit("data/made.yaml", "two: 2\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var urls []string
+	for _, p := range got {
+		if p.MadeFrom == siteurls.Generated {
+			urls = append(urls, p.URL)
+		}
+	}
+	slices.Sort(urls)
+	// The folder of a stays, as a folder can have other files.
+	if want := []string{"/all/a/", "/all/b/", "/all/two/"}; !slices.Equal(urls, want) {
+		t.Errorf("the pages are %q, want %q", urls, want)
+	}
+	if !maps.Equal(tree(t, filepath.Dir(dir)), original) {
+		t.Error("the site has changed")
+	}
+}
+
+func TestBuildAfter(t *testing.T) {
+	needHugo(t)
+	dir := readingSite(t)
+	original := tree(t, filepath.Dir(dir))
+	source := Source{Dir: dt.DirPath(dir)}
+	public, work := t.TempDir(), dt.DirPath(t.TempDir())
+	err := source.BuildAfter(t.Context(), []sitefiles.Edit{edit("content/new.md", "---\ntitle: New\n---\n")}, dt.DirPath(public), work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := tree(t, public)
+	if files[filepath.Join(public, "new", "index.html")] != "New" || files[filepath.Join(public, "x.txt")] != "x" {
+		t.Errorf("Hugo built %q", files)
+	}
+	err = source.BuildAfter(t.Context(), []sitefiles.Edit{edit("content/tags/a/_index.md", "")}, dt.DirPath(t.TempDir()), work)
+	if message := Message(err); !strings.Contains(message, "no page for a") || strings.Contains(message, "around") {
+		t.Errorf("Hugo says %q", message)
+	}
+	if !maps.Equal(tree(t, filepath.Dir(dir)), original) {
+		t.Error("the site has changed")
+	}
+}
+
+// TestNoEditThroughALink checks that an edit cannot reach the site by way of a
+// link that is copied with its folder.
+func TestNoEditThroughALink(t *testing.T) {
+	dir := newSite(t, map[string]string{"elsewhere/a.md": "a", "content/b.md": "b"})
+	err := os.Symlink(filepath.Join(dir, "elsewhere"), filepath.Join(dir, "content", "link"))
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, text := range []string{"", "changed"} {
+		_, err = Source{Dir: dt.DirPath(dir)}.edited(t.TempDir(), []sitefiles.Edit{edit("content/link/a.md", text)})
+		got, readErr := os.ReadFile(filepath.Join(dir, "elsewhere", "a.md"))
+		if readErr != nil || string(got) != "a" {
+			t.Fatalf("the site's file is %q, %v", got, readErr)
+		}
+		if err == nil {
+			t.Logf("%q: the link is not in the copy", text)
+		}
 	}
 }

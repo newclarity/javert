@@ -50,15 +50,22 @@ func (s Source) Pages(ctx context.Context) ([]siteurls.Page, error) {
 }
 
 // PagesAfter is Pages for the site as it would be after some edits. Hugo reads
-// a copy of the content with the edits in it.
+// a copy of the site with the edits in it.
 func (s Source) PagesAfter(ctx context.Context, edits []sitefiles.Edit) (pages []siteurls.Page, err error) {
 	var temp string
+	var source = s
 
 	temp, err = os.MkdirTemp("", "javert-hugo-")
 	if err != nil {
 		goto end
 	}
-	pages, err = s.ask(ctx, temp, edits)
+	if len(edits) > 0 {
+		source, err = s.edited(temp, edits)
+	}
+	if err != nil {
+		goto end
+	}
+	pages, err = source.ask(ctx, temp)
 end:
 	if temp != "" {
 		err = errors.Join(err, os.RemoveAll(temp))
@@ -71,8 +78,7 @@ end:
 }
 
 // ask has Hugo list the pages, with everything it writes in the folder temp.
-func (s Source) ask(ctx context.Context, temp string, edits []sitefiles.Edit) (pages []siteurls.Page, err error) {
-	var copies staged
+func (s Source) ask(ctx context.Context, temp string) (pages []siteurls.Page, err error) {
 	var overlay string
 	var data []byte
 	var site config
@@ -85,17 +91,11 @@ func (s Source) ask(ctx context.Context, temp string, edits []sitefiles.Edit) (p
 	if err != nil {
 		goto end
 	}
-	if len(edits) > 0 {
-		copies, err = s.stage(temp, site.Module.Mounts, edits)
-		if err != nil {
-			goto end
-		}
-	}
-	err = s.writeListPage(ctx, temp, copies)
+	err = s.writeListPage(ctx, temp)
 	if err != nil {
 		goto end
 	}
-	overlay, err = writeOverlay(temp, site, copies)
+	overlay, err = writeOverlay(temp, site)
 	if err != nil {
 		goto end
 	}
@@ -109,7 +109,7 @@ func (s Source) ask(ctx context.Context, temp string, edits []sitefiles.Edit) (p
 	if err != nil {
 		goto end
 	}
-	pages, err = s.readPages(data, site, copies)
+	pages, err = s.readPages(data, site)
 end:
 	return pages, err
 }
@@ -172,12 +172,12 @@ end:
 
 // writeListPage writes the page that the list is on, with the names of the
 // content files for the layout to look up.
-func (s Source) writeListPage(ctx context.Context, temp string, copies staged) (err error) {
+func (s Source) writeListPage(ctx context.Context, temp string) (err error) {
 	var names []string
 	var data []byte
 	var dir = filepath.Join(temp, "module", "content")
 
-	names, err = s.contentNames(ctx, copies)
+	names, err = s.contentNames(ctx)
 	if err != nil {
 		goto end
 	}
@@ -199,7 +199,7 @@ end:
 
 // writeOverlay writes the config file that adds the module and keeps the
 // build out of the site's folder.
-func writeOverlay(temp string, site config, copies staged) (file string, err error) {
+func writeOverlay(temp string, site config) (file string, err error) {
 	var module map[string]any
 	var data []byte
 	var replacements []string
@@ -208,9 +208,6 @@ func writeOverlay(temp string, site config, copies staged) (file string, err err
 	module = map[string]any{
 		"imports":      append(site.Module.Imports, map[string]any{"path": listName}),
 		"replacements": replacements,
-	}
-	if copies.mounts != nil {
-		module["mounts"] = copies.mounts
 	}
 	data, err = json.Marshal(map[string]any{
 		"module": module,
@@ -253,15 +250,23 @@ func isDir(name string) bool {
 
 // run runs Hugo in the site's folder and returns what it prints.
 func (s Source) run(ctx context.Context, args ...string) (out []byte, err error) {
+	return s.runWith(ctx, nil, args...)
+}
+
+// runWith is run with more environment variables. What Hugo says has the names
+// of the site's files from the site's folder.
+func (s Source) runWith(ctx context.Context, env []string, args ...string) (out []byte, err error) {
 	var failed *exec.ExitError
 	var message string
 
 	args = append(args, "--environment", cmp.Or(s.Environment, hugoconf.Production))
 	cmd := exec.CommandContext(ctx, cmp.Or(string(s.Hugo), "hugo"), args...)
 	cmd.Dir = string(s.Dir)
+	cmd.Env = append(os.Environ(), env...)
 	out, err = cmd.Output()
 	if errors.As(err, &failed) {
 		message = strings.TrimSpace(cmp.Or(string(failed.Stderr), string(out)))
+		message = strings.ReplaceAll(message, filepath.Clean(string(s.Dir))+string(os.PathSeparator), "")
 	}
 	if err != nil {
 		err = NewErr(ErrRunning, "message", message, errors.Join(ctx.Err(), err))

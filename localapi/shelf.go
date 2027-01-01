@@ -41,6 +41,15 @@ func LinksFolder(state dt.DirPath, site string) dt.DirPath {
 	return dt.DirPathJoin(dt.DirPathJoin(state, linksDir), dt.PathSegment(site))
 }
 
+// trialsDir is the same for building a site with edits that were not made yet.
+const trialsDir = dt.PathSegment("trials")
+
+// TrialFolder returns the folder that such builds of a site need. The command
+// line uses it too, so that images are made only once.
+func TrialFolder(state dt.DirPath, site string) dt.DirPath {
+	return dt.DirPathJoin(dt.DirPathJoin(state, trialsDir), dt.PathSegment(site))
+}
+
 // thumbnailsDir is the same for the pictures of home pages.
 const thumbnailsDir = dt.PathSegment("thumbnails")
 
@@ -151,6 +160,7 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		listed:   listed,
 		database: func() (dt.Filepath, error) { return s.list.Database(listed) },
 		scrub:    newScrubber(listed.Folder, s.state),
+		trial:    publish.Trial{Hugo: localhugo.Source{Dir: listed.Folder}, Work: TrialFolder(s.state, listed.Name)},
 		previews: preview.NewSite(preview.Args{
 			Hugo: localhugo.Preview{
 				Source: localhugo.Source{Dir: listed.Folder},

@@ -55,6 +55,8 @@ type openSite struct {
 	scrub    scrubber
 	// previews shows pages with edits that are not saved.
 	previews *preview.Site
+	// trial shows what an edit breaks, before it is made.
+	trial publish.Trial
 	// publisher puts the site online.
 	publisher *publish.Desk
 	// outside checks the links to other sites.
@@ -179,7 +181,7 @@ func (s *openSite) open() (err error) {
 		goto end
 	}
 	site, err = engine.Open(s.life, engine.Options{Store: store, Database: database, URLs: s.source(),
-		History: s.git()})
+		History: s.git(), Trial: s.trial})
 	if err != nil {
 		goto end
 	}

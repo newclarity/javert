@@ -77,7 +77,7 @@ end:
 
 // contentNames returns the content files as Hugo's GetPage takes them. Hugo
 // lists no page that has `list: never`, but it finds it by that name.
-func (s Source) contentNames(ctx context.Context, copies staged) (names []string, err error) {
+func (s Source) contentNames(ctx context.Context) (names []string, err error) {
 	var modules []hugoModule
 
 	names = []string{}
@@ -88,7 +88,7 @@ func (s Source) contentNames(ctx context.Context, copies staged) (names []string
 	for _, module := range modules {
 		err = module.eachMount(func(source, target string) (err error) {
 			if target == contentTarget || strings.HasPrefix(target, contentTarget+"/") {
-				names, err = appendNames(names, copies.of(source), strings.TrimPrefix(target, contentTarget))
+				names, err = appendNames(names, source, strings.TrimPrefix(target, contentTarget))
 			}
 			return err
 		})
@@ -103,6 +103,8 @@ end:
 // appendNames adds the content files of a folder, or the one file at source,
 // that Hugo has at target. A mount whose source does not exist is not an error.
 func appendNames(names []string, source, target string) (_ []string, err error) {
+	// The folder itself can be a link.
+	source = realName(source)
 	err = filepath.WalkDir(source, func(name string, e fs.DirEntry, err error) error {
 		var rel string
 
@@ -142,7 +144,7 @@ type listed struct {
 
 // readPages reads what the module published. site has the settings that say
 // which pages Hugo builds.
-func (s Source) readPages(data []byte, site config, copies staged) (pages []siteurls.Page, err error) {
+func (s Source) readPages(data []byte, site config) (pages []siteurls.Page, err error) {
 	var roots []string
 
 	type key struct{ language, path string }
@@ -168,7 +170,7 @@ func (s Source) readPages(data []byte, site config, copies staged) (pages []site
 		seen[key{l.Language, l.Path}] = true
 		page := siteurls.Page{Language: l.Language, Kind: l.Kind, Title: l.Title, Home: l.Home, URL: l.URL,
 			Unbuilt: l.unbuilt(site), Taxonomy: l.Taxonomy, Term: l.Term}
-		page.MadeFrom, page.File = madeFrom(copies.original(l.File), roots)
+		page.MadeFrom, page.File = madeFrom(l.File, roots)
 		pages = append(pages, page)
 	}
 end:

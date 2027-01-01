@@ -89,7 +89,12 @@ address.
 What you change in a site's database with SQL is saved by `javert change
 save-sql`. Another `label` in the table `terms` renames the term.
 
-Javert knows only what Hugo itself uses. If a site also keeps names of terms in
+Before you confirm, Javert also has Hugo build a copy of the site with the change.
+It tells you if the build fails, which addresses would have nothing at them, such
+as those of pages that a content adapter makes, and which pages would link to
+nothing. This takes two full builds; `trial_build` in `javert.yaml` turns it off.
+
+Javert changes only what Hugo itself uses. If a site also keeps names of terms in
 files of its own, such as in `data/`, change those yourself.
 
 [api/v1/openapi.yaml](api/v1/openapi.yaml) describes the requests; the service
@@ -297,6 +302,9 @@ publish_grace: 4h
 # the browser extension works there too
 live_urls:
   - https://www.example.com/
+# A plan builds the whole site twice, without and with the change, to see what
+# breaks. Turn that off if it takes too long
+trial_build: false
 ```
 
 ## Testing

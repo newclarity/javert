@@ -14,7 +14,9 @@ import (
 	"github.com/mikeschinkel/go-dt"
 
 	"github.com/newclarity/javert/engine"
+	"github.com/newclarity/javert/localapi"
 	"github.com/newclarity/javert/pageedit"
+	"github.com/newclarity/javert/publish"
 	"github.com/newclarity/javert/sitefiles"
 	"github.com/newclarity/javert/sitefiles/localdir"
 	"github.com/newclarity/javert/sitehistory/localgit"
@@ -91,7 +93,8 @@ func openUnloaded(args Args, name string) (w *workspace, err error) {
 		goto end
 	}
 	w.Site, err = engine.Open(args.Context, engine.Options{Store: w.store, Database: database, History: w.git,
-		URLs: localhugo.Source{Dir: w.listed.Folder}})
+		URLs:  localhugo.Source{Dir: w.listed.Folder},
+		Trial: publish.Trial{Hugo: localhugo.Source{Dir: w.listed.Folder}, Work: localapi.TrialFolder(folder.Dir(), w.listed.Name)}})
 	w.old = err == nil && info.Size() > 0
 end:
 	if err != nil {

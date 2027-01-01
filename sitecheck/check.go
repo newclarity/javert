@@ -26,6 +26,8 @@ const (
 	Future   = "future"
 	Feeds    = "feeds"
 	Template = "template"
+	// Failed means that Hugo could not build the site at all.
+	Failed = "failed"
 )
 
 // Problem is something wrong with a site.

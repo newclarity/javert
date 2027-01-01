@@ -112,6 +112,6 @@ type Source interface {
 	Stamp(ctx context.Context) (Stamp, error)
 
 	// PagesAfter returns the pages that there would be after some edits of
-	// content files. It writes nothing to the site.
+	// the site's files. It writes nothing to the site.
 	PagesAfter(ctx context.Context, edits []sitefiles.Edit) ([]Page, error)
 }

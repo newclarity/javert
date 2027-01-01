@@ -76,8 +76,9 @@ func (a *addresses) of(key termKey) (p siteurls.Page) {
 // Propose works out an edit. The site's files are looked at first, and loaded
 // again if they changed. The database may not hold unsaved edits.
 //
-// Hugo is asked twice, which takes a while, so others can use the database
-// meanwhile. If the site changes in that time, the error is ErrStale.
+// Hugo is asked twice, and may build the site twice, which takes a while, so
+// others can use the database meanwhile. If the site changes in that time, the
+// error is ErrStale.
 func (s *Site) Propose(ctx context.Context, edit Edit, opts ProposeOptions) (p *Proposal, err error) {
 	return s.propose(ctx, edit, opts, func(*sql.Tx, *Proposal) error { return nil })
 }
@@ -94,6 +95,7 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 	var needed = !opts.NoRedirects
 	var pages, isPages = edit.(EditPages)
 	var onlyPages = isPages && len(pages.RemoveTerms) == 0
+	var trial bool
 
 	if !isUndo {
 		before, hugoErr = s.addressesAfter(ctx, nil)
@@ -173,6 +175,9 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 		if err != nil {
 			goto end
 		}
+		if before != nil && after != nil {
+			d.warnOfLost(before, after, p.Redirects)
+		}
 		p.Warnings = d.warnings
 		p.Files, err = describe(ctx, tx, p.edits)
 		if err != nil {
@@ -182,10 +187,19 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 		if err != nil {
 			goto end
 		}
-		err = keep(tx, p)
+		trial, err = s.wantsTrial(ctx, edit, before, after)
+		if err == nil && !trial {
+			err = keep(tx, p)
+		}
 	end:
 		return err
 	})
+	if err == nil && trial {
+		err = s.tryOut(ctx, d, before, after, p)
+		if err == nil {
+			err = s.keepUnchanged(ctx, p, keep)
+		}
+	}
 	if err != nil {
 		p = nil
 	}
@@ -412,12 +426,12 @@ func (d *draft) readdress(ctx context.Context, before, after *addresses, opts Pr
 			continue
 		}
 		if to == "" {
-			d.warn(WarnAddressGone, "Nothing will be at "+from+".", "")
+			d.gone(from, "Nothing will be at "+from+".", "")
 			continue
 		}
 		moves[key.language] = append(moves[key.language], pagelinks.Move{From: from, To: to})
 		if opts.NoRedirects {
-			d.warn(WarnAddressGone, "Nothing will be at "+from+".", "")
+			d.gone(from, "Nothing will be at "+from+".", "")
 			continue
 		}
 		err = d.addAlias(ctx, heir, from, after.homes[key.language])
@@ -432,7 +446,7 @@ func (d *draft) readdress(ctx context.Context, before, after *addresses, opts Pr
 	}
 	for key, page := range before.terms {
 		if page.URL != "" && after.pages[page.URL] == 0 && !settled[page.URL] {
-			d.warn(WarnAddressGone, "Nothing will be at "+page.URL+", as no page has "+key.slug+" any more.", "")
+			d.gone(page.URL, "Nothing will be at "+page.URL+", as no page has "+key.slug+" any more.", "")
 		}
 	}
 	for key := range after.terms {

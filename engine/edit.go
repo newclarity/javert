@@ -174,6 +174,14 @@ const (
 	// WarnFilesChanged: the files changed since the edits in the database were
 	// begun, and what is new in them was not looked at.
 	WarnFilesChanged = "files_changed"
+	// WarnBuildFails: Hugo cannot build the site after the edit.
+	WarnBuildFails = "build_fails"
+	// WarnSiteProblem: a build of the site after the edit has a serious problem
+	// that it did not have before.
+	WarnSiteProblem = "site_problem"
+	// WarnNotTried: the edit could not be tried out, as when Hugo cannot build
+	// the site as it is now.
+	WarnNotTried = "not_tried"
 )
 
 // ProposeOptions says how to work out an edit.
