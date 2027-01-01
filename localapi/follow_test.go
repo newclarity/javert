@@ -34,9 +34,16 @@ func watch(t *testing.T) (w *watched) {
 	site.loading.Lock()
 	site.outsideWork.every = quickly
 	site.loading.Unlock()
-	p.waitFor("ice", func(r reply) bool { return r.json["urls_error"] != engine.URLsNotAsked })
+	w.hugoAnswered()
 	w.settle()
 	return w
+}
+
+// hugoAnswered waits until Hugo was asked for the URLs, after which the version
+// changes once more. That can take longer than settle waits.
+func (w *watched) hugoAnswered() {
+	w.t.Helper()
+	w.waitFor("ice", func(r reply) bool { return r.json["urls_error"] != engine.URLsNotAsked })
 }
 
 func (w *watched) version() string {
@@ -166,6 +173,7 @@ func TestOwnSavesAreNoChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.hugoAnswered()
 	w.settle()
 	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		if w.version() != w.last {
