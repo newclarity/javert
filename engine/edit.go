@@ -179,6 +179,9 @@ const (
 	// WarnTermListFailed: a place that the settings name as a term list could
 	// not be changed.
 	WarnTermListFailed = "term_list_failed"
+	// WarnAliasPages: Hugo makes a page for each alias, which some hosts take
+	// over the rules in a _redirects file.
+	WarnAliasPages = "alias_pages"
 	// WarnBuildFails: Hugo cannot build the site after the edit.
 	WarnBuildFails = "build_fails"
 	// WarnSiteProblem: a build of the site after the edit has a serious problem

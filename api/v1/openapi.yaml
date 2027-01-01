@@ -2788,7 +2788,7 @@ components:
       required: [id, kind, summary, created, expires, change, files, redirects, warnings]
       properties:
         id: {type: string}
-        kind: {type: string, enum: [rename_term, merge_terms, split_term, remove_term, move_terms, edit_pages, database_edits, undo]}
+        kind: {type: string, enum: [rename_term, merge_terms, split_term, remove_term, move_terms, edit_pages, database_edits, undo, redirects_file]}
         summary: {type: string, description: What the change does. It becomes its message in the history.}
         created: {type: string, format: date-time}
         expires: {type: string, format: date-time}
@@ -2846,7 +2846,7 @@ components:
       properties:
         code:
           type: string
-          enum: [shared_address, address_gone, text_dropped, files_left, no_term_page, links_left, addresses_unknown, page_may_move, files_changed, term_in_data, term_list_failed, build_fails, site_problem, not_tried]
+          enum: [shared_address, address_gone, text_dropped, files_left, no_term_page, links_left, addresses_unknown, page_may_move, files_changed, term_in_data, term_list_failed, alias_pages, build_fails, site_problem, not_tried]
           description: |
             - `shared_address`: several pages have an address, and Hugo publishes only
               one of them. No redirect takes its place.
@@ -2864,6 +2864,8 @@ components:
             - `term_in_data`: a data file still has the slug or name that goes away.
             - `term_list_failed`: a place that `term_lists` in `javert.yaml` names
               was not changed.
+            - `alias_pages`: Hugo makes a page for each alias, which some hosts take
+              over the rules in a `_redirects` file.
             - `site_problem`: a build of the site after the change has a serious problem
               that it does not have now.
             - `not_tried`: the change could not be tried out, as when Hugo cannot build
@@ -3013,13 +3015,13 @@ components:
         state: {type: string, enum: [running, done, failed]}
         step:
           type: string
-          enum: [build, commit, check, push, deploy]
+          enum: [build, before, commit, check, push, deploy]
           description: |
             The last one that began. If `state` is `done` and this is still `build`, there
             was nothing to publish: the branch had everything already.
         reason:
           type: [string, "null"]
-          enum: [build_failed, no_repository, no_remote, no_branch, repository_busy, deploy_branch_unknown, behind, no_identity, sign_in_failed, unreachable, commit_failed, check_failed, push_failed, deploy_failed, changed_meanwhile, stopped, failed, null]
+          enum: [build_failed, no_repository, no_remote, no_branch, repository_busy, deploy_branch_unknown, behind, no_identity, sign_in_failed, unreachable, before_failed, commit_failed, check_failed, push_failed, deploy_failed, changed_meanwhile, stopped, failed, null]
           description: |
             Why it failed.
             - `build_failed`: Hugo cannot build the site.
@@ -3032,8 +3034,8 @@ components:
             - `sign_in_failed`: the Git host refused this computer's sign-in, or has no
               repository that it may see at the address.
             - `unreachable`: the Git host did not answer.
-            - `commit_failed`, `check_failed`, `push_failed`, `deploy_failed`: the
-              command failed, and `output` says why.
+            - `before_failed`, `commit_failed`, `check_failed`, `push_failed`,
+              `deploy_failed`: the command failed, and `output` says why.
             - `changed_meanwhile`: the site changed while it was built.
             - `stopped`: Javert was stopped.
             - `failed`: anything else; Javert's log says what.

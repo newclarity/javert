@@ -364,6 +364,10 @@ func readRedirects(file string) (rules []redirect, err error) {
 		if parseErr == nil && u.Host != "" {
 			from = u.Path
 		}
+		plain, parseErr := url.PathUnescape(from)
+		if parseErr == nil {
+			from = plain
+		}
 		pattern := regexp.QuoteMeta(strings.TrimSuffix(from, "/"))
 		pattern = strings.ReplaceAll(pattern, `\*`, `.*`)
 		pattern = placeholder.ReplaceAllString(pattern, `[^/]+`)

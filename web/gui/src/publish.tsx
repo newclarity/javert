@@ -134,7 +134,7 @@ export function Publish({ site }: { site: string }) {
 }
 
 const STEPS = {
-  build: 'Building the site…', commit: 'Committing the changes…', check: 'Checking the site…', push: 'Sending it to the host…', deploy: 'Deploying…',
+  build: 'Building the site…', before: 'Running the site’s own command…', commit: 'Committing the changes…', check: 'Checking the site…', push: 'Sending it to the host…', deploy: 'Deploying…',
 };
 
 /** Says how it went, or returns null if the service's own message says it all. */

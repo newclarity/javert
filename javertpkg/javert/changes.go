@@ -163,6 +163,12 @@ func SaveDatabaseEdits(args Args, flags ChangeFlags) error {
 	return change(args, flags, func(*workspace) (engine.Edit, error) { return engine.DatabaseEdits{}, nil })
 }
 
+// RedirectsFile has Hugo write the site's redirects to a file for the host, or no
+// longer do so.
+func RedirectsFile(args Args, remove bool, flags ChangeFlags) error {
+	return change(args, flags, func(*workspace) (engine.Edit, error) { return engine.RedirectsFile{Remove: remove}, nil })
+}
+
 // UndoChange takes back a change of the history.
 func UndoChange(args Args, id string, redirect, noRedirect bool, flags ChangeFlags) (err error) {
 	var old = oldURLs{redirect: redirect, noRedirect: noRedirect, yes: flags.Yes}

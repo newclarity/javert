@@ -2,9 +2,12 @@
 It makes a page at each old address in the data file javert/moved.yaml. */ -}}
 {{- $.EnableAllLanguages -}}
 {{- $.AddPage (dict "path" "." "kind" "section" "title" "Moved" "build" (dict "list" "never" "render" "never")) -}}
+{{- /* A host that reads _redirects gets these from there. */ -}}
+{{- $rules := templates.Exists "javert-redirects.html" -}}
 {{- with hugo.Data.javert -}}
   {{- range $i, $moved := .moved -}}
-    {{- if eq $moved.language (lower $.Site.Language.Lang) -}}
+    {{- $forHost := and $rules (not (isset $moved "feed")) -}}
+    {{- if and (eq $moved.language (lower $.Site.Language.Lang)) (not $forHost) -}}
       {{- /* Without the slash in front, Hugo counts from the home of the language. */ -}}
       {{- $.AddPage (dict
         "path" (printf "moved-%d" $i) "title" "Moved" "layout" "javert-moved"

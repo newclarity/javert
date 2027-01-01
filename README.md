@@ -94,6 +94,18 @@ the old address as at the new one, and a redirect for a page. They are added whe
 change first needs them, are shown before you confirm, and belong in Git with the
 rest of the site. When the list gets empty, as by an undo, they are deleted.
 
+Hugo makes a page for each alias, which leads the browser on. Some hosts can answer
+with a real redirect (301) if the site has a file named `_redirects`, such as
+Cloudflare Pages, Netlify and GitLab Pages. `javert site redirects-file` adds a
+content adapter and a layout, both named `javert-redirects`, with which Hugo writes
+that file whenever it builds the site, from all aliases and the list above. Put
+`disableAliases: true` in the Hugo config too, as some hosts take a page that is there
+over a rule. Each address takes two lines, with and without a slash at the end, and a
+host can have a limit; that of Cloudflare Pages is 2,000. `--remove` takes it back.
+It is not for a site with a domain for each language. For another host, `publish.before`
+in `javert.yaml` can name a command that makes what it needs; see
+[docs/api.md](docs/api.md#settings).
+
 What you change in a site's database with SQL is saved by `javert change
 save-sql`. Another `label` in the table `terms` renames the term.
 

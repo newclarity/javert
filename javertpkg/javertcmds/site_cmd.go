@@ -17,7 +17,7 @@ type SiteCmd struct {
 func NewSiteCmd() cliutil.Command {
 	return &SiteCmd{cliutil.NewCmdBase(cliutil.CmdArgs{
 		Name:        "site",
-		Usage:       "site <add|list|remove|check-links>",
+		Usage:       "site <add|list|remove|check-links|redirects-file>",
 		Description: "Say which Hugo sites Javert manages",
 		Order:       2,
 	})}

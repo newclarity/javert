@@ -19,9 +19,12 @@ func TestRedirects(t *testing.T) {
 		"spaced/index.html": to("/caf%C3%A9/"),
 		"café/index.html":   "x",
 		"_redirects": "/rule /new/ 301\n/slash /slash/\n/gone /nothing/\n/all/* /nothing/:splat\n/all2/:x /nothing/\n" +
-			"/new /nothing/\n/out https://y.test/none/\n",
+			"/new /nothing/\n/out https://y.test/none/\n/th%C3%A9 /new/\n",
 	}
 	now := build(t, "https://x.test/", files)
+	if !now.Has("/thé") || !now.Has("/thé/") {
+		t.Error("a rule that is escaped does not count")
+	}
 	check(t, "redirects", redirects(nil, now),
 		"old redirects /a/ It leads in a circle, by way of /b/.", "old redirects /b/ It leads in a circle, by way of /a/.",
 		"old redirects /dead/ It leads to /none/, and nothing is there.", "old redirects /gone/ It leads to /nothing/, and nothing is there.",
@@ -34,8 +37,8 @@ func TestRedirects(t *testing.T) {
 			added++
 		}
 	}
-	// Those that led to /new/, and that address and the rule to it.
-	if added != 5 {
+	// Those that led to /new/, and that address and the rules to it.
+	if added != 6 {
 		t.Errorf("%d are new: %v", added, lines(problems))
 	}
 }

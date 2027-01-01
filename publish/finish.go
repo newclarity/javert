@@ -4,15 +4,26 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/newclarity/javert/hugoconf"
 )
 
 // finish commits, checks and publishes what was prepared. at says which step
 // begins. The message tells the user what happened.
 func (j *job) finish(ctx context.Context, at func(Step)) (message string, err error) {
 	j.commit = j.head
+	if j.settings.Before.Run != "" && (len(j.files) > 0 || j.head != j.remoted) {
+		at(StepBefore)
+		err = j.runBefore(ctx)
+		if err != nil {
+			goto end
+		}
+	}
 	if len(j.files) > 0 {
 		at(StepCommit)
 		err = j.site.Alone(ctx, func() error { return j.makeCommit(ctx) })
@@ -52,6 +63,57 @@ end:
 		refused.Message += ". The changes are committed on this computer, in " + j.branch + ", and go out the next time that the site is published"
 	}
 	return message, err
+}
+
+// runBefore runs the site's own command that comes before the commit, and adds
+// the files that it wrote.
+func (j *job) runBefore(ctx context.Context) (err error) {
+	var names []string
+	var out string
+
+	names, err = j.beforeFiles()
+	if err != nil {
+		goto end
+	}
+	err = j.command(ctx, j.settings.Before.Run, BeforeFailed, "The site's own command in publish.before failed, so nothing was published")
+	if err != nil || len(names) == 0 {
+		goto end
+	}
+	out, err = j.repo.run(ctx, &call{env: []string{"GIT_OPTIONAL_LOCKS=0"}}, append(strings.Fields("status --porcelain -z --no-renames --untracked-files=all --"), names...)...)
+	if err != nil {
+		goto end
+	}
+	for _, line := range zlines(out) {
+		j.files = append(j.files, line[3:])
+	}
+	j.tree, err = j.repo.tree(ctx, j.head, j.files, j.path("index"))
+end:
+	return err
+}
+
+// hugoReads are the files and folders at the top of a site that it is made from.
+var hugoReads = append([]string{"archetypes", "assets", "content", "data", "i18n", "layouts", "static", "themes"}, hugoconf.Names()...)
+
+// beforeFiles returns the files to commit that the command writes, from the
+// root of the repository. The site was built and checked already, so they may not
+// be where Hugo looks.
+func (j *job) beforeFiles() (names []string, err error) {
+	if j.repo == nil || !j.commits() {
+		goto end
+	}
+	for _, file := range j.settings.Before.Commit {
+		name := path.Join(j.repo.prefix, filepath.ToSlash(file))
+		inSite, isInSite := j.repo.inSite(name)
+		first, _, _ := strings.Cut(inSite, "/")
+		if path.IsAbs(file) || !filepath.IsLocal(name) || isInSite && slices.Contains(hugoReads, first) {
+			names = nil
+			err = refuse(BeforeFailed, "publish.before in javert.yaml names "+file+", which has to be in the site's repository, and not in a folder that Hugo reads", nil)
+			break
+		}
+		names = append(names, name)
+	}
+end:
+	return names, err
 }
 
 // about says how many files were left out, and whether the site was checked.

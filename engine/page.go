@@ -33,10 +33,10 @@ const (
 	branchName = "_index"
 )
 
-// isContent goes by the name of a file. Javert's own layout has the extension of
-// one too.
+// isContent goes by the name of a file. Javert's own layouts have the extension
+// of one too.
 func isContent(file sitefiles.Path) bool {
-	return hugoconf.IsContent(string(file)) && path.Base(string(file)) != movedPageName
+	return hugoconf.IsContent(string(file)) && !slices.Contains([]string{movedPageName, hostLayoutName}, path.Base(string(file)))
 }
 
 // isHTML reports whether a file is HTML, which Hugo copies as it is unless it

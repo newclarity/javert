@@ -49,6 +49,9 @@ const ExternalDaily = "daily"
 
 // PublishSettings are for a site that is published in a way of its own.
 type PublishSettings struct {
+	// Before is a command that makes files anew that are not part of the site,
+	// such as a list of redirects for the host.
+	Before BeforeSettings `yaml:"before"`
 	// Check is a command that must succeed before the site is published.
 	Check string `yaml:"check"`
 	// Deploy is a command that publishes the site, in place of a push.
@@ -57,6 +60,15 @@ type PublishSettings struct {
 	Commit *bool `yaml:"commit"`
 	// Branch is the one to push to, if Javert cannot tell.
 	Branch string `yaml:"branch"`
+}
+
+// BeforeSettings are for a command that runs each time that there is something
+// to publish, before the commit.
+type BeforeSettings struct {
+	Run string `yaml:"run"`
+	// Commit lists the files that it writes and that are to be committed too, as
+	// paths from the site's folder. Hugo may not read them.
+	Commit []string `yaml:"commit"`
 }
 
 // Settings returns the site's settings, as they are in the file now.

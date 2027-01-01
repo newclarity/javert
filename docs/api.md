@@ -214,13 +214,24 @@ A site can have these in its `javert.yaml`. All of them can be left out.
 
 ```yaml
 publish:
+  before:               # runs first, each time that there is something to publish
+    run: just redirects
+    commit: [../ops/redirects.tsv]   # what it writes, to be committed too
   check: just check     # must succeed before the site is published
   deploy: just deploy   # publishes the site, in place of the push
   commit: false         # Javert does not commit; what is not committed stays behind
   branch: main          # where to push, if Javert cannot tell or is wrong
 ```
 
-The commands run in the site's folder, after the commit. `JAVERT_PUBLIC` is the
+The command in `before` is for files that are made from the site and are not part
+of it, such as a list of redirects to load into a host. It runs after the user has
+agreed to what would be published, and before the commit. The files under `commit`
+are committed as it leaves them, so nobody should edit them by hand. They are paths
+from the site's folder, in its repository, and not in a folder that Hugo reads, since
+the site was built by then. If the command fails, nothing is published. Undo does not
+change these files; the next publication does.
+
+The commands run in the site's folder, and the others after the commit. `JAVERT_PUBLIC` is the
 folder with the site that Hugo has built. A `deploy` command can succeed without
 having published anything, for example if it only builds again what is on a branch.
 So Javert looks afterwards whether the branch has the commit; `pushed` is false if

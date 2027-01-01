@@ -43,6 +43,7 @@ type Step string
 
 const (
 	StepBuild  Step = "build"
+	StepBefore Step = "before"
 	StepCommit Step = "commit"
 	StepCheck  Step = "check"
 	StepPush   Step = "push"

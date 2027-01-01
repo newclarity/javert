@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -177,7 +178,7 @@ func (f *fixture) online(branch string) string {
 
 func (f *fixture) wantOnline(file, text string) {
 	f.t.Helper()
-	got := f.Git("--git-dir="+f.host, "show", "main:"+f.prefix+file)
+	got := f.Git("--git-dir="+f.host, "show", "main:"+path.Join(f.prefix, file))
 	if got != strings.TrimSpace(text) {
 		f.t.Errorf("%s is online as %q, want %q", file, got, text)
 	}
@@ -904,4 +905,45 @@ func TestPassesOnWarnings(t *testing.T) {
 	if !slices.Equal(got, []string{"true Hugo warns: careful with a.md", "false Hugo warns: careful with b.md"}) {
 		t.Errorf("%q", got)
 	}
+}
+
+func TestCommandBefore(t *testing.T) {
+	f := newFixture(t, "site/", map[string]string{"ops/list.tsv": "old\n"})
+	f.settings = engine.PublishSettings{Before: engine.BeforeSettings{
+		Run:    "find \"$JAVERT_PUBLIC\" -name '*.html' | wc -l | tr -d ' ' > ../ops/list.tsv; echo new > ../ops/new.tsv; echo x > ../ops/other.tsv",
+		Commit: []string{"../ops/list.tsv", "../ops/new.tsv"}}}
+	// Nothing to publish, so it does not run.
+	p := f.succeeds(Confirmation{})
+	if p.Step != StepBuild || f.Git("status", "--porcelain") != "" {
+		t.Errorf("%+v, %s", p, f.Git("status", "--porcelain"))
+	}
+	f.save("content/new.md", "---\ntitle: New\n---\n")
+	p = f.succeeds(Confirmation{})
+	if p.Step != StepPush || !strings.Contains(p.Output, "$ find") {
+		t.Errorf("%+v", p)
+	}
+	f.wantOnline("../ops/new.tsv", "new")
+	if got := f.Git("status", "--porcelain"); got != "?? ops/other.tsv" {
+		t.Errorf("left behind: %q", got)
+	}
+	if got := f.Git("show", "HEAD:ops/list.tsv"); got == "old" || got == "0" {
+		t.Errorf("the list has %q", got)
+	}
+
+	head := f.Git("rev-parse", "HEAD")
+	f.save("content/new.md", "---\ntitle: Newer\n---\n")
+	f.settings.Before.Run = "echo wrong; exit 2"
+	p = f.fails(BeforeFailed, "publish.before failed")
+	if !strings.Contains(p.Output, "wrong") || p.Step != StepBefore || f.Git("rev-parse", "HEAD") != head {
+		t.Errorf("%+v", p)
+	}
+	f.settings.Before.Run = "true"
+	for _, file := range []string{"static/_redirects", "hugo.yaml", "../../outside.txt", "/etc/hosts"} {
+		f.settings.Before.Commit = []string{file}
+		f.fails(BeforeFailed, "not in a folder that Hugo reads")
+	}
+	f.settings.Before.Commit = []string{"tools/list.txt"}
+	f.settings.Before.Run = "mkdir -p tools && echo made > tools/list.txt"
+	f.succeeds(Confirmation{})
+	f.wantOnline("tools/list.txt", "made")
 }

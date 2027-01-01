@@ -1,0 +1,26 @@
+{{- /* Javert wrote this file. It gives hosts that read a file named _redirects every
+old address of the site. The page itself is empty, so Hugo does not publish it. */ -}}
+{{- $rules := slice -}}
+{{- range $site := hugo.Sites -}}
+  {{- range $page := .Pages -}}
+    {{- range .Aliases }}{{ $rules = $rules | append (dict "from" . "to" $page.RelPermalink) }}{{ end -}}
+  {{- end -}}
+  {{- $home := printf "%s%s/" (strings.TrimSuffix "/" (urls.Parse .BaseURL).Path) (cond hugo.IsMultihost "" .LanguagePrefix) -}}
+  {{- with hugo.Data.javert -}}
+    {{- range .moved -}}
+      {{- if and (eq .language (lower $site.Language.Lang)) (not .feed) -}}
+        {{- $rules = $rules | append (dict "from" (printf "%s%s" $home (strings.TrimPrefix "/" .from)) "to" (printf "%s%s" $home (strings.TrimPrefix "/" .to))) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $lines := slice -}}
+{{- range $rules -}}
+  {{- $from := string (urls.Parse (strings.TrimSuffix "/" .from)) -}}
+  {{- $to := string (urls.Parse .to) -}}
+  {{- if $from -}}
+    {{- $lines = $lines | append (printf "%s %s 301" $from $to) -}}
+    {{- if not (path.Ext $from) }}{{ $lines = $lines | append (printf "%s/ %s 301" $from $to) }}{{ end -}}
+  {{- end -}}
+{{- end -}}
+{{- (resources.FromString "_redirects" (printf "%s\n" (delimit (sort (uniq $lines)) "\n"))).Publish -}}

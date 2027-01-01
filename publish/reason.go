@@ -14,6 +14,7 @@ const (
 	NoIdentity          Reason = "no_identity"
 	SignInFailed        Reason = "sign_in_failed"
 	Unreachable         Reason = "unreachable"
+	BeforeFailed        Reason = "before_failed"
 	CommitFailed        Reason = "commit_failed"
 	CheckFailed         Reason = "check_failed"
 	PushFailed          Reason = "push_failed"

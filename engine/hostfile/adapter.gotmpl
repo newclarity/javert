@@ -1,0 +1,4 @@
+{{- /* Javert wrote this file. It makes the page that writes _redirects; see the layout. */ -}}
+{{- $.AddPage (dict "path" "." "kind" "section" "title" "Redirects" "build" (dict "list" "never" "render" "never")) -}}
+{{- $.AddPage (dict "path" "rules" "title" "Redirects" "layout" "javert-redirects" "outputs" (slice "html")
+  "build" (dict "list" "never" "render" "always" "publishResources" true)) -}}

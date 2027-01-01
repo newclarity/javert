@@ -86,7 +86,7 @@ export function isDone(draft: Draft, revision: number): boolean {
 export interface Publication {
   id: string;
   state: 'running' | 'done' | 'failed';
-  step: 'build' | 'commit' | 'check' | 'push' | 'deploy';
+  step: 'build' | 'before' | 'commit' | 'check' | 'push' | 'deploy';
   /** A code, or null if nothing went wrong. message says it in words. */
   reason: string | null;
   message: string;
