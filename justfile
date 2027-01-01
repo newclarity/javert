@@ -95,8 +95,9 @@ test-extension shots="":
     node web/e2e/extension.mjs {{shots}}
 
 # Try the GUI and the extension in a Chrome window of their own, on temporary copies of the given sites, or of the test sites
-try *sites: extension
-    node web/e2e/try.mjs {{sites}}
+try *sites:
+    @out=$({ cd web && npm ci --no-audit --no-fund && npm run build:extension; } 2>&1) || { echo "$out"; exit 1; }
+    @node web/e2e/try.mjs {{sites}}
 
 [private]
 web-packages:

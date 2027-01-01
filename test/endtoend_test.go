@@ -66,7 +66,7 @@ func (p programs) mustRun(t *testing.T, name string, args ...string) (text strin
 	return text
 }
 
-var codePattern = regexp.MustCompile(`Your code is  (\S+)`)
+var codePattern = regexp.MustCompile(`(?m)^    (\S+)$`)
 
 // client pairs anew, as the client forgets its token, and returns what it
 // prints after the first line.

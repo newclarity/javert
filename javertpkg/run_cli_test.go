@@ -118,7 +118,7 @@ func TestServeAndPair(t *testing.T) {
 	}
 	want(t, false, "already running", "serve")
 	code, text := javertRun("pair")
-	if code != 0 || !regexp.MustCompile(`Your code is  \d+-\w{3}-\w{3}-\w{3}\n`).MatchString(text) {
+	if code != 0 || !regexp.MustCompile(`\n\n    \d+-\w{3}-\w{3}-\w{3}\n\n$`).MatchString(text) {
 		t.Errorf("exit %d, %q", code, text)
 	}
 	cancel()

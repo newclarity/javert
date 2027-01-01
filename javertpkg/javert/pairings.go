@@ -18,8 +18,8 @@ func Pair(args Args) (err error) {
 	var info localapi.Info
 	var running bool
 	var code pairing.Code
-	copied := "It could not be copied to the clipboard, so type it.\n"
-	enter := "Type"
+	var bold, plain string
+	say := "Type this pairing code in the Javert extension."
 
 	folder, err := args.Options.Folder()
 	if err != nil {
@@ -42,23 +42,17 @@ func Pair(args Args) (err error) {
 	if err != nil {
 		goto end
 	}
-	switch {
-	case args.Writer.Quiet(), !isTerminal(args.Writer.Writer()):
-		// A script reads this, and the clipboard is the user's.
-		copied = ""
-	case clipboard.Copy(args.Context, code.Text) == nil:
-		copied = "It is on the clipboard, ready to paste.\n"
-		enter = "Paste"
+	// What a script reads is plain, and the clipboard is the user's.
+	if isTerminal(args.Writer.Writer()) && !args.Writer.Quiet() {
+		if os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
+			bold, plain = "\x1b[1m", "\x1b[0m"
+		}
+		if clipboard.Copy(args.Context, code.Text) == nil {
+			say = "Your pairing code is on the clipboard. Paste it in the Javert extension."
+		}
 	}
-	args.Writer.Printf(`Your code is  %s
-%s
-1. In your browser, open the Javert extension.
-2. Choose to pair it with this computer.
-3. %s the code there.
-
-It works once, until %s. Give it to nobody: it lets a browser on this
-computer read and change your sites.
-`, code.Text, copied, enter, code.Expires.Local().Format("15:04"))
+	// The code comes last, where it is seen.
+	args.Writer.Printf("%s\nIt works once, until %s.\n\n    %s%s%s\n\n", say, code.Expires.Local().Format("15:04"), bold, code.Text, plain)
 end:
 	return err
 }

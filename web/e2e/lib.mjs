@@ -87,9 +87,7 @@ export function javert(dir, more = {}) {
     },
     port: 0,
     log: () => readFileSync(log, 'utf8'),
-    code: () => run('pair').match(/Your code is {2}(\S+)/)[1],
-    /** Shows a new code to the user, and copies it to their clipboard if this runs in a terminal. */
-    showCode: () => execFileSync(exe, ['pair'], { env, stdio: ['ignore', 'inherit', 'inherit'] }),
+    code: () => run('pair').match(/^ {4}(\S+)$/m)[1],
     /** What a user sees in a terminal where only the programs in a folder can be found. */
     pairInTerminal: (programs) => execFileSync('/usr/bin/script', ['-q', '/dev/null', exe, 'pair'], { env: { ...env, PATH: programs }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).replaceAll('\r', ''),
     async start() {

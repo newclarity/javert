@@ -338,7 +338,7 @@ and `just test-extension` uses it in a real Chrome. To try everything by hand:
 just try ~/Sites/example.com
 ```
 
-It shows a code to pair with, copies it to the clipboard, and after 3 seconds
+It shows a code to pair with, copies it to the clipboard, and after a key press
 opens a Chrome window with an empty profile, on a copy of the site. The copy
 and the profile are deleted at the end. Publish can be tried too: the copy
 has a Git repository of its own, which pushes only to one in the same temporary

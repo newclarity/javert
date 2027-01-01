@@ -3,10 +3,12 @@
 // copy can only push to a repository in that folder.
 //   node e2e/try.mjs [folder of a Hugo site]...
 // Without a folder it takes copies of the test sites.
+import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { chrome, copySites, javert, makeSite, REPO, sleep, tempFolder } from './lib.mjs';
+import { chrome, copySites, javert, makeSite, REPO, tempFolder } from './lib.mjs';
 import { copySite, gitIn, makeRepository } from './safe-copy.mjs';
 
 const built = join(REPO, 'web/extension/.output/chrome-mv3');
@@ -26,6 +28,34 @@ const end = async () => {
   await j.stop();
   temp.remove();
   process.exit(process.exitCode);
+};
+/** Waits for one key, without Enter. Returns what it sent. */
+const anyKey = async () => {
+  process.stdin.setRawMode(true);
+  const [key] = await once(process.stdin, 'data');
+  process.stdin.setRawMode(false);
+  process.stdin.pause();
+  return key.toString();
+};
+// However this ends, the terminal is as it was.
+process.on('exit', () => process.stdin.isTTY && process.stdin.setRawMode(false));
+
+/** The programs that put text on the clipboard, as in internal/clipboard. */
+const COPY = { darwin: [['pbcopy']], win32: [['clip.exe']] }[process.platform] ?? [['wl-copy'], ['xclip', '-selection', 'clipboard'], ['xsel', '--clipboard', '--input']];
+const copy = (text) => {
+  for (const [program, ...args] of COPY) {
+    const { error, status } = spawnSync(program, args, { input: text, stdio: ['pipe', 'ignore', 'ignore'], timeout: 2000 });
+    if (error?.code !== 'ENOENT') return status === 0;
+  }
+  return false;
+};
+/** Shows a new code last, where it is seen. */
+const showCode = (copied, failed) => {
+  const { isTTY } = process.stdout;
+  const bold = isTTY && !process.env.NO_COLOR && process.env.TERM !== 'dumb';
+  const code = j.code();
+  // Without a terminal nobody is there, and the clipboard is the user's.
+  console.log(`${isTTY && copy(code) ? copied : failed}\n\n    ${bold ? `\x1b[1m${code}\x1b[0m` : code}\n`);
 };
 process.on('SIGINT', end);
 process.on('SIGTERM', end);
@@ -47,23 +77,23 @@ try {
   // This refuses a copy from which anything could reach the real site.
   for (const s of sites) j.run('site', 'add', s.dir, '--name', s.name);
   await j.start();
-  const showCode = () => {
-    console.log();
-    j.showCode();
-    console.log('\nPress Enter for a new code, or Ctrl+C to end.');
-  };
-  console.log(`Copies of ${sites.map((s) => s.name).join(', ')} are in ${join(temp.dir, 'sites')}.`);
-  console.log('Publish is safe to try: each copy pushes only to a repository in the same folder, and Javert does not look at the live site.');
-  showCode();
-  console.log('\nA Chrome window with an empty profile opens in 3 seconds, on the page that asks for the code.');
-  // The window covers the code, so there is time to see it first.
-  await sleep(3000);
+  console.log(`${sites.length === 1 ? 'A copy of 1 site is' : `Copies of ${sites.length} sites are`} in ${join(temp.dir, 'sites')}`);
+  console.log('Publish is safe to try: it can\'t reach your real sites.\n');
+  showCode('Your pairing code is on the clipboard. Paste it in the page that opens.', 'Type this pairing code in the page that opens.');
+  if (process.stdin.isTTY) {
+    console.log('Press any key to open Chrome');
+    // Ctrl+C is a key too now.
+    if ((await anyKey()) === '\x03') await end();
+  }
   if (!ending) {
     browser = await chrome(temp.dir, { headless: false });
     await browser.loadExtension(built);
     browser.gone.then(end);
+    console.log('\nPress Enter for a new code, or Ctrl+C to end.');
+    createInterface({ input: process.stdin })
+      .on('line', () => showCode('Your new pairing code is on the clipboard.', 'Type this pairing code.'))
+      .on('close', () => process.stdin.isTTY && end());
   }
-  createInterface({ input: process.stdin }).on('line', showCode).on('close', () => process.stdin.isTTY && end());
 } catch (e) {
   console.error(e.message);
   process.exitCode = 1;

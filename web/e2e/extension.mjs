@@ -61,16 +61,16 @@ try {
     const programs = join(temp.dir, 'programs');
     const kept = join(temp.dir, 'copied');
     mkdirSync(programs);
-    check('without a program for the clipboard, it says to type the code', /could not be copied[^]*Type the code/.test(j.pairInTerminal(programs)));
+    check('without a program for the clipboard, it says to type the code', /^Type this pairing code/m.test(j.pairInTerminal(programs)));
     const program = (script) => writeFileSync(join(programs, 'pbcopy'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
     program('exit 1');
-    check('and also when that program fails', /could not be copied[^]*Type the code/.test(j.pairInTerminal(programs)));
+    check('and also when that program fails', /^Type this pairing code/m.test(j.pairInTerminal(programs)));
     program(`/bin/cat > '${kept}'`);
     j.code();
     check('a script that asks for a code leaves the clipboard alone', !existsSync(kept));
     const shown = j.pairInTerminal(programs);
     code = readFileSync(kept, 'utf8');
-    check('in a terminal the code is copied, and nothing else', shown.includes(`Your code is  ${code}\nIt is on the clipboard`) && shown.includes('Paste the code'), shown.split('\n')[1]);
+    check('in a terminal the code is copied, and nothing else', /^Your pairing code is on the clipboard/m.test(shown) && shown.replaceAll(/\x1b\[\d*m/g, '').endsWith(`\n\n    ${code}\n\n`), shown.split('\n')[0]);
   }
   await pairPage.run('(() => { const i = document.querySelector(".code"); i.focus(); i.select(); })()');
   // This enters text all at once, as pasting does.
