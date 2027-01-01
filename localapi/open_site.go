@@ -19,6 +19,7 @@ import (
 	"github.com/newclarity/javert/sitehistory/localgit"
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/sitequery"
+	"github.com/newclarity/javert/siteurls"
 	"github.com/newclarity/javert/siteurls/localhugo"
 	"github.com/newclarity/javert/thumbnail"
 )
@@ -65,6 +66,15 @@ type openSite struct {
 	hugo chan struct{}
 
 	gitCache localgit.Cache
+	modules  localhugo.ModuleCache
+
+	// asked is when a client last asked for the site, in Unix nanoseconds.
+	asked atomic.Int64
+	// changes counts what this service did to the site's database. It starts
+	// at the time, so that it goes on from where the last service was.
+	changes atomic.Int64
+	// outsideWork is for noticing changes of the files.
+	outsideWork follower
 
 	// life ends when the site is closed.
 	life context.Context
@@ -107,11 +117,16 @@ func (s *openSite) wake(tasks *sync.WaitGroup) {
 // load reads the site's files, first opening the site if need be. Edits in
 // the database that were not saved stay, and then the files are not read.
 func (s *openSite) load() (err error) {
+	var stamp siteurls.Stamp
+
 	s.loading.Lock()
 	defer s.loading.Unlock()
 	s.mu.Lock()
 	closed, site := s.closed, s.engine
 	s.mu.Unlock()
+	if !closed {
+		stamp = s.beginLoad()
+	}
 	switch {
 	case closed:
 		err = NewErr(ErrSiteClosed)
@@ -121,6 +136,9 @@ func (s *openSite) load() (err error) {
 	default:
 		err = site.Load(s.life, engine.Refuse)
 	}
+	if err == nil {
+		s.outsideWork.loaded = stamp
+	}
 	s.mu.Lock()
 	s.failure = err
 	s.state = Ready
@@ -129,8 +147,9 @@ func (s *openSite) load() (err error) {
 	}
 	site = s.engine
 	s.mu.Unlock()
+	s.changes.Add(1)
 	if site != nil {
-		s.tasks.Go(func() { s.learnURLs(site) })
+		s.tasks.Go(func() { s.learnURLs(site, false) })
 	}
 	if err != nil {
 		s.log.Warn("site not loaded", "site", s.listed.Name, "error", err)
@@ -159,7 +178,7 @@ func (s *openSite) open() (err error) {
 	if err != nil {
 		goto end
 	}
-	site, err = engine.Open(s.life, engine.Options{Store: store, Database: database, URLs: localhugo.Source{Dir: s.listed.Folder},
+	site, err = engine.Open(s.life, engine.Options{Store: store, Database: database, URLs: s.source(),
 		History: s.git()})
 	if err != nil {
 		goto end
@@ -181,7 +200,8 @@ end:
 }
 
 // learnURLs asks Hugo for the URLs of the site's terms, unless they are known.
-func (s *openSite) learnURLs(site *engine.Site) {
+// With outdated it asks even then, and they stay until the answer is there.
+func (s *openSite) learnURLs(site *engine.Site, outdated bool) {
 	var err error
 	var known bool
 
@@ -193,11 +213,14 @@ func (s *openSite) learnURLs(site *engine.Site) {
 	case <-s.life.Done():
 		goto end
 	}
+	defer s.changes.Add(1)
 	for range urlTries {
 		known, err = urlsKnown(s.life, site)
-		if err != nil || known {
+		if err != nil || known && !outdated {
 			break
 		}
+		// Should the site be loaded meanwhile, they are unknown.
+		outdated = false
 		err = site.LoadURLs(s.life)
 		if !errors.Is(err, engine.ErrStale) {
 			break
@@ -236,7 +259,7 @@ func (s *openSite) catchUp() {
 	}
 	err = site.DB().QueryRowContext(s.life, `SELECT urls_error FROM site`).Scan(&reason)
 	if err == nil && reason == engine.URLsNotAsked {
-		s.tasks.Go(func() { s.learnURLs(site) })
+		s.tasks.Go(func() { s.learnURLs(site, false) })
 	}
 end:
 }
@@ -256,6 +279,11 @@ func (s *openSite) status() (state State, failure error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.state, s.failure
+}
+
+// source returns what asks Hugo about the site.
+func (s *openSite) source() localhugo.Source {
+	return localhugo.Source{Dir: s.listed.Folder, Modules: &s.modules}
 }
 
 // git returns what knows the Git repository of the site.
@@ -330,7 +358,8 @@ func (s *openSite) write(ctx context.Context, do func(ctx context.Context, site 
 		// Whatever kept the site from loading before is settled.
 		s.failure = nil
 		s.mu.Unlock()
-		s.tasks.Go(func() { s.learnURLs(site) })
+		s.changes.Add(1)
+		s.tasks.Go(func() { s.learnURLs(site, false) })
 	}
 end:
 	return s.asProblem(err)

@@ -335,12 +335,10 @@ end:
 
 // fingerprint identifies everything that an edit is worked out from: the
 // site's content, Hugo config and settings as the files are now, and unsaved
-// edits in the database. revision is that of the content alone.
+// edits in the database. revision leaves the edits out.
 func (s *Site) fingerprint(ctx context.Context, tx *sql.Tx) (seen string, revision Revision, err error) {
 	var l *loader
 	var settings Settings
-	var files []sitefiles.Path
-	var c sitefiles.Content
 	var plan *Plan
 	var sum = sha256.New()
 
@@ -358,19 +356,12 @@ func (s *Site) fingerprint(ctx context.Context, tx *sql.Tx) (seen string, revisi
 	if err != nil {
 		goto end
 	}
-	revision = l.revision()
-	sum.Write([]byte(revision))
-	files, err = hugoconf.Files(ctx, s.store, s.environment)
+	err = l.countRules(ctx, s.environment)
 	if err != nil {
 		goto end
 	}
-	for _, file := range append(files, SettingsFile) {
-		c, err = read(ctx, s.store, file)
-		if err != nil {
-			goto end
-		}
-		sum.Write([]byte("\n" + string(file) + " " + string(c.Version())))
-	}
+	revision = l.revision()
+	sum.Write([]byte(revision))
 	plan, err = makePlan(ctx, s.store, tx)
 	if err != nil {
 		goto end

@@ -5,6 +5,7 @@ package siteurls
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/newclarity/javert/sitefiles"
 )
@@ -77,6 +78,28 @@ type Page struct {
 	Taxonomy, Term string
 }
 
+// Stamp holds the full names of files with a text for each, such as its size and
+// time, that is another one once the file changed.
+type Stamp map[string]string
+
+// Changed returns the files that are not as they are in now, sorted.
+func (s Stamp) Changed(now Stamp) (files []string) {
+	for name, text := range now {
+		was, known := s[name]
+		if !known || was != text {
+			files = append(files, name)
+		}
+	}
+	for name := range s {
+		_, stays := now[name]
+		if !stays {
+			files = append(files, name)
+		}
+	}
+	slices.Sort(files)
+	return files
+}
+
 // Source asks Hugo about one site.
 type Source interface {
 	// Pages returns the pages of the site's files as they are now, those of
@@ -84,10 +107,9 @@ type Source interface {
 	// cannot find out.
 	Pages(ctx context.Context) ([]Page, error)
 
-	// Stamp returns a text that is another one once a file changed that Hugo may
-	// make the pages from, such as its config, a layout or a content file. It
-	// is much faster than Pages.
-	Stamp(ctx context.Context) (string, error)
+	// Stamp says how the files are that Hugo may make the pages from, such as
+	// its config, the layouts and the content. It is much faster than Pages.
+	Stamp(ctx context.Context) (Stamp, error)
 
 	// PagesAfter returns the pages that there would be after some edits of
 	// content files. It writes nothing to the site.

@@ -441,6 +441,41 @@ paths:
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
 
+  /sites/{site}/version:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: getSiteVersion
+      tags: [Sites]
+      summary: Find out whether a site changed
+      description: |
+        The text is another one once the site was loaded or saved, a load failed or was
+        refused, or Hugo said what the URLs are. Ask for the site again then, and for
+        what you show of it. That may turn out to be as it was.
+
+        It is cheap: nothing is read from the site's files, and Hugo is not asked. A
+        site that is asleep stays so.
+
+        The service looks for changes that were made outside Javert only while someone
+        has the site open, and asking this counts as that for a minute. So ask every few
+        seconds for as long as the user sees the site. A change is loaded once the
+        files have been still for a moment. Until then, and while they are loaded, all
+        requests get the site as it was.
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SiteVersion"}
+              example:
+                version: 5d0c6f0d9a4be1c27f83a610
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
   /sites/{site}/load:
     parameters:
       - $ref: "#/components/parameters/site"
@@ -2426,6 +2461,11 @@ components:
               description: |
                 Changes with the picture. Null if there is none. There can be an older one
                 in every state.
+    SiteVersion:
+      type: object
+      required: [version]
+      properties:
+        version: {type: string, description: Compare it only with an earlier one of the same site.}
     Site:
       type: object
       description: Only the required members are there if the site is not ready.
@@ -2437,12 +2477,15 @@ components:
           type: string
           description: |
             Why the last load failed, or empty. If the state is still `ready`, the rest
-            is as it was loaded before.
+            is as it was loaded before. That is also so if a page was changed outside
+            Javert and its front matter cannot be read now. Once the files are mended,
+            they are loaded.
         unsaved_edits:
           type: boolean
           description: |
             Whether the last load was refused because the database has edits that are
-            not in the files yet.
+            not in the files yet. Nothing that changed outside Javert is taken up until
+            they are saved or dropped.
         title: {type: string}
         base_url: {type: string}
         languages:
@@ -2466,7 +2509,7 @@ components:
             each load, which takes a few seconds for a large site; until then they are
             null.
             If the site's files keep changing while Hugo reads them, it is given up
-            until the next load or save.
+            until the next load or save, or the next change of the files.
     Language:
       type: object
       required: [name, default]

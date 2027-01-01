@@ -1,11 +1,15 @@
 package localhugo
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mikeschinkel/go-dt"
+
+	"github.com/newclarity/javert/siteurls"
 )
 
 func TestStamp(t *testing.T) {
@@ -20,11 +24,16 @@ func TestStamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stamp := func() string {
+	cached := Source{Dir: dt.DirPath(dir), Modules: &ModuleCache{}}
+	stamp := func() siteurls.Stamp {
 		t.Helper()
-		stamp, err := Source{Dir: dt.DirPath(dir)}.Stamp(t.Context())
+		stamp, err := cached.Stamp(t.Context())
 		if err != nil {
 			t.Fatal(err)
+		}
+		fresh, err := Source{Dir: dt.DirPath(dir)}.Stamp(t.Context())
+		if err != nil || !maps.Equal(stamp, fresh) {
+			t.Errorf("without the cache it differs: %v, %v", stamp.Changed(fresh), err)
 		}
 		return stamp
 	}
@@ -36,12 +45,12 @@ func TestStamp(t *testing.T) {
 		}
 	}
 	last := stamp()
-	if stamp() != last {
+	if !maps.Equal(stamp(), last) {
 		t.Fatal("the stamp changes by itself")
 	}
-	for _, name := range []string{"public/index.html", "static/a.txt", "themes/other.txt", ".hugo_build.lock"} {
+	for _, name := range []string{"public/index.html", "static/a.txt", "themes/other.txt", ".hugo_build.lock", "content/a.png"} {
 		write(name, "changed")
-		if stamp() != last {
+		if !maps.Equal(stamp(), last) {
 			t.Errorf("%s matters", name)
 		}
 	}
@@ -54,13 +63,13 @@ func TestStamp(t *testing.T) {
 		}
 		write(name, text)
 		now := stamp()
-		if now == last {
-			t.Errorf("a change of %s is not noticed", name)
+		if got := last.Changed(now); name != "hugo.yaml" && (len(got) != 1 || !strings.HasSuffix(got[0], filepath.Base(name))) {
+			t.Errorf("after a change of %s: %v", name, got)
 		}
 		last = now
 	}
 	write("hugo.yaml", "theme: linked\n")
-	if stamp() == last {
+	if len(stamp()) == len(last) {
 		t.Error("it is not noticed that the config is repaired")
 	}
 }

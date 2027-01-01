@@ -37,6 +37,8 @@ type Source struct {
 	Hugo dt.Filepath
 	// Environment is the one to build for, by default production.
 	Environment string
+	// Modules makes Stamp faster from the second time on. It can be nil.
+	Modules *ModuleCache
 }
 
 var _ siteurls.Source = Source{}

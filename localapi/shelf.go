@@ -164,6 +164,8 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		end:   end,
 		state: Asleep,
 	}
+	site.outsideWork.every = followEvery
+	site.changes.Store(time.Now().UnixNano())
 	site.outside = deadlinks.NewChecker(deadlinks.Args{Dir: listed.Folder, Work: LinksFolder(s.state, listed.Name), Logger: s.log, Local: askLocal})
 	site.thumbnail = thumbnail.NewMaker(thumbnail.Args{Dir: listed.Folder, Work: dt.DirPathJoin(dt.DirPathJoin(s.state, thumbnailsDir), dt.PathSegment(listed.Name)),
 		Browser: s.pictureBrowser, Slot: s.picture, Logger: s.log})

@@ -59,6 +59,12 @@ func RootFiles() (names []string) {
 	return names
 }
 
+// Names returns the names that a file or folder with config can have in the
+// root of a site or module, those of Go included.
+func Names() []string {
+	return append(RootFiles(), ConfigDir, "go.mod", "go.sum", "go.work")
+}
+
 // Taxonomy is one way the site groups its pages, in one language. Hugo keeps
 // a set of terms per language, even where the taxonomies are the same.
 type Taxonomy struct {

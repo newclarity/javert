@@ -275,7 +275,7 @@ func (f fakeSource) PagesAfter(context.Context, []sitefiles.Edit) ([]siteurls.Pa
 	return f()
 }
 
-func (f fakeSource) Stamp(context.Context) (string, error) { return "", nil }
+func (f fakeSource) Stamp(context.Context) (siteurls.Stamp, error) { return nil, nil }
 
 func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 	ts := newTestSite(t, oddSite)

@@ -80,7 +80,7 @@ func (answer) Pages(context.Context) ([]siteurls.Page, error) {
 	}, nil
 }
 
-func (answer) Stamp(context.Context) (string, error) { return "", nil }
+func (answer) Stamp(context.Context) (siteurls.Stamp, error) { return nil, nil }
 
 func (a answer) PagesAfter(ctx context.Context, _ []sitefiles.Edit) ([]siteurls.Page, error) {
 	return a.Pages(ctx)

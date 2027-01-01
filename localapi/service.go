@@ -268,10 +268,12 @@ func (s *Service) syncSites() {
 	}
 }
 
-// catchUp notices sites that a command changed.
+// catchUp notices sites that a command changed, or anything else that writes to
+// their files.
 func (s *Service) catchUp() {
 	for _, site := range s.shelf.sites() {
 		site.catchUp()
+		site.follow()
 	}
 }
 

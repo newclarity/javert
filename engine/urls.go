@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"strings"
 
 	"github.com/newclarity/javert/siteurls"
@@ -58,7 +59,7 @@ end:
 // askForPages asks Hugo for the pages of the files as they are. It gives up
 // early with ErrStale if the site is no longer the one that was loaded.
 func (s *Site) askForPages(ctx context.Context, loaded Revision) (pages []siteurls.Page, err error) {
-	var before, after string
+	var before, after siteurls.Stamp
 	var now Revision
 
 	if s.urls == nil {
@@ -77,7 +78,7 @@ func (s *Site) askForPages(ctx context.Context, loaded Revision) (pages []siteur
 		if err != nil {
 			goto end
 		}
-		if after == before {
+		if maps.Equal(after, before) {
 			err = askErr
 			goto end
 		}

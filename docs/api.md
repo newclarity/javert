@@ -66,6 +66,24 @@ To check an implementation:
 | Challenge | `Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFy` |
 | Proof | `ICFjXqhTaTxVjxQVOQUv24vJ4trA6xA-3ju_FI54HYI` |
 
+## Changes made outside Javert
+
+The user can change the site's files in another program at any time. To show that,
+ask `GET /sites/{site}/version` every few seconds while the user sees the site,
+and when the window gets the focus. If the text is another one, ask for the site
+again, and for what you show of it.
+
+- The service takes a change up within about seven seconds, once the files have been
+  still for a moment.
+- A page keeps its `id`. One that was deleted gives a `404`. A file that was renamed
+  is a new page.
+- Keep what the user typed. A save sends the `version` of the page that it started
+  from, and is refused if the file is another one now.
+- If `unsaved_edits` is `true`, the database has edits that are not in the files,
+  and nothing is loaded until they are saved or dropped. `load_error` says what
+  else is wrong, such as front matter that cannot be read. The site stays as it was
+  loaded before, and recovers by itself.
+
 ## Previews
 
 `PUT /sites/{site}/pages/{id}/draft` shows a page with edits that are not saved.

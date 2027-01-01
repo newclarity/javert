@@ -63,6 +63,7 @@ func (s *Service) routeList() []route {
 		{method: http.MethodPatch, path: "/display", answer: s.changeDisplay},
 		{method: http.MethodGet, path: "/sites/{site}", answer: s.showSite},
 		{method: http.MethodGet, path: "/sites/{site}/thumbnail", answer: s.getThumbnail},
+		{method: http.MethodGet, path: "/sites/{site}/version", answer: s.showVersion},
 		{method: http.MethodPost, path: "/sites/{site}/load", answer: s.loadSite},
 		{method: http.MethodGet, path: "/sites/{site}/pages", answer: s.listPages, parameters: slices.Concat(windowParams,
 			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramIsPost, paramWords})},
@@ -247,9 +248,13 @@ func (s *Service) newGUICode(c *call) (result any, err error) {
 }
 
 // site returns the site that the path names, if it is in the list right now.
-func (s *Service) site(c *call) (*openSite, error) {
+func (s *Service) site(c *call) (site *openSite, err error) {
 	s.syncSites()
-	return s.shelf.find(c.PathValue("site"))
+	site, err = s.shelf.find(c.PathValue("site"))
+	if err == nil {
+		site.asked.Store(time.Now().UnixNano())
+	}
+	return site, err
 }
 
 // siteItem is a site in the list.

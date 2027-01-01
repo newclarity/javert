@@ -87,6 +87,10 @@ func (s *Site) rebuild(ctx context.Context, tx *sql.Tx) (err error) {
 	if err != nil {
 		goto end
 	}
+	err = l.countRules(ctx, s.environment)
+	if err != nil {
+		goto end
+	}
 	warnings, err = json.Marshal(append([]string{}, l.config.Warnings...))
 	if err != nil {
 		goto end
@@ -443,7 +447,28 @@ end:
 	return files, err
 }
 
-// revision identifies the content of every file loaded.
+// countRules counts the Hugo config and Javert's settings for the revision, as
+// they say how the files are loaded.
+func (l *loader) countRules(ctx context.Context, environment string) (err error) {
+	var files []sitefiles.Path
+	var c sitefiles.Content
+
+	files, err = hugoconf.Files(ctx, l.store, environment)
+	if err != nil {
+		goto end
+	}
+	for _, file := range append(files, SettingsFile) {
+		c, err = read(ctx, l.store, file)
+		if err != nil {
+			goto end
+		}
+		l.versions = append(l.versions, string(c.Version())+" "+string(file))
+	}
+end:
+	return err
+}
+
+// revision identifies the content of every file loaded, and of the config.
 func (l *loader) revision() Revision {
 	slices.SortFunc(l.versions, func(a, b string) int { return cmp.Compare(a, b) })
 	sum := sha256.Sum256([]byte(strings.Join(l.versions, "\n")))

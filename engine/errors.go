@@ -14,6 +14,7 @@ var (
 	ErrNoBase             = errors.New("a save must say which version it started from")
 	ErrStale              = errors.New("the site changed since this edit was started")
 	ErrUnlistedFile       = errors.New("the edit changes a file whose starting version was not given")
+	ErrPageUnreadable     = errors.New("a page was changed and cannot be read now, so the site stays as it was loaded before")
 	ErrUnsavedEdits       = errors.New("the database holds edits that are not saved yet")
 	ErrConflict           = errors.New("both the database and the site's files changed the same thing")
 	ErrEditing            = errors.New("the edit could not be made")
