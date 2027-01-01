@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { chrome, copySites, javert, makeSite, REPO, tempFolder } from './lib.mjs';
+import { chrome, copySites, javert, makeSite, REPO, sleep, tempFolder } from './lib.mjs';
 import { copySite, gitIn, makeRepository } from './safe-copy.mjs';
 
 const built = join(REPO, 'web/extension/.output/chrome-mv3');
@@ -47,14 +47,22 @@ try {
   // This refuses a copy from which anything could reach the real site.
   for (const s of sites) j.run('site', 'add', s.dir, '--name', s.name);
   await j.start();
-  browser = await chrome(temp.dir, { headless: false });
-  await browser.loadExtension(built);
-  browser.gone.then(end);
-  const showCode = () => console.log(`\nThe code to pair with is  ${j.code()}\nPress Enter for a new one, or Ctrl+C to end.`);
+  const showCode = () => {
+    console.log();
+    j.showCode();
+    console.log('\nPress Enter for a new code, or Ctrl+C to end.');
+  };
   console.log(`Copies of ${sites.map((s) => s.name).join(', ')} are in ${join(temp.dir, 'sites')}.`);
   console.log('Publish is safe to try: each copy pushes only to a repository in the same folder, and Javert does not look at the live site.');
-  console.log('A Chrome window with an empty profile is open. Type the code on its Javert page.');
   showCode();
+  console.log('\nA Chrome window with an empty profile opens in 3 seconds, on the page that asks for the code.');
+  // The window covers the code, so there is time to see it first.
+  await sleep(3000);
+  if (!ending) {
+    browser = await chrome(temp.dir, { headless: false });
+    await browser.loadExtension(built);
+    browser.gone.then(end);
+  }
   createInterface({ input: process.stdin }).on('line', showCode).on('close', () => process.stdin.isTTY && end());
 } catch (e) {
   console.error(e.message);

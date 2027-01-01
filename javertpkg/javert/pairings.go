@@ -1,17 +1,25 @@
 package javert
 
 import (
+	"io"
+	"os"
 	"time"
 
+	"golang.org/x/term"
+
+	"github.com/newclarity/javert/internal/clipboard"
 	"github.com/newclarity/javert/localapi"
 	"github.com/newclarity/javert/pairing"
 )
 
-// Pair prints a code for the browser extension.
+// Pair prints a code for the browser extension, and copies it if a person is
+// there to read that.
 func Pair(args Args) (err error) {
 	var info localapi.Info
 	var running bool
 	var code pairing.Code
+	copied := "It could not be copied to the clipboard, so type it.\n"
+	enter := "Type"
 
 	folder, err := args.Options.Folder()
 	if err != nil {
@@ -34,17 +42,30 @@ func Pair(args Args) (err error) {
 	if err != nil {
 		goto end
 	}
+	switch {
+	case args.Writer.Quiet(), !isTerminal(args.Writer.Writer()):
+		// A script reads this, and the clipboard is the user's.
+		copied = ""
+	case clipboard.Copy(args.Context, code.Text) == nil:
+		copied = "It is on the clipboard, ready to paste.\n"
+		enter = "Paste"
+	}
 	args.Writer.Printf(`Your code is  %s
-
+%s
 1. In your browser, open the Javert extension.
 2. Choose to pair it with this computer.
-3. Type the code there.
+3. %s the code there.
 
 It works once, until %s. Give it to nobody: it lets a browser on this
 computer read and change your sites.
-`, code.Text, code.Expires.Local().Format("15:04"))
+`, code.Text, copied, enter, code.Expires.Local().Format("15:04"))
 end:
 	return err
+}
+
+func isTerminal(w io.Writer) bool {
+	file, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
 }
 
 // ListPairings prints the browsers that were paired.

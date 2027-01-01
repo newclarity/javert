@@ -1,7 +1,7 @@
 // Uses the built extension in a real Chrome with a new profile.
 //   node e2e/extension.mjs [folder for screenshots]
 // With JAVERT_TEST_WINDOW=1 the browser has a window, and the popup is tried too.
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { checks, chrome, javert, makeSite, PORTS, REPO, sleep, take, tempFolder, until } from './lib.mjs';
@@ -34,7 +34,7 @@ try {
   const page = (name) => `chrome-extension://${id}/${name}.html`;
 
   const pairPage = await browser.find('page', /pair\.html$/);
-  await pairPage.see('Type the code here');
+  await pairPage.see('Paste the code here');
   check('installing it opens the page to pair', true);
   if (shots) {
     await pairPage.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 640, deviceScaleFactor: 2, mobile: false });
@@ -55,10 +55,29 @@ try {
   await enter(`${place}-AAA-AAA-AAA`);
   await pairPage.see('The code cannot be used');
   check('a wrong code is refused', true);
-  const code = j.code();
-  await enter(` ${code.toLowerCase()} `);
+  let code = j.code();
+  if (process.platform === 'darwin') {
+    // The clipboard is the user's own, so a stand-in takes the code.
+    const programs = join(temp.dir, 'programs');
+    const kept = join(temp.dir, 'copied');
+    mkdirSync(programs);
+    check('without a program for the clipboard, it says to type the code', /could not be copied[^]*Type the code/.test(j.pairInTerminal(programs)));
+    const program = (script) => writeFileSync(join(programs, 'pbcopy'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    program('exit 1');
+    check('and also when that program fails', /could not be copied[^]*Type the code/.test(j.pairInTerminal(programs)));
+    program(`/bin/cat > '${kept}'`);
+    j.code();
+    check('a script that asks for a code leaves the clipboard alone', !existsSync(kept));
+    const shown = j.pairInTerminal(programs);
+    code = readFileSync(kept, 'utf8');
+    check('in a terminal the code is copied, and nothing else', shown.includes(`Your code is  ${code}\nIt is on the clipboard`) && shown.includes('Paste the code'), shown.split('\n')[1]);
+  }
+  await pairPage.run('(() => { const i = document.querySelector(".code"); i.focus(); i.select(); })()');
+  // This enters text all at once, as pasting does.
+  await pairPage.send('Input.insertText', { text: `  ${code.toLowerCase()} \n` });
+  await pairPage.run('document.querySelector("form button").click()');
   await pairPage.see('This browser is paired with Javert');
-  check('the right code pairs, in lower case and with spaces', j.run('pair', 'list').includes(`chrome-extension://${id}`));
+  check('the right code pairs when it is pasted, in lower case and with spaces around it', j.run('pair', 'list').includes(`chrome-extension://${id}`));
   if (shots) await pairPage.screenshot(join(shots, 'paired.png'));
 
   const openGUI = async () => {
@@ -235,7 +254,7 @@ try {
   await pairPage.run('location.reload()');
   await pairPage.see('This browser is paired with Javert');
   await pairPage.run('[...document.querySelectorAll("button")].find((b) => b.innerText === "End this pairing").click()');
-  await pairPage.see('Type the code here');
+  await pairPage.see('Paste the code here');
   check('ending the pairing ends it in Javert too', j.run('pair', 'list').includes('Nothing is paired'));
   const problems = pairPage.problems.filter((p) => !/status of (401|403)|ERR_CONNECTION_REFUSED/.test(p));
   check('nothing went wrong in the pages', problems.length === 0, problems);

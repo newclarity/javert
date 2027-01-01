@@ -165,7 +165,7 @@ try {
 
   // `just try` takes the same way, and must not start with a copy that is refused.
   const tried = spawnSync('node', ['web/e2e/try.mjs', site], { cwd: REPO, encoding: 'utf8', timeout: 60000, env: { ...process.env, JAVERT_TEST_SPOIL: host } });
-  check('just try refuses to start with a copy that has a remote elsewhere', tried.status !== 0 && /is not safe/.test(tried.stderr) && !/code to pair with/.test(tried.stdout), tried.stderr.split('\n')[0].replaceAll(real.dir, '…'));
+  check('just try refuses to start with a copy that has a remote elsewhere', tried.status !== 0 && /is not safe/.test(tried.stderr) && !/Your code is/.test(tried.stdout), tried.stderr.split('\n')[0].replaceAll(real.dir, '…'));
   // A repository that is made for a site which has none.
   const plain = makeSite(join(temp.dir, 'sites/plain'), { 'hugo.yaml': 'title: Plain\n' });
   assertSafe(temp.dir, plain);

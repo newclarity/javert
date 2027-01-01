@@ -23,7 +23,8 @@ was taken. A paired client looks for it by asking each port for a
 ## Pairing
 
 1. The user runs `javert pair`, which shows a code such as `3-K7Q-F9M-2PX`, and
-   types it in the extension. It works for 10 minutes.
+   pastes or types it in the extension. It works for 10 minutes. In a terminal the
+   command also copies the code to the clipboard.
 2. The extension trades it for a token and a secret with `POST /pairings`.
 3. It asks for a [proof](#the-proof), and checks it, **before it first sends the
    token**. It does that again each time it starts.

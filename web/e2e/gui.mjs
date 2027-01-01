@@ -171,8 +171,9 @@ try {
   await tab.see('55 pages');
   check('the first tab is signed in again by itself', asked === 1 && !(await tab.run('document.querySelector(".bar")')));
   off();
-  // What the browser logs when a request is refused with a 401 is expected.
-  const problems = tab.problems.filter((p) => !/status of (401|503)/.test(p));
+  // What the browser logs when a request is refused with a 401 is expected, and
+  // so is a draft that could not be kept while Javert was being restarted.
+  const problems = tab.problems.filter((p) => !/status of (401|503)|ERR_CONNECTION_REFUSED \S+\/draft$/.test(p));
   check('nothing went wrong in the page', problems.length === 0, problems);
   const secrets = [paired.token, paired.secret, code];
   check('the log has no secrets', !secrets.some((s) => j.log().includes(s)));

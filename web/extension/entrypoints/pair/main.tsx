@@ -58,9 +58,9 @@ function Pair() {
           In a terminal, start Javert with <code>javert serve</code>, if it is not running yet.
         </li>
         <li>
-          In another, run <code>javert pair</code>. It shows a code.
+          In another, run <code>javert pair</code>. It shows a code, and copies it to the clipboard if it can.
         </li>
-        <li>Type the code here.</li>
+        <li>Paste the code here, or type it.</li>
       </ol>
       <form
         onSubmit={async (e) => {
