@@ -174,6 +174,11 @@ const (
 	// WarnFilesChanged: the files changed since the edits in the database were
 	// begun, and what is new in them was not looked at.
 	WarnFilesChanged = "files_changed"
+	// WarnTermInData: a data file still has the slug or name that goes away.
+	WarnTermInData = "term_in_data"
+	// WarnTermListFailed: a place that the settings name as a term list could
+	// not be changed.
+	WarnTermListFailed = "term_list_failed"
 	// WarnBuildFails: Hugo cannot build the site after the edit.
 	WarnBuildFails = "build_fails"
 	// WarnSiteProblem: a build of the site after the edit has a serious problem

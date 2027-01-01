@@ -2846,7 +2846,7 @@ components:
       properties:
         code:
           type: string
-          enum: [shared_address, address_gone, text_dropped, files_left, no_term_page, links_left, addresses_unknown, page_may_move, files_changed, build_fails, site_problem, not_tried]
+          enum: [shared_address, address_gone, text_dropped, files_left, no_term_page, links_left, addresses_unknown, page_may_move, files_changed, term_in_data, term_list_failed, build_fails, site_problem, not_tried]
           description: |
             - `shared_address`: several pages have an address, and Hugo publishes only
               one of them. No redirect takes its place.
@@ -2861,6 +2861,9 @@ components:
             - `page_may_move`: a key changes that a page's address can depend on, and Hugo could not be asked.
             - `files_changed`: files changed since the edits in the database were begun.
             - `build_fails`: Hugo cannot build the site after the change.
+            - `term_in_data`: a data file still has the slug or name that goes away.
+            - `term_list_failed`: a place that `term_lists` in `javert.yaml` names
+              was not changed.
             - `site_problem`: a build of the site after the change has a serious problem
               that it does not have now.
             - `not_tried`: the change could not be tried out, as when Hugo cannot build

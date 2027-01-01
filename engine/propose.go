@@ -114,6 +114,10 @@ func (s *Site) propose(ctx context.Context, edit Edit, opts ProposeOptions, keep
 		if err != nil {
 			goto end
 		}
+		err = d.changeData(ctx)
+		if err != nil {
+			goto end
+		}
 		for _, heir := range d.heirs {
 			if heir.slug == "" && !opts.NoRedirects {
 				err = d.taxonomyPage(ctx, heir)

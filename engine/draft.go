@@ -49,6 +49,9 @@ type draft struct {
 	// taxonomy's own page.
 	heirs   map[termKey]termKey
 	leaving []termKey
+	// swaps are the terms that others take the place of, or that get another
+	// name.
+	swaps   []swap
 	pages   map[termKey]sitefiles.Path
 	removal bool
 	// lost are the addresses that the user is told nothing will be at.

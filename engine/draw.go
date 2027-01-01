@@ -45,6 +45,7 @@ func (d *draft) rename(ctx context.Context, old, heir *term, name string) (err e
 		err = d.retitle(ctx, old, name)
 		goto end
 	}
+	d.swapped(old, heir)
 	err = d.replace(ctx, []*term{old}, func(pageRef) []*term { return []*term{heir} })
 	if err != nil {
 		goto end
@@ -60,6 +61,7 @@ func (d *draft) retitle(ctx context.Context, t *term, name string) (err error) {
 	var renamed = &term{id: t.id, termKey: t.termKey, name: name, label: name, page: t.page}
 	var pages []pageRef
 
+	d.swapped(t, renamed)
 	pages, err = d.pagesWith(ctx, []*term{t})
 	if err != nil {
 		goto end
@@ -106,6 +108,9 @@ func (e MergeTerms) draw(ctx context.Context, d *draft) (err error) {
 	err = d.replace(ctx, old, func(pageRef) []*term { return []*term{heir} })
 	if err != nil {
 		goto end
+	}
+	for _, t := range old {
+		d.swapped(t, heir)
 	}
 	err = d.succeed(ctx, heir, old...)
 end:
@@ -164,6 +169,7 @@ func (e SplitTerm) draw(ctx context.Context, d *draft) (err error) {
 	if err != nil {
 		goto end
 	}
+	d.swapped(old[0], all...)
 	if !slices.Contains(all, old[0]) {
 		err = d.succeed(ctx, heir, old...)
 	}
@@ -213,6 +219,7 @@ func (e RemoveTerm) draw(ctx context.Context, d *draft) (err error) {
 		goto end
 	}
 	d.removal = true
+	d.swapped(old[0])
 	d.summary = "Remove " + quoted(old) + " from " + old[0].taxonomy
 	err = d.replace(ctx, old, func(pageRef) []*term { return nil })
 	if err != nil {
@@ -314,6 +321,7 @@ func (e MoveTerms) draw(ctx context.Context, d *draft) (err error) {
 		}
 	}
 	for _, t := range old {
+		d.swapped(t)
 		err = d.succeed(ctx, d.moved(t, to.Name), t)
 		if err != nil {
 			goto end

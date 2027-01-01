@@ -25,6 +25,8 @@ type Settings struct {
 	// DataFiles lists other files to load, in the same form, so that they can
 	// be edited and saved together with the pages.
 	DataFiles []string `yaml:"data_files"`
+	// TermLists are the places in data files that have terms.
+	TermLists []TermList `yaml:"term_lists"`
 	// PublishGrace is how long after a page was first published it can still
 	// be deleted or made a draft, such as 4h or 30m.
 	PublishGrace *Duration `yaml:"publish_grace"`
@@ -83,6 +85,11 @@ func loadSettings(ctx context.Context, store sitefiles.Store) (settings Settings
 	}
 	if err == nil && settings.ExternalLinks != "" && settings.ExternalLinks != ExternalDaily {
 		err = NewErr(ErrInvalidSettings, "external_links", settings.ExternalLinks, "allowed", ExternalDaily)
+	}
+	for _, list := range settings.TermLists {
+		if err == nil {
+			err = list.check()
+		}
 	}
 end:
 	if err != nil {

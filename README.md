@@ -102,8 +102,10 @@ It tells you if the build fails, which addresses would have nothing at them,
 which redirects would lead to nothing or in a circle, and which pages would link to
 nothing. This takes two full builds; `trial_build` in `javert.yaml` turns it off.
 
-Javert changes only what Hugo itself uses. If a site also keeps names of terms in
-files of its own, such as in `data/`, change those yourself.
+A site can also have slugs or names of terms in its own data files. Javert changes
+them where `term_lists` in `javert.yaml` says what is there (see "Settings for one
+site"). In other places of `data/` it only tells you that the old slug or name is
+still there, and in which line, since the same word can mean something else.
 
 [api/v1/openapi.yaml](api/v1/openapi.yaml) describes the requests; the service
 also gives it at `/api/v1/openapi.yaml`. [docs/api.md](docs/api.md) describes how
@@ -303,6 +305,21 @@ ignore:
 # Other files to load, so they can be edited and saved with the pages
 data_files:
   - data/*.yaml
+# Where data files have terms, so that renaming, merging, splitting, moving and
+# removing a term changes them too. A file is YAML or JSON. At `key` is a list, a map
+# with the terms as its keys, or one term; without it, that is the whole file. In
+# `authors.*.topic`, the * stands for each item. Terms are written as `slugs` or
+# `names`. A list is about the site's main language unless it has a `language`
+term_lists:
+  - file: data/topics.yaml
+    key: current
+    taxonomy: topics
+    holds: slugs
+  - file: data/terms.json     # {"topics": {"life-lessons": "Life Lessons"}}
+    key: topics
+    taxonomy: topics
+    holds: slugs
+    values: names             # the values of the map are the names
 # How long after it was first published a page can still be deleted or made a
 # draft; 4h unless it says otherwise here
 publish_grace: 4h

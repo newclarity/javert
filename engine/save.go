@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/newclarity/javert/datafile"
 	"github.com/newclarity/javert/frontmatter"
 	"github.com/newclarity/javert/hugoconf"
 	"github.com/newclarity/javert/sitefiles"
@@ -587,6 +588,14 @@ func (p *planner) undo(ctx context.Context, tx querier, e sitefiles.Edit) (err e
 	now, err = read(ctx, p.store, e.Path)
 	if err != nil {
 		goto end
+	}
+	if !isContent(e.Path) && now.Version() != e.After.Version() && now.Exists && e.Before.Exists && e.After.Exists {
+		// Other lines of it can have changed since.
+		merged, ok := datafile.Merge(e.After.Data, e.Before.Data, now.Data)
+		if ok {
+			p.plan.add(e.Path, []string{WholeFile}, now, sitefiles.FileContent(merged))
+			goto end
+		}
 	}
 	if now.Version() == e.After.Version() || !now.Exists || !e.Before.Exists || !e.After.Exists || !isContent(e.Path) {
 		err = p.wholeFile(ctx, e.Path, e.After, e.Before)
