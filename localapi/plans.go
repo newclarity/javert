@@ -100,6 +100,7 @@ type pageFilter struct {
 	Term     *int64 `json:"term"`
 	Archived *bool  `json:"archived"`
 	Draft    *bool  `json:"draft"`
+	Post     *bool  `json:"is_post"`
 	Words    string `json:"q"`
 }
 
@@ -190,7 +191,7 @@ end:
 // pages returns the ids of the pages that the filter lets through.
 func (f *pageFilter) pages(ctx context.Context, site *engine.Site) (ids []int64, err error) {
 	filter := sitequery.PageFilter{Type: f.Type, Section: f.Section, Kind: f.Kind, Language: f.Language, Term: f.Term,
-		Archived: f.Archived, Draft: f.Draft, Title: f.Words}
+		Archived: f.Archived, Draft: f.Draft, Post: f.Post, Title: f.Words}
 	err = sitequery.Snapshot(ctx, site.DB(), func(q sitequery.Querier) error {
 		list, err := sitequery.Pages(ctx, q, filter, sitequery.Window{Sort: "path", Limit: math.MaxInt32})
 		for _, page := range list.Items {

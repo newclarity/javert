@@ -260,6 +260,8 @@ function launch(dir, { headless = true } = {}) {
       await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
       await tab.send('Page.enable');
       await tab.send('Page.navigate', { url });
+      // Going elsewhere before the page has read its code would lose that.
+      if (/[#&]code=/.test(url)) await tab.until('the page to take its code', "location.href !== 'about:blank' && !/[#&]code=/.test(location.hash)");
       return tab;
     },
     /** Waits for a tab or worker whose URL matches. */

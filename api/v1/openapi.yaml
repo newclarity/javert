@@ -253,14 +253,65 @@ paths:
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
 
+  /display:
+    get:
+      operationId: getDisplay
+      tags: [Sites]
+      summary: Get how the GUI shows things
+      description: The service keeps it, so that it is the same in every browser.
+      responses:
+        "200":
+          description: What the user chose, or else what is usual.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Display"}
+              example: {sites_view: list, active_open: true, archived_open: false}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+    patch:
+      operationId: changeDisplay
+      tags: [Sites]
+      summary: Change how the GUI shows things
+      description: Only what is sent changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                sites_view: {type: string, enum: [list, cards]}
+                active_open: {type: boolean}
+                archived_open: {type: boolean}
+            example: {sites_view: cards}
+      responses:
+        "200":
+          description: All of it, after the change.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Display"}
+              example: {sites_view: list, active_open: true, archived_open: false}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
   /sites:
     get:
       operationId: listSites
       tags: [Sites]
       summary: List the sites
       description: |
-        These are the sites that were added with `javert site add`. The service
-        notices within a second that one was added or removed.
+        These are the sites that were added with `javert site add`, in the user's
+        order. The service notices within a second that one was added or removed.
+
+        An archived site is not loaded, and has no new picture made, until a request
+        for it itself. That does not count a request for its picture.
       parameters:
         - name: thumbnails
           in: query
@@ -284,6 +335,7 @@ paths:
               example:
                 items:
                   - name: example.com
+                    archived: false
                     state: ready
                     title: Example
                     base_url: https://example.com/
@@ -306,6 +358,53 @@ paths:
       summary: Get one site
       responses:
         "200": {$ref: "#/components/responses/Site"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+    patch:
+      operationId: changeSite
+      tags: [Sites]
+      summary: Archive a site, or move it in the list
+      description: |
+        Only what is sent changes, and only for this site: the others keep their
+        order. Nothing changes in the site's folder or online. Archiving puts a site
+        aside in Javert, and has nothing to do with archived pages.
+
+        Sites are added, removed and given another folder on the command line only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                archived: {type: boolean}
+                before:
+                  type: [string, "null"]
+                  minLength: 1
+                  description: |
+                    The name of the site that this one goes ahead of. Null puts it at
+                    the end. Archived sites are in the same order as the others.
+            example: {archived: false, before: example.org}
+      responses:
+        "200":
+          description: The site as the list has it now, without a `thumbnail`.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SiteSummary"}
+              example:
+                name: example.com
+                archived: false
+                state: ready
+                title: Example
+                base_url: https://example.com/
+                posts: 120
+                pages: 4
+                problems: 0
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
@@ -1265,6 +1364,12 @@ paths:
         - name: draft
           in: query
           description: Only drafts, or only pages that are not.
+          schema: {type: boolean}
+        - name: is_post
+          in: query
+          description: |
+            Only posts, or only what counts as a page: what has the type `page` or
+            `pages`. Use it with the `kind` page.
           schema: {type: boolean}
         - name: q
           in: query
@@ -2258,30 +2363,47 @@ components:
         expires: {type: string, format: date-time}
     State:
       type: string
-      enum: [loading, ready, failed]
+      enum: [asleep, loading, ready, failed]
       description: |
+        - `asleep` if the site is archived and nobody opened it since the service
+          started;
         - `loading` until the site is first loaded after the service starts, or after
           it is added;
         - `ready` once it can be used;
         - `failed` if there is no database to use.
+    Display:
+      type: object
+      required: [sites_view, active_open, archived_open]
+      properties:
+        sites_view: {type: string, enum: [list, cards]}
+        active_open: {type: boolean, description: Whether the active sites are unfolded.}
+        archived_open: {type: boolean, description: The same for the archived ones.}
     SiteSummary:
       type: object
-      required: [name, state, title, base_url, posts, pages, problems]
+      required: [name, archived, state, title, base_url, posts, pages, problems]
       properties:
         name: {type: string}
+        archived: {type: boolean, description: Whether the user put the site aside in Javert.}
         state: {$ref: "#/components/schemas/State"}
-        title: {type: [string, "null"], description: Null unless the site is ready.}
+        title:
+          type: [string, "null"]
+          description: |
+            Null unless the site is ready. If it is `asleep`, this is the title that it
+            had when it was archived, if that is known.
         base_url: {type: [string, "null"], description: Null unless the site is ready.}
         posts:
           type: [integer, "null"]
           minimum: 0
           description: |
-            How many regular pages are in a section, without the archived ones. Null
-            unless the site is ready.
+            How many posts there are, without the archived ones. Those are the regular
+            pages, except the ones that count as pages. Null unless the site is ready.
         pages:
           type: [integer, "null"]
           minimum: 0
-          description: The same for regular pages at the top, which are in no section.
+          description: |
+            The same for the regular pages with the type `page` or `pages`. That is the
+            type of files at the top and in a folder named `pages`, unless their front
+            matter has another one.
         problems:
           type: integer
           minimum: 0
@@ -2564,6 +2686,7 @@ components:
                     term: {$ref: "#/components/schemas/Id"}
                     archived: {type: boolean}
                     draft: {type: boolean}
+                    is_post: {type: boolean}
                     q: {type: string}
             set: {type: object, additionalProperties: {}, description: Front matter keys with their new values. Terms and archived have members of their own.}
             unset: {type: array, items: {type: string}, description: Front matter keys to remove.}

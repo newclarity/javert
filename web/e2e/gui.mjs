@@ -51,6 +51,7 @@ try {
   await tab.see('Your sites');
   check('the code signs in', true);
   check('no secret is in the address or a cookie', !(await tab.run('location.href + document.cookie')).includes(code) && (await tab.run('document.cookie')) === '');
+  await tab.until('the sites', 'document.querySelector(".sites li")');
   check('all sites are listed', (await tab.run('document.querySelectorAll(".sites li").length')) === sites.length, sites.map((s) => s.name));
   if (shots) await tab.screenshot(join(shots, 'sites.png'));
 
@@ -172,8 +173,8 @@ try {
   check('the first tab is signed in again by itself', asked === 1 && !(await tab.run('document.querySelector(".bar")')));
   off();
   // What the browser logs when a request is refused with a 401 is expected, and
-  // so is a draft that could not be kept while Javert was being restarted.
-  const problems = tab.problems.filter((p) => !/status of (401|503)|ERR_CONNECTION_REFUSED \S+\/draft$/.test(p));
+  // so is a draft that could not be kept, or was lost, as Javert was restarted.
+  const problems = tab.problems.filter((p) => !/status of (401|503)|(ERR_CONNECTION_REFUSED|status of 404 \(Not Found\)) \S+\/draft$/.test(p));
   check('nothing went wrong in the page', problems.length === 0, problems);
   const secrets = [paired.token, paired.secret, code];
   check('the log has no secrets', !secrets.some((s) => j.log().includes(s)));

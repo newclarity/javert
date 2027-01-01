@@ -56,10 +56,36 @@ async function ask(api: Api, site: string, url: string): Promise<Found | Broken 
   }
 }
 
-/** Asks every site, and those that do not know their URLs yet again for a while. */
+/** Finds the page. Archived sites that sleep are only asked, which wakes them, if no other site has it. */
 export async function find(api: Api, url: string): Promise<Found[]> {
   const { items } = await api.get<List<SiteSummary>>('/sites');
-  let names = items.filter((s) => s.state !== 'failed').map((s) => s.name);
+  const asleep = items.filter((s) => s.state === 'asleep').map((s) => s.name);
+  const awake = items.filter((s) => s.state !== 'failed' && s.state !== 'asleep').map((s) => s.name);
+  let mine: Found[] = [];
+  let why: unknown;
+  try {
+    mine = await findIn(api, url, awake);
+  } catch (e) {
+    if (!(e instanceof ApiError) || (e.code !== 'no_site' && e.code !== 'urls_unknown')) throw e;
+    why = e;
+  }
+  const known = mine.some((f) => f.source.source !== 'unknown' && f.source.source !== 'file');
+  if (known || asleep.length === 0) {
+    if (why) throw why;
+    return mine;
+  }
+  try {
+    const found = await findIn(api, url, asleep);
+    if (!mine.length || found.some((f) => f.source.source === 'page')) return found;
+  } catch (e) {
+    // What is wrong with a site in use matters more than what is not in the archive.
+    if (!mine.length) throw e instanceof ApiError && e.code === 'no_site' ? why : e;
+  }
+  return mine;
+}
+
+/** Asks some sites, and those that do not know their URLs yet again for a while. */
+async function findIn(api: Api, url: string, names: string[]): Promise<Found[]> {
   const found: Found[] = [];
   const broken: Broken[] = [];
   for (let i = 0; i < TRIES && names.length > 0; i++) {

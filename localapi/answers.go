@@ -30,6 +30,7 @@ const (
 	paramTerm      = "term"
 	paramArchived  = "archived"
 	paramDraft     = "draft"
+	paramIsPost    = "is_post"
 	paramWords     = "q"
 	paramSort      = "sort"
 	paramLimit     = "limit"
@@ -57,11 +58,14 @@ func (s *Service) routeList() []route {
 		{method: http.MethodDelete, path: "/pairings/{id}", answer: s.removePairing},
 		{method: http.MethodPost, path: "/pairing-codes", answer: s.newGUICode},
 		{method: http.MethodGet, path: "/sites", parameters: []string{paramThumbnails}, answer: s.listSites},
+		{method: http.MethodPatch, path: "/sites/{site}", answer: s.changeSite},
+		{method: http.MethodGet, path: "/display", answer: s.showDisplay},
+		{method: http.MethodPatch, path: "/display", answer: s.changeDisplay},
 		{method: http.MethodGet, path: "/sites/{site}", answer: s.showSite},
 		{method: http.MethodGet, path: "/sites/{site}/thumbnail", answer: s.getThumbnail},
 		{method: http.MethodPost, path: "/sites/{site}/load", answer: s.loadSite},
 		{method: http.MethodGet, path: "/sites/{site}/pages", answer: s.listPages, parameters: slices.Concat(windowParams,
-			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramWords})},
+			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramIsPost, paramWords})},
 		{method: http.MethodPost, path: "/sites/{site}/pages", answer: s.createPage, maxBody: maxPageBody},
 		{method: http.MethodGet, path: "/sites/{site}/pages/{id}", answer: s.showPage},
 		{method: http.MethodPatch, path: "/sites/{site}/pages/{id}", answer: s.changePage, maxBody: maxPageBody},
@@ -250,12 +254,14 @@ func (s *Service) site(c *call) (*openSite, error) {
 
 // siteItem is a site in the list.
 type siteItem struct {
-	Name  string `json:"name"`
-	State State  `json:"state"`
-	// Title and BaseURL are null until the site is loaded.
+	Name     string `json:"name"`
+	Archived bool   `json:"archived"`
+	State    State  `json:"state"`
+	// Title and BaseURL are null until the site is loaded, but a site that is
+	// asleep still has the title it had.
 	Title   *string `json:"title"`
 	BaseURL *string `json:"base_url"`
-	// Posts and Pages are null too until then. A page at the top is no post.
+	// Posts and Pages are null too until then.
 	Posts *int `json:"posts"`
 	Pages *int `json:"pages"`
 	// Problems is how many things about the site need a look.
@@ -283,7 +289,9 @@ func (s *Service) getThumbnail(c *call) (result any, err error) {
 	var picture []byte
 	var version string
 
-	site, err = s.site(c)
+	// Looking at the picture does not open the site.
+	s.syncSites()
+	site, err = s.shelf.look(c.PathValue("site"))
 	if err != nil {
 		goto end
 	}
@@ -303,7 +311,6 @@ end:
 const pngType = "image/png"
 
 func (s *Service) listSites(c *call) (result any, err error) {
-	var detail siteReply
 	var pictures *bool
 
 	p := parameters{query: c.URL.Query()}
@@ -315,23 +322,16 @@ func (s *Service) listSites(c *call) (result any, err error) {
 	list := itemList[siteItem]{Items: []siteItem{}}
 	s.syncSites()
 	for _, site := range s.shelf.sites() {
-		detail, err = describe(c, site)
+		var item siteItem
+		item, err = summarize(c, site)
 		if err != nil {
 			goto end
 		}
-		item := siteItem{Name: detail.Name, State: detail.State}
-		if detail.SiteDetail != nil {
-			item.Title, item.BaseURL = &detail.Title, &detail.BaseURL
-			item.Problems = len(detail.Warnings) + len(detail.Problems)
-			err = item.count(c, site)
-			if err != nil {
-				goto end
-			}
-		}
-		if detail.LoadError != "" {
-			item.Problems++
-		}
-		if pictures != nil && *pictures {
+		switch {
+		case pictures == nil || !*pictures:
+		case item.Archived:
+			item.Thumbnail = newThumbnailItem(site.thumbnail.Last())
+		default:
 			item.Thumbnail = newThumbnailItem(site.thumbnail.Want())
 		}
 		list.Items = append(list.Items, item)
@@ -341,26 +341,42 @@ end:
 	return result, err
 }
 
-// count counts the site's current pages.
-func (i *siteItem) count(c *call, site *openSite) (err error) {
-	var sections []sitequery.SectionCount
+// summarize returns a site as the list has it, without a picture.
+func summarize(c *call, site *openSite) (item siteItem, err error) {
+	var detail siteReply
 
-	err = site.read(c.Context(), func(q sitequery.Querier) (err error) {
-		sections, err = sitequery.Sections(c.Context(), q)
-		return err
-	})
+	entry := site.entry.Load()
+	detail, err = describe(c, site)
 	if err != nil {
 		goto end
 	}
-	i.Posts, i.Pages = new(0), new(0)
-	for _, section := range sections {
-		if section.Section == "" {
-			*i.Pages += section.CurrentPages
-			continue
-		}
-		*i.Posts += section.CurrentPages
+	item = siteItem{Name: detail.Name, Archived: entry.Archived, State: detail.State}
+	if entry.Title != "" {
+		item.Title = &entry.Title
+	}
+	if detail.SiteDetail != nil {
+		item.Title, item.BaseURL = &detail.Title, &detail.BaseURL
+		item.Problems = len(detail.Warnings) + len(detail.Problems)
+		err = item.count(c, site)
+	}
+	if detail.LoadError != "" {
+		item.Problems++
 	}
 end:
+	return item, err
+}
+
+// count counts the site's current posts and pages.
+func (i *siteItem) count(c *call, site *openSite) (err error) {
+	var count sitequery.PostCount
+
+	err = site.read(c.Context(), func(q sitequery.Querier) (err error) {
+		count, err = sitequery.Posts(c.Context(), q)
+		return err
+	})
+	if err == nil {
+		i.Posts, i.Pages = &count.Posts, &count.Pages
+	}
 	return err
 }
 
@@ -478,6 +494,7 @@ func (s *Service) listPages(c *call) (result any, err error) {
 		Term:     p.id(paramTerm),
 		Archived: p.yesNo(paramArchived),
 		Draft:    p.yesNo(paramDraft),
+		Post:     p.yesNo(paramIsPost),
 		Title:    p.text(paramWords),
 	}
 	window = p.window(defaultPageSort)

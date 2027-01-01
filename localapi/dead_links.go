@@ -143,7 +143,7 @@ func (s *openSite) checkDaily() {
 		if err != nil {
 			wait = time.Minute
 		}
-		if err == nil && settings.ExternalLinks == engine.ExternalDaily && s.outside.Due() {
+		if err == nil && !s.entry.Load().Archived && settings.ExternalLinks == engine.ExternalDaily && s.outside.Due() {
 			s.outside.Start()
 		}
 		select {

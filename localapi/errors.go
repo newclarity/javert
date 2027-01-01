@@ -14,5 +14,6 @@ var (
 	ErrSiteReading = errors.New("the site's files could not be read again")
 	ErrBadToken    = errors.New("the token is missing, or belongs to no pairing")
 	ErrBadOrigin   = errors.New("the request does not come from the origin that was paired")
+	ErrNoName      = errors.New("a name is empty")
 	ErrBadHost     = errors.New("the request names another host")
 )

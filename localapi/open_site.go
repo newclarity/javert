@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/mikeschinkel/go-dt"
 
@@ -31,6 +32,9 @@ const (
 	// Ready means that the site can be used, though the last load may have
 	// failed.
 	Ready State = "ready"
+	// Asleep means that the site is archived and nobody opened it since the
+	// service started, so it was not loaded.
+	Asleep State = "asleep"
 	// Failed means that there is no database to use.
 	Failed State = "failed"
 )
@@ -41,7 +45,11 @@ const urlTries = 5
 
 // openSite is a site in the list, with its database.
 type openSite struct {
-	listed   sitelist.Site
+	listed sitelist.Site
+	// entry is how the list has the site now: it can be archived meanwhile.
+	entry atomic.Pointer[sitelist.Site]
+	// waking loads the site, once.
+	waking   sync.Once
 	database func() (dt.Filepath, error)
 	scrub    scrubber
 	// previews shows pages with edits that are not saved.
@@ -77,6 +85,23 @@ type openSite struct {
 	store  *localdir.Store
 	// failure is why the last load failed, or nil.
 	failure error
+}
+
+// wake loads the site in the background, unless that was done. An archived site
+// sleeps until someone opens it.
+func (s *openSite) wake(tasks *sync.WaitGroup) {
+	s.waking.Do(func() {
+		s.mu.Lock()
+		s.state = Loading
+		s.mu.Unlock()
+		s.tasks.Go(s.checkDaily)
+		tasks.Go(func() {
+			// The site keeps the error, and has logged it.
+			if s.load() == nil {
+				s.log.Info("site loaded", "site", s.listed.Name)
+			}
+		})
+	})
 }
 
 // load reads the site's files, first opening the site if need be. Edits in

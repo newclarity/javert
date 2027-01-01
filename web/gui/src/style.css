@@ -45,6 +45,9 @@ main { max-width: 75rem; margin: 0 auto; padding: 1.25rem; }
 
 .sites-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--ink); }
 .sites-bar h1 { margin: 0; }
+/* It stays in view, as the site can be far down. */
+.sites-bar ~ [role=status] { position: sticky; top: .5rem; z-index: 3; }
+.sites-bar ~ [role=status] .done { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .75rem 0 0; }
 .switch { display: flex; border: 1px solid var(--line); border-radius: 4px; }
 .switch button { border: 0; border-radius: 3px; background: none; padding: .4rem .9rem; font-size: .9rem; }
 .switch button[aria-pressed=true] { background: var(--ink); color: var(--paper); outline: 0; }
@@ -57,11 +60,29 @@ main { max-width: 75rem; margin: 0 auto; padding: 1.25rem; }
 .site-name:focus-visible { outline: 0; }
 .site-name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: inherit; }
 .sites li:hover .site-name { text-decoration: underline; }
+.site-tools { position: relative; display: flex; gap: .4rem; align-items: center; justify-content: end; }
+.site-tools button { padding: .2rem .55rem; font-size: .85rem; }
+.grip { cursor: grab; touch-action: none; user-select: none; }
+.sites-part h2 { margin: 1.25rem 0 0; }
+.sites-part h2 button { border: 0; background: none; padding: .2rem 0; font-weight: 700; }
+.sites-part > p { margin: .25rem 0 .5rem; }
+.sites li.dragged { z-index: 2; pointer-events: none; opacity: .8; background: var(--shade); box-shadow: 0 4px 16px #0004; }
+.sites li.held { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The line that shows where a dragged site goes. */
+.drop-before::before, .drop-after::before { content: ""; position: absolute; z-index: 1; background: var(--accent); border-radius: 2px; }
+.as-list .drop-before::before, .as-list .drop-after::before { left: 0; right: 0; height: 4px; }
+.as-list .drop-before::before { top: -2px; }
+.as-list .drop-after::before { bottom: -2px; }
+.as-cards .drop-before::before, .as-cards .drop-after::before { top: 0; bottom: 0; width: 4px; }
+.as-cards .drop-before::before { left: -.65rem; }
+.as-cards .drop-after::before { right: -.65rem; }
+.sites-part.drop-here { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 4px; }
+.dragging, .dragging * { cursor: grabbing !important; user-select: none; }
 .site-problems { position: relative; display: inline-block; margin-top: .25rem; padding: 0 .5rem; border-radius: 4px; background: var(--warn); color: inherit; font-size: .85rem; }
 .site-counts { font-size: .85rem; }
 .site-picture { aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: var(--shade); color: var(--quiet); display: grid; place-items: center; font-weight: 700; }
 .site-picture img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
-.as-list li { display: grid; grid-template-columns: 7rem minmax(9rem, 1fr) minmax(0, 2fr) 5rem; gap: .5rem 1.25rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.as-list li { display: grid; grid-template-columns: 7rem minmax(9rem, 1fr) minmax(0, 2fr) 5rem auto; gap: .5rem 1.25rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid var(--line); }
 .as-list .site-counts { display: grid; justify-items: end; }
 .as-cards { display: grid; gap: 1rem; margin-top: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
 .as-cards li { display: flex; flex-direction: column; gap: .4rem; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--shade); }
@@ -183,7 +204,8 @@ h3 { font-size: 1rem; }
 
 @media (max-width: 40rem) {
   .as-list li { grid-template-columns: 6rem 1fr; align-items: start; }
-  .as-list .site-picture { grid-row: 1 / span 3; }
+  .as-list .site-picture { grid-row: 1 / span 4; }
+  .as-list .site-tools { justify-content: start; }
   .as-list .site-counts { display: flex; gap: 1rem; }
 }
 

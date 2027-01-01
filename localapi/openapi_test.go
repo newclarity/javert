@@ -566,6 +566,9 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.do("GET", "/sites/ice/thumbnail")
+	p.with("PATCH", "/sites/ice", `{"archived":false}`)
+	p.do("GET", "/display")
+	p.with("PATCH", "/display", `{}`)
 	for _, o := range d.operations() {
 		if !s.answered[o.name()] {
 			t.Errorf("no good reply to %s was checked", o.name())

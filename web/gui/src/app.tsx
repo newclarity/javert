@@ -70,6 +70,8 @@ function SignedOut({ error }: { error?: unknown }) {
   );
 }
 
+const asOption = ({ name }: SiteSummary) => <option key={name} value={name}>{name}</option>;
+
 function Shell() {
   const route = useRoute();
   const [first, name, section = 'pages', id] = route.parts;
@@ -104,11 +106,8 @@ function Shell() {
               }}
             >
               <option value="">Pick a site…</option>
-              {list.map((s) => (
-                <option key={s.name} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
+              {list.filter((s) => !s.archived).map(asOption)}
+              {list.some((s) => s.archived) && <optgroup label="Archived">{list.filter((s) => s.archived).map(asOption)}</optgroup>}
             </select>
           </label>
         )}
@@ -131,7 +130,7 @@ function Shell() {
           }}
         </SiteGate>
       ) : (
-        sites.data && !only && <Sites />
+        sites.data && !only && <Sites changed={sites.again} />
       )}
     </>
   );

@@ -14,6 +14,9 @@ import { api } from './session';
 const LIMIT = 50;
 const SEARCH_DELAY = 200;
 
+/** The kinds that the list shows, with posts and pages apart too. */
+const SHOW: Record<string, string> = { page: KINDS.page!, posts: 'Posts', pages: 'Pages', ...KINDS };
+
 /** The filters, and what each is when the address does not say. */
 const USUAL = { q: '', kind: 'page', type: '', section: '', language: '', term: '', archived: 'false', draft: '', sort: '-date', offset: '0' };
 type Filters = typeof USUAL;
@@ -45,8 +48,10 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
     first.current = false;
   }, [settled]);
 
+  const shown = wanted('kind');
+  const apart = shown === 'posts' || shown === 'pages';
   const filter = {
-    q: wanted('q'), kind: wanted('kind'), type: wanted('type'), section: wanted('section'), language: wanted('language'),
+    q: wanted('q'), kind: apart ? 'page' : shown, is_post: apart ? String(shown === 'posts') : '', type: wanted('type'), section: wanted('section'), language: wanted('language'),
     term: wanted('term'), archived: wanted('archived'), draft: wanted('draft'),
   };
   const pages = useLoad(
@@ -110,7 +115,7 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
             ))}
           </select>
         </label>
-        <Choice label="Show" value={wanted('kind')} set={(kind) => set({ kind })} options={[...Object.entries(KINDS), ['', 'Everything']]} />
+        <Choice label="Show" value={shown} set={(kind) => set({ kind })} options={[...Object.entries(SHOW), ['', 'Everything']]} />
         {isFiltered && (
           <button
             onClick={() => {
@@ -128,7 +133,7 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
         <>
           <div class="row spread">
             <p class="quiet" aria-live="polite">
-              {count(data.total, 'page')}
+              {count(data.total, shown === 'posts' ? 'post' : 'page')}
             </p>
             <a class="button" href={linkTo(['sites', site.name, 'new'])}>New post</a>
           </div>

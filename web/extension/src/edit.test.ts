@@ -42,3 +42,24 @@ test('says what Hugo said, unless another site has the page', async () => {
   expect(asked).toHaveLength(3);
   expect(await find(api({ a: { source: 'page', pages: [page(1)] }, b: 'ERROR' }), 'https://x.test/')).toHaveLength(1);
 });
+
+test('wakes archived sites only if no other has the page', async () => {
+  const asked: string[] = [];
+  const api = (sites: Record<string, [state: string, source: Source['source']]>) =>
+    ({
+      get: async (path: string) => {
+        if (path === '/sites') return { items: Object.entries(sites).map(([name, [state]]) => ({ name, state })) };
+        const name = path.split('/')[2]!;
+        asked.push(name);
+        return { source: sites[name]![1], pages: [page(1)] };
+      },
+    }) as unknown as Api;
+  const sitesOf = async (sites: Parameters<typeof api>[0]) => (await find(api(sites), 'https://x.test/')).map((f) => f.site);
+  expect(await sitesOf({ a: ['ready', 'page'], old: ['asleep', 'page'] })).toEqual(['a']);
+  expect(asked).toEqual(['a']);
+  expect(await sitesOf({ a: ['ready', 'other_site'], old: ['asleep', 'page'] })).toEqual(['old']);
+  expect(await sitesOf({ a: ['ready', 'unknown'], old: ['asleep', 'page'] })).toEqual(['old']);
+  expect(await sitesOf({ a: ['ready', 'unknown'], old: ['asleep', 'unknown'] })).toEqual(['a']);
+  expect(await sitesOf({ old: ['asleep', 'page'] })).toEqual(['old']);
+  await expect(sitesOf({ a: ['ready', 'other_site'], old: ['asleep', 'other_site'] })).rejects.toMatchObject({ code: 'no_site' });
+});

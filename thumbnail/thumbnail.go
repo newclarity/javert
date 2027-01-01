@@ -126,6 +126,21 @@ func (m *Maker) Want() (status Status) {
 	return Status{State: m.state, Version: m.note.Version}
 }
 
+// Last returns what there is, and has nothing made.
+func (m *Maker) Last() (status Status) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.read {
+		m.read = true
+		m.readNote()
+	}
+	status = Status{State: Unavailable, Version: m.note.Version}
+	if status.Version != "" {
+		status.State = Ready
+	}
+	return status
+}
+
 // Picture returns the picture and its version, or fs.ErrNotExist.
 func (m *Maker) Picture() (picture []byte, version string, err error) {
 	m.mu.Lock()

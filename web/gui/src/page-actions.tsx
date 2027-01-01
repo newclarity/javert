@@ -36,7 +36,7 @@ export function PageActions({ site, ticked, clear, total, filter, terms }: PageA
   const nothing = !archived && !draft && !type.trim() && Object.keys(added).length === 0 && remove.length === 0;
   const request = (): PlanRequest => ({
     kind: 'edit_pages',
-    pages: all ? { filter: Object.fromEntries(Object.entries(filter).map(([n, v]) => [n, n === 'term' ? Number(v) : n === 'archived' || n === 'draft' ? v === 'true' : v])) } : { ids: ticked.map((p) => p.id) },
+    pages: all ? { filter: Object.fromEntries(Object.entries(filter).map(([n, v]) => [n, n === 'term' ? Number(v) : n === 'archived' || n === 'draft' || n === 'is_post' ? v === 'true' : v])) } : { ids: ticked.map((p) => p.id) },
     ...((draft === 'true' || type.trim()) && { set: { ...(draft === 'true' && { draft: true }), ...(type.trim() && { type: type.trim() }) } }),
     ...(draft === 'false' && { unset: ['draft'] }),
     ...(archived && { archived: archived === 'true' }),

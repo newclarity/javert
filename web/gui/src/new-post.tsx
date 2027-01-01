@@ -45,7 +45,7 @@ export function NewPost({ site, reload }: { site: Site; reload: () => void }) {
   if (!there) return <main><NotYet what="Making new posts" /></main>;
   return (
     <main class="slim">
-      <h1>New post</h1>
+      <h1>New post or page</h1>
       <form class="stack" onSubmit={create}>
         <label>
           <span>Title</span>

@@ -33,6 +33,24 @@ type Site struct {
 	Name   string     `json:"name"`
 	Folder dt.DirPath `json:"folder"`
 	Added  time.Time  `json:"added"`
+	// Archived puts the site aside in Javert. It says nothing about its pages.
+	Archived bool `json:"archived,omitempty"`
+	// Title is what an archived site was called, as it is not loaded to ask.
+	Title string `json:"title,omitempty"`
+}
+
+// Same reports whether two are one site, which may have been moved or archived.
+func (s Site) Same(other Site) bool {
+	return s.Name == other.Name && s.Folder == other.Folder && s.Added.Equal(other.Added)
+}
+
+// Move says what happens to a site in the list. What is nil stays as it is.
+type Move struct {
+	Archived *bool
+	// Title is kept if the move archives the site.
+	Title string
+	// Before is the site that it goes ahead of, or "" to go to the end.
+	Before *string
 }
 
 // List is the list in one state folder.
@@ -50,7 +68,7 @@ func NewList(folder *userstate.Folder) *List {
 	return &List{folder: folder}
 }
 
-// Sites returns the sites, by name.
+// Sites returns the sites in the user's order.
 func (l *List) Sites() (sites []Site, err error) {
 	var c contents
 
@@ -93,7 +111,6 @@ func (l *List) Add(ctx context.Context, dir dt.DirPath, name string) (site Site,
 			}
 		}
 		c.Sites = append(c.Sites, site)
-		slices.SortFunc(c.Sites, func(a, b Site) int { return strings.Compare(a.Name, b.Name) })
 	end:
 		return err
 	})
@@ -118,6 +135,46 @@ func (l *List) Remove(name string) (site Site, err error) {
 		}
 		site = c.Sites[i]
 		c.Sites = slices.Delete(c.Sites, i, i+1)
+	end:
+		return err
+	})
+	return site, err
+}
+
+// Move changes the place of one site, and whether it is archived. The others
+// keep their order, so moves from two places do not undo each other.
+func (l *List) Move(name string, move Move) (site Site, err error) {
+	var c contents
+
+	err = l.folder.Update(listFile, &c, func() (err error) {
+		var to int
+
+		from := slices.IndexFunc(c.Sites, func(s Site) bool { return s.Name == name })
+		if from < 0 {
+			err = NewErr(ErrNoSite, "name", name)
+			goto end
+		}
+		site = c.Sites[from]
+		if move.Archived != nil && *move.Archived != site.Archived {
+			site.Archived, site.Title = *move.Archived, ""
+			if site.Archived {
+				site.Title = move.Title
+			}
+		}
+		c.Sites[from] = site
+		if move.Before == nil || *move.Before == name {
+			goto end
+		}
+		c.Sites = slices.Delete(c.Sites, from, from+1)
+		to = len(c.Sites)
+		if *move.Before != "" {
+			to = slices.IndexFunc(c.Sites, func(s Site) bool { return s.Name == *move.Before })
+		}
+		if to < 0 {
+			err = NewErr(ErrNoPlace, "before", *move.Before)
+			goto end
+		}
+		c.Sites = slices.Insert(c.Sites, to, site)
 	end:
 		return err
 	})

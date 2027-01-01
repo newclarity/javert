@@ -10,10 +10,12 @@ export interface Part<T> extends List<T> {
   total: number;
 }
 
-export type State = 'loading' | 'ready' | 'failed';
+export type State = 'asleep' | 'loading' | 'ready' | 'failed';
 
 export interface SiteSummary {
   name: string;
+  /** Whether the user put it aside in Javert. That says nothing about its pages. */
+  archived: boolean;
   state: State;
   title: string | null;
   base_url: string | null;
@@ -23,6 +25,13 @@ export interface SiteSummary {
   problems: number;
   /** Only there if it was asked for. */
   thumbnail?: { state: 'making' | 'ready' | 'unavailable'; version: string | null };
+}
+
+/** What the user chose about how the GUI looks. The service keeps it. */
+export interface Display {
+  sites_view: 'list' | 'cards';
+  active_open: boolean;
+  archived_open: boolean;
 }
 
 export interface Taxonomy {

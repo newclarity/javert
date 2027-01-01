@@ -351,6 +351,12 @@ previews them with Hugo. `just test-gui-plans` changes
 topics, tags and many posts at once, and undoes it all. `just test-gui-publish`
 publishes, and `just test-gui-links` lists dead links.
 
+The order of the sites, which ones are archived and how they are shown are in
+Javert's own folder, so they are the same in every browser. Archiving a site only
+puts it aside in Javert, where it is not loaded until someone opens it. A file
+counts as a page if its type is `page` or `pages`, as it is at the top and in a
+folder named `pages`, and else as a post.
+
 If Javert is restarted on another port, choosing "Open Javert" in the extension
 takes the open tabs along, with the text in them that is not saved. The text goes
 through the extension's memory, and is in no URL.

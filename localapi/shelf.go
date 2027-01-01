@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -67,6 +66,8 @@ type shelf struct {
 	mu     sync.Mutex
 	closed bool
 	open   map[string]*openSite
+	// order has the names of the sites in the user's order.
+	order []string
 	// browser looks at the live sites. If it is nil, nobody looks.
 	browser *http.Client
 }
@@ -107,8 +108,8 @@ func (s *shelf) cleanUp() {
 	})
 }
 
-// sync makes the shelf hold the sites that are in the list now. New ones load
-// in the background.
+// sync makes the shelf hold the sites that are in the list now, in its order.
+// New ones load in the background, except archived ones.
 func (s *shelf) sync() (err error) {
 	var listed []sitelist.Site
 
@@ -122,15 +123,22 @@ func (s *shelf) sync() (err error) {
 		goto end
 	}
 	for name, site := range s.open {
-		if !slices.Contains(listed, site.listed) {
+		if !slices.ContainsFunc(listed, site.listed.Same) {
 			delete(s.open, name)
 			s.close(site)
 		}
 	}
-	for _, site := range listed {
-		_, isOpen := s.open[site.Name]
+	s.order = nil
+	for _, entry := range listed {
+		site, isOpen := s.open[entry.Name]
 		if !isOpen {
-			s.open[site.Name] = s.start(site)
+			site = s.start(entry)
+			s.open[entry.Name] = site
+		}
+		site.entry.Store(&entry)
+		s.order = append(s.order, entry.Name)
+		if !entry.Archived {
+			site.wake(&s.tasks)
 		}
 	}
 end:
@@ -154,10 +162,9 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		hugo:  s.hugo,
 		life:  life,
 		end:   end,
-		state: Loading,
+		state: Asleep,
 	}
 	site.outside = deadlinks.NewChecker(deadlinks.Args{Dir: listed.Folder, Work: LinksFolder(s.state, listed.Name), Logger: s.log, Local: askLocal})
-	site.tasks.Go(site.checkDaily)
 	site.thumbnail = thumbnail.NewMaker(thumbnail.Args{Dir: listed.Folder, Work: dt.DirPathJoin(dt.DirPathJoin(s.state, thumbnailsDir), dt.PathSegment(listed.Name)),
 		Browser: s.pictureBrowser, Slot: s.picture, Logger: s.log})
 	site.publisher = publish.NewDesk(publish.Site{
@@ -169,12 +176,6 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		Alone:     site.alone,
 		Browser:   s.browser,
 	}, s.log)
-	s.tasks.Go(func() {
-		// The site keeps the error, and has logged it.
-		if site.load() == nil {
-			s.log.Info("site loaded", "site", listed.Name)
-		}
-	})
 	return site
 }
 
@@ -187,18 +188,34 @@ func (s *shelf) close(site *openSite) {
 	})
 }
 
-// sites returns the sites, by name.
+// sites returns the sites in the user's order.
 func (s *shelf) sites() (sites []*openSite) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, site := range s.open {
-		sites = append(sites, site)
+	for _, name := range s.order {
+		site, isOpen := s.open[name]
+		if isOpen {
+			sites = append(sites, site)
+		}
 	}
-	slices.SortFunc(sites, func(a, b *openSite) int { return strings.Compare(a.listed.Name, b.listed.Name) })
 	return sites
 }
 
+// find returns a site to use, and wakes it if it is asleep.
 func (s *shelf) find(name string) (site *openSite, err error) {
+	site, err = s.look(name)
+	if err == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.closed {
+			site.wake(&s.tasks)
+		}
+	}
+	return site, err
+}
+
+// look returns a site without waking it.
+func (s *shelf) look(name string) (site *openSite, err error) {
 	var exists bool
 
 	s.mu.Lock()

@@ -13,6 +13,10 @@ import (
 const typeColumn = `coalesce(
 	(SELECT nullif(value ->> '$', '') FROM fields WHERE page_id = p.id AND key = 'type'), nullif(p.section, ''), 'page')`
 
+// isPost tells posts from pages, going by the type alone. So files at the top and
+// in a folder named pages are pages, unless their front matter has another type.
+const isPost = typeColumn + ` NOT IN ('page', 'pages')`
+
 const pageColumns = `p.id, p.path, p.language, p.kind, p.section, ` + typeColumn + `, p.slug,
 	p.title, p.date, p.lastmod, p.description, p.draft, p.archived`
 
@@ -63,6 +67,8 @@ type PageFilter struct {
 	// Term is the id of a term that the page has.
 	Term            *int64
 	Archived, Draft *bool
+	// Post asks for posts only, or if it is false for pages only.
+	Post *bool
 	// Title holds words that are all in the title.
 	Title string
 }
@@ -80,6 +86,9 @@ func (f PageFilter) conditions() (c conditions) {
 	}
 	if f.Draft != nil {
 		c.add("p.draft = ?", *f.Draft)
+	}
+	if f.Post != nil {
+		c.add("("+isPost+") = ?", *f.Post)
 	}
 	c.addWords("p.title", f.Title)
 	return c
@@ -218,6 +227,20 @@ func Types(ctx context.Context, q Querier) ([]TypeCount, error) {
 		return t, err
 	}, `SELECT `+typeColumn+` AS type, sum(NOT p.archived), sum(p.archived)
 		FROM pages p WHERE p.kind = ? GROUP BY 1 ORDER BY 1`, engine.KindPage)
+}
+
+// PostCount is how many posts and pages a site has, without the archived ones.
+type PostCount struct {
+	Posts, Pages int
+}
+
+// Posts counts the site's posts and pages.
+func Posts(ctx context.Context, q Querier) (PostCount, error) {
+	return one(ctx, q, func(scan scanFunc) (c PostCount, err error) {
+		err = scan(&c.Posts, &c.Pages)
+		return c, err
+	}, `SELECT count(*) FILTER (WHERE `+isPost+`), count(*) FILTER (WHERE NOT (`+isPost+`))
+		FROM pages p WHERE p.kind = ? AND NOT p.archived`, engine.KindPage)
 }
 
 // SectionCount is a section and how many pages it has.

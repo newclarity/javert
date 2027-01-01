@@ -45,7 +45,7 @@ end:
 	return err
 }
 
-// ListSites prints the list.
+// ListSites prints the list, in the order that the user gave it in the GUI.
 func ListSites(args Args) (err error) {
 	var sites []sitelist.Site
 	var rows [][]any
@@ -63,9 +63,13 @@ func ListSites(args Args) (err error) {
 		goto end
 	}
 	for _, site := range sites {
-		rows = append(rows, []any{site.Name, site.Folder})
+		archived := "no"
+		if site.Archived {
+			archived = "yes"
+		}
+		rows = append(rows, []any{site.Name, archived, site.Folder})
 	}
-	err = printTable(args.Writer, []any{"NAME", "FOLDER"}, rows)
+	err = printTable(args.Writer, []any{"NAME", "ARCHIVED", "FOLDER"}, rows)
 end:
 	return err
 }
