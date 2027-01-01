@@ -13,6 +13,10 @@ import (
 // Source never guesses.
 var ErrUnknown = errors.New("the site's addresses are unknown, because Hugo could not be asked")
 
+// ErrChanging means that files of the site changed each time that Hugo was
+// reading them.
+var ErrChanging = errors.New("files of the site kept changing while Hugo read them; load the site again once they no longer do")
+
 // MadeFrom is what Hugo made a page from.
 type MadeFrom string
 
@@ -79,6 +83,11 @@ type Source interface {
 	// drafts, expired and future pages included. It returns ErrUnknown if it
 	// cannot find out.
 	Pages(ctx context.Context) ([]Page, error)
+
+	// Stamp returns a text that is another one once a file changed that Hugo may
+	// make the pages from, such as its config, a layout or a content file. It
+	// is much faster than Pages.
+	Stamp(ctx context.Context) (string, error)
 
 	// PagesAfter returns the pages that there would be after some edits of
 	// content files. It writes nothing to the site.

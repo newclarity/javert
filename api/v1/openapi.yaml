@@ -2465,6 +2465,8 @@ components:
             Why the URLs of terms are unknown, or empty. Hugo is asked for them after
             each load, which takes a few seconds for a large site; until then they are
             null.
+            If the site's files keep changing while Hugo reads them, it is given up
+            until the next load or save.
     Language:
       type: object
       required: [name, default]

@@ -275,6 +275,8 @@ func (f fakeSource) PagesAfter(context.Context, []sitefiles.Edit) ([]siteurls.Pa
 	return f()
 }
 
+func (f fakeSource) Stamp(context.Context) (string, error) { return "", nil }
+
 func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 	ts := newTestSite(t, oddSite)
 	const known = `SELECT coalesce(group_concat(language || slug || url), 'none') FROM (SELECT * FROM terms WHERE url IS NOT NULL ORDER BY language, slug)`
@@ -353,6 +355,77 @@ func TestURLsAreUnknownRatherThanGuessed(t *testing.T) {
 		t.Errorf("saved meanwhile: %v", err)
 	}
 	check("saved meanwhile", "none", URLsNotAsked)
+}
+
+// busy is Hugo with something that happens before its answer is there.
+type busy struct {
+	siteurls.Source
+	calls int
+	do    func(call int)
+}
+
+func (b *busy) Pages(ctx context.Context) ([]siteurls.Page, error) {
+	b.calls++
+	pages, err := b.Source.Pages(ctx)
+	b.do(b.calls)
+	return pages, err
+}
+
+// TestFilesChangeWhileHugoReads: the answer is about files that are no longer
+// so, and the loaded revision does not tell, as it is only about content as it
+// was loaded.
+func TestFilesChangeWhileHugoReads(t *testing.T) {
+	t.Parallel()
+	const config = "baseURL: https://busy.test/\n"
+	const all = `SELECT url FROM hugo_pages WHERE kind = 'page'`
+	files := map[string]string{
+		"hugo.yaml": config, "layouts/all.html": "x", "layouts/_partials/path.txt": "old",
+		"content/a.md":                 "---\ntitle: A\n---\n",
+		"content/made/_content.gotmpl": `{{ $.AddPage (dict "path" (strings.TrimSpace (partial "path.txt" .)) "title" "M") }}`,
+	}
+	for _, tt := range []struct {
+		name, file, before, after, want string
+	}{
+		{"the config", "hugo.yaml", config, config + "permalinks: {page: {made: '/moved/:slug/'}}\n", "/a/, /moved/m/"},
+		{"a layout", "layouts/_partials/path.txt", "old", "new", "/a/, /made/new/"},
+		{"a layout that was broken", "layouts/_partials/path.txt", "{{ nonsense }}", "new", "/a/, /made/new/"},
+		{"a new page", "content/b.md", "", "---\ntitle: B\n---\n", "/a/, /b/, /made/old/"},
+	} {
+		ts := openWithHugo(t, files)
+		if tt.before != "" {
+			ts.write(tt.file, tt.before)
+		}
+		hugo := &busy{Source: ts.urls, do: func(call int) {
+			if call == 1 {
+				ts.write(tt.file, tt.after)
+			}
+		}}
+		ts.urls = hugo
+		err := ts.LoadURLs(t.Context())
+		if got := strings.Join(ts.rows(all), ", "); err != nil || got != tt.want || hugo.calls != 2 {
+			t.Errorf("%s: %s after %d calls, want %s; %v", tt.name, got, hugo.calls, tt.want, err)
+		}
+	}
+
+	ts := openWithHugo(t, files)
+	hugo := &busy{Source: ts.urls, do: func(call int) { ts.write("layouts/all.html", strings.Repeat("x", call+1)) }}
+	ts.urls = hugo
+	err := ts.LoadURLs(t.Context())
+	if !errors.Is(err, siteurls.ErrUnknown) || !errors.Is(err, siteurls.ErrChanging) || hugo.calls != changingTries {
+		t.Errorf("always changing: %v after %d calls", err, hugo.calls)
+	}
+	if got := ts.text(`SELECT urls_error FROM site`); len(ts.rows(all)) != 0 || !strings.Contains(got, "kept changing") {
+		t.Errorf("always changing: %v, %s", ts.rows(all), got)
+	}
+
+	// A save by Javert is for the caller to deal with, at once.
+	ts = openWithHugo(t, files)
+	hugo = &busy{Source: ts.urls, do: func(int) { ts.mustSave(setField, "content/a.md", "weight", "2") }}
+	ts.urls = hugo
+	err = ts.LoadURLs(t.Context())
+	if !errors.Is(err, ErrStale) || hugo.calls != 1 {
+		t.Errorf("a save: %v after %d calls", err, hugo.calls)
+	}
 }
 
 // TestDatabaseOfAnOlderVersion checks that it is refused and left alone, since

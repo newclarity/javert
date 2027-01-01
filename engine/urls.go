@@ -12,11 +12,17 @@ import (
 // URLsNotAsked is why the URLs are unknown until LoadURLs is called.
 const URLsNotAsked = "Hugo has not been asked since the site was last loaded or saved"
 
+// changingTries is how often Hugo is asked in all if the site's files change
+// while it reads them.
+const changingTries = 3
+
 // LoadURLs asks Hugo for its pages and puts them in hugo_pages, and the URLs
 // of the terms in terms.url. It takes as long as Hugo does, and others can use the database meanwhile. If
 // Hugo cannot be asked, the URLs stay unknown, site.urls_error says why, and
 // the error is siteurls.ErrUnknown. If the site was loaded or saved while
-// Hugo was busy, the error is ErrStale; call it again.
+// Hugo was busy, the error is ErrStale; call it again. If any other file that
+// Hugo reads changed meanwhile, such as a layout, Hugo is asked again, a few
+// times at most; after that the URLs are unknown.
 //
 // A term whose URL is NULL afterwards has no page that Hugo publishes or
 // lists.
@@ -29,7 +35,7 @@ func (s *Site) LoadURLs(ctx context.Context) (err error) {
 	if err != nil {
 		goto end
 	}
-	pages, askErr = s.askForPages(ctx)
+	pages, askErr = s.askForPages(ctx, before)
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
 		var now Revision
 		now, err = readRevision(ctx, tx)
@@ -49,13 +55,46 @@ end:
 	return err
 }
 
-func (s *Site) askForPages(ctx context.Context) (pages []siteurls.Page, err error) {
+// askForPages asks Hugo for the pages of the files as they are. It gives up
+// early with ErrStale if the site is no longer the one that was loaded.
+func (s *Site) askForPages(ctx context.Context, loaded Revision) (pages []siteurls.Page, err error) {
+	var before, after string
+	var now Revision
+
 	if s.urls == nil {
 		err = NewErr(siteurls.ErrUnknown, "reason", "the site was opened without a way to ask Hugo")
 		goto end
 	}
-	pages, err = s.urls.Pages(ctx)
+	for range changingTries {
+		before, err = s.urls.Stamp(ctx)
+		if err != nil {
+			goto end
+		}
+		// A failure counts no more than an answer, if the files changed.
+		var askErr error
+		pages, askErr = s.urls.Pages(ctx)
+		after, err = s.urls.Stamp(ctx)
+		if err != nil {
+			goto end
+		}
+		if after == before {
+			err = askErr
+			goto end
+		}
+		now, err = s.Revision(ctx)
+		if err != nil {
+			goto end
+		}
+		if now != loaded {
+			err = NewErr(ErrStale, "started_from", loaded, "now", now)
+			goto end
+		}
+	}
+	err = NewErr(siteurls.ErrUnknown, siteurls.ErrChanging)
 end:
+	if err != nil {
+		pages = nil
+	}
 	return pages, err
 }
 

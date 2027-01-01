@@ -23,27 +23,44 @@ const adapterName = "_content"
 // contentTarget is where Hugo's file system has the content.
 const contentTarget = "content"
 
-// contentNames returns the content files as Hugo's GetPage takes them. Hugo
-// lists no page that has `list: never`, but it finds it by that name.
-func (s Source) contentNames(ctx context.Context, copies staged) (names []string, err error) {
+// hugoModule is what Hugo says about a module. The site itself is one too.
+type hugoModule struct {
+	Dir    string `json:"dir"`
+	Mounts []struct {
+		Source string `json:"source"`
+		Target string `json:"target"`
+	} `json:"mounts"`
+}
+
+// eachMount calls do with the full name of each folder or file that the module
+// mounts, and where Hugo has it.
+func (m hugoModule) eachMount(do func(source, target string) error) (err error) {
+	for _, mount := range m.Mounts {
+		source := mount.Source
+		if !filepath.IsAbs(source) {
+			source = filepath.Join(m.Dir, source)
+		}
+		err = do(source, path.Clean(filepath.ToSlash(mount.Target)))
+		if err != nil {
+			break
+		}
+	}
+	return err
+}
+
+// modules asks Hugo for the modules of the site.
+func (s Source) modules(ctx context.Context) (modules []hugoModule, err error) {
 	var data []byte
 	var dec *json.Decoder
 
-	names = []string{}
 	data, err = s.run(ctx, "config", "mounts")
 	if err != nil {
 		goto end
 	}
-	// Hugo prints an object for each module, the site itself among them.
+	// Hugo prints an object for each.
 	dec = json.NewDecoder(bytes.NewReader(data))
 	for {
-		var module struct {
-			Dir    string `json:"dir"`
-			Mounts []struct {
-				Source string `json:"source"`
-				Target string `json:"target"`
-			} `json:"mounts"`
-		}
+		var module hugoModule
 		err = dec.Decode(&module)
 		if errors.Is(err, io.EOF) {
 			err = nil
@@ -52,20 +69,31 @@ func (s Source) contentNames(ctx context.Context, copies staged) (names []string
 		if err != nil {
 			goto end
 		}
-		for _, mount := range module.Mounts {
-			target := path.Clean(filepath.ToSlash(mount.Target))
-			if target != contentTarget && !strings.HasPrefix(target, contentTarget+"/") {
-				continue
+		modules = append(modules, module)
+	}
+end:
+	return modules, err
+}
+
+// contentNames returns the content files as Hugo's GetPage takes them. Hugo
+// lists no page that has `list: never`, but it finds it by that name.
+func (s Source) contentNames(ctx context.Context, copies staged) (names []string, err error) {
+	var modules []hugoModule
+
+	names = []string{}
+	modules, err = s.modules(ctx)
+	if err != nil {
+		goto end
+	}
+	for _, module := range modules {
+		err = module.eachMount(func(source, target string) (err error) {
+			if target == contentTarget || strings.HasPrefix(target, contentTarget+"/") {
+				names, err = appendNames(names, copies.of(source), strings.TrimPrefix(target, contentTarget))
 			}
-			source := mount.Source
-			if !filepath.IsAbs(source) {
-				source = filepath.Join(module.Dir, source)
-			}
-			source = copies.of(source)
-			names, err = appendNames(names, source, strings.TrimPrefix(target, contentTarget))
-			if err != nil {
-				goto end
-			}
+			return err
+		})
+		if err != nil {
+			goto end
 		}
 	}
 end:
