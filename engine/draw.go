@@ -589,7 +589,7 @@ func (e UndoChange) draw(ctx context.Context, d *draft) (err error) {
 	var p *planner
 	var batch sitefiles.Batch
 
-	p, batch, err = planUndo(ctx, d.store, d.tx, e.Change, UndoRequest{})
+	p, batch, err = planUndo(ctx, d.store, d.config, d.tx, e.Change, UndoRequest{})
 	if err != nil {
 		goto end
 	}

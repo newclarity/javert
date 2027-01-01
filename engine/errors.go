@@ -42,6 +42,7 @@ var (
 	ErrNoLanguage         = errors.New("the site has no such language")
 	ErrNoPlan             = errors.New("no such plan; it may have expired")
 	ErrNeedsPlan          = errors.New("a changed label in terms renames the term, which is saved by planning it")
+	ErrMovedList          = errors.New("Javert's list of old addresses cannot be read")
 	ErrErasing            = errors.New("not everything could be erased")
 	ErrErased             = errors.New("what the change did was erased for good, so it cannot be undone")
 )

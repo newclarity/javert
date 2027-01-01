@@ -17,5 +17,6 @@ the content files; a page can be in the list twice. */ -}}
   {{- with .File }}{{ $page = merge $page (dict "file" .Filename) }}{{ end -}}
   {{- if eq .Kind "taxonomy" }}{{ $page = merge $page (dict "taxonomy" .Data.Plural) }}{{ end -}}
   {{- if eq .Kind "term" }}{{ $page = merge $page (dict "taxonomy" .Data.Plural "term" .Data.Term) }}{{ end -}}
+  {{- if in (slice "taxonomy" "term") .Kind }}{{ $page = merge $page (partial "javertfeed.html" .) }}{{ end -}}
   {{- $page | jsonify }}
 {{ end -}}

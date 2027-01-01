@@ -16,7 +16,7 @@ import (
 // address, "ajax" exists in both languages, and pages write some terms as the
 // slug and others as the name.
 var termSite = map[string]string{
-	"hugo.yaml": "baseURL: https://terms.test/sub/\ncapitalizeListTitles: false\n" +
+	"hugo.yaml": "baseURL: https://terms.test/sub/\ndisableKinds: [rss]\ncapitalizeListTitles: false\n" +
 		"taxonomies: {tag: tags, category: categories, topic: topics}\nlanguages:\n  en: {weight: 1}\n  de: {weight: 2}\n",
 	"layouts/all.html":                 "LIVE {{ .Kind }} [{{ .Title }}]",
 	"content/a.md":                     "---\ntitle: A\ntags: [C, 'C#', 'What?', ajax, Café]\n---\nText.\n",

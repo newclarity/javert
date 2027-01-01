@@ -1,0 +1,12 @@
+{{- /* Javert wrote this file, and deletes it when it is no longer needed.
+It leads from an old address to the new one, as Hugo does for an alias. */ -}}
+{{- $to := .Params.to | strings.TrimPrefix "/" | absLangURL -}}
+<!DOCTYPE html>
+<html lang="{{ site.Language.Lang }}">
+  <head>
+    <title>{{ $to }}</title>
+    <link rel="canonical" href="{{ $to }}">
+    <meta charset="utf-8">
+    <meta http-equiv="refresh" content="0; url={{ $to }}">
+  </head>
+</html>

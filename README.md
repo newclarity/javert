@@ -86,12 +86,20 @@ in shortcodes, which are listed. An alias is never written if another page is at
 that address, as with "C" and "C#". `--no-redirects` leaves nothing at the old
 address.
 
+Some old addresses cannot be an alias: the RSS feed of a term, since Hugo makes a
+page of HTML for an alias, and pages without a file, such as those that a content
+adapter makes. Javert lists them in `data/javert/moved.yaml`, and adds a content
+adapter and layouts, all named `javert-moved`, with which Hugo makes the same feed at
+the old address as at the new one, and a redirect for a page. They are added when a
+change first needs them, are shown before you confirm, and belong in Git with the
+rest of the site. When the list gets empty, as by an undo, they are deleted.
+
 What you change in a site's database with SQL is saved by `javert change
 save-sql`. Another `label` in the table `terms` renames the term.
 
 Before you confirm, Javert also has Hugo build a copy of the site with the change.
-It tells you if the build fails, which addresses would have nothing at them, such
-as those of pages that a content adapter makes, and which pages would link to
+It tells you if the build fails, which addresses would have nothing at them,
+which redirects would lead to nothing or in a circle, and which pages would link to
 nothing. This takes two full builds; `trial_build` in `javert.yaml` turns it off.
 
 Javert changes only what Hugo itself uses. If a site also keeps names of terms in

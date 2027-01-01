@@ -140,6 +140,9 @@ type listed struct {
 	Expired  bool   `json:"expired"`
 	Taxonomy string `json:"taxonomy"`
 	Term     string `json:"term"`
+
+	Feed       string `json:"feed"`
+	FeedLayout string `json:"feedlayout"`
 }
 
 // readPages reads what the module published. site has the settings that say
@@ -169,7 +172,8 @@ func (s Source) readPages(data []byte, site config) (pages []siteurls.Page, err 
 		}
 		seen[key{l.Language, l.Path}] = true
 		page := siteurls.Page{Language: l.Language, Kind: l.Kind, Title: l.Title, Home: l.Home, URL: l.URL,
-			Unbuilt: l.unbuilt(site), Taxonomy: l.Taxonomy, Term: l.Term}
+			Unbuilt: l.unbuilt(site), Taxonomy: l.Taxonomy, Term: l.Term,
+			Feed: l.Feed, FeedLayout: l.FeedLayout}
 		page.MadeFrom, page.File = madeFrom(l.File, roots)
 		pages = append(pages, page)
 	}

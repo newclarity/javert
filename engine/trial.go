@@ -29,32 +29,23 @@ func (d *draft) gone(address, message string, file sitefiles.Path) {
 
 // warnOfLost finds the addresses that go away with pages that have no file and
 // are not about a term that Javert knows, such as those that a content adapter
-// makes. Nothing can redirect there, as such a page has no place for an alias.
+// makes, and that nothing leads on from.
 func (d *draft) warnOfLost(before, after *addresses, redirects []Redirect) {
-	var live = map[string]bool{}
-	var lost []string
+	var live = after.live()
 
-	for _, p := range after.all {
-		if isLivePage(p) {
-			live[p.URL] = true
-		}
-	}
 	for _, r := range redirects {
 		live[r.From] = true
 	}
-	for _, p := range before.all {
-		if p.File == "" && p.Kind != KindTerm && isLivePage(p) && !live[p.URL] && !slices.Contains(lost, p.URL) && !slices.Contains(d.lost, p.URL) {
-			lost = append(lost, p.URL)
+	for _, p := range before.lost(live) {
+		if slices.Contains(d.lost, p.URL) {
+			continue
 		}
-	}
-	slices.Sort(lost)
-	for _, address := range lost {
-		message := "Nothing will be at " + address + "."
-		next := d.newAddress(address, before, after, live)
+		message := "Nothing will be at " + p.URL + "."
+		next := d.newAddress(p.URL, before, after, live)
 		if next != "" {
 			message += " The page seems to move to " + next + "."
 		}
-		d.gone(address, message, "")
+		d.gone(p.URL, message, "")
 	}
 }
 
@@ -154,6 +145,11 @@ func (d *draft) warnOfProblem(p sitecheck.Problem) {
 		known := slices.ContainsFunc(d.lost, func(address string) bool { return samePath(address, p.URL) })
 		if !known {
 			d.gone(p.URL, "Nothing will be at "+p.URL+".", "")
+		}
+	case sitecheck.Feeds:
+		known := slices.ContainsFunc(d.lost, func(address string) bool { return samePath(address, p.URL) })
+		if !known {
+			d.warn(WarnSiteProblem, about+p.Message, file)
 		}
 	case sitecheck.Links:
 		d.warn(WarnLinksLeft, about+p.Message, file)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/newclarity/javert/frontmatter"
+	"github.com/newclarity/javert/hugoconf"
 	"github.com/newclarity/javert/sitefiles"
 )
 
@@ -442,6 +443,7 @@ func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, 
 	err = s.inTx(ctx, func(tx *sql.Tx) (err error) {
 		var p *planner
 		var batch sitefiles.Batch
+		var config *hugoconf.Config
 
 		err = r.By.check()
 		if err != nil {
@@ -451,7 +453,12 @@ func (s *Site) Undo(ctx context.Context, id int64, r UndoRequest) (saved Saved, 
 		if err != nil {
 			goto end
 		}
-		p, batch, err = planUndo(ctx, s.store, tx, id, r)
+		config, err = hugoconf.Load(ctx, s.store, s.environment)
+		if err != nil {
+			// The undo may be what mends it.
+			config = nil
+		}
+		p, batch, err = planUndo(ctx, s.store, config, tx, id, r)
 		if err != nil {
 			goto end
 		}
@@ -489,7 +496,7 @@ end:
 }
 
 // planUndo works out how to take back a change.
-func planUndo(ctx context.Context, store sitefiles.Store, tx *sql.Tx, id int64, r UndoRequest) (p *planner, batch sitefiles.Batch, err error) {
+func planUndo(ctx context.Context, store sitefiles.Store, config *hugoconf.Config, tx *sql.Tx, id int64, r UndoRequest) (p *planner, batch sitefiles.Batch, err error) {
 	var edits []sitefiles.Edit
 
 	batch, err = undoBatch(ctx, tx, id, r)
@@ -501,6 +508,10 @@ func planUndo(ctx context.Context, store sitefiles.Store, tx *sql.Tx, id int64, 
 		goto end
 	}
 	p, err = newPlanner(ctx, store, tx)
+	if err != nil {
+		goto end
+	}
+	edits, err = p.undoMoved(ctx, config, edits)
 	if err != nil {
 		goto end
 	}

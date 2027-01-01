@@ -3120,6 +3120,7 @@ components:
             - `future`: Hugo leaves a page out because of its date.
             - `feeds`: a feed or sitemap cannot be read, or would be gone.
             - `template`: a template left something broken in a page.
+            - `redirects`: an old address leads to nothing, or in a circle.
 
             These only give advice, and never have to be confirmed:
             - `sitemap`: the sitemap lists what search engines should not have, or

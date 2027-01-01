@@ -444,6 +444,10 @@ func (d *draft) readdress(ctx context.Context, before, after *addresses, opts Pr
 	if err != nil {
 		goto end
 	}
+	err = d.keepMoved(ctx, before, after, opts, p)
+	if err != nil {
+		goto end
+	}
 	for key, page := range before.terms {
 		if page.URL != "" && after.pages[page.URL] == 0 && !settled[page.URL] {
 			d.gone(page.URL, "Nothing will be at "+page.URL+", as no page has "+key.slug+" any more.", "")

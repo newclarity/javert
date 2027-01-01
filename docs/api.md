@@ -179,6 +179,8 @@ To be confirmed:
 - `template`: a page has `<no value>` in its text or `ZgotmplZ` in a URL, which a
   template leaves when it goes wrong. In code they are fine, and so is `<no value>`
   on a site whose content writes about it.
+- `redirects`: an old address leads to nothing, or in a circle. This is about
+  aliases, the old addresses that Javert keeps, and the rules in `_redirects`.
 
 Advice only: what the sitemap lists that search engines should not have (`sitemap`),
 images without a description (`images`) or over 1 MB (`large_images`), pages without

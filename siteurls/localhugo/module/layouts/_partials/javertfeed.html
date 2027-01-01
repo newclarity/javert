@@ -1,0 +1,15 @@
+{{- /* The RSS feed of a term or taxonomy, and the layout that Hugo makes it with.
+Hugo does not tell, so the names are tried in the order in which it prefers them. */ -}}
+{{- $feed := dict -}}
+{{- $page := . -}}
+{{- with .OutputFormats.Get "rss" -}}
+  {{- $names := slice "%[1]s/%[2]s.xml" "%[1]s/%[2]s.rss.xml" "%[1]s/list.rss.xml" "%[1]s/all.rss.xml" "%[2]s.rss.xml" "list.rss.xml" "all.rss.xml"
+    "%[1]s/rss.xml" "%[1]s/list.xml" "%[1]s/all.xml" "%[2]s.xml" "list.xml" "rss.xml" -}}
+  {{- $layout := "" -}}
+  {{- range $names -}}
+    {{- $name := replace (replace . "%[1]s" $page.Type) "%[2]s" $page.Kind -}}
+    {{- if and (not $layout) (templates.Exists $name) }}{{ $layout = $name }}{{ end -}}
+  {{- end -}}
+  {{- $feed = dict "feed" .RelPermalink "feedlayout" $layout -}}
+{{- end -}}
+{{- return $feed -}}

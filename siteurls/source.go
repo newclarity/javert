@@ -76,6 +76,9 @@ type Page struct {
 	// pages writes it, or as its content folder is named. Taxonomy is set for
 	// a taxonomy and a term, and Term for a term only.
 	Taxonomy, Term string
+	// Feed is the address of the RSS feed of a taxonomy or a term, written like
+	// URL, or "" if it has none. FeedLayout is the layout that makes it.
+	Feed, FeedLayout string
 }
 
 // Stamp holds the full names of files with a text for each, such as its size and

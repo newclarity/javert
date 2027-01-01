@@ -98,6 +98,9 @@ type Config struct {
 	// PagerPath is the part of a URL before the number of a list's later parts,
 	// as in /news/page/2/.
 	PagerPath string
+	// DataDir and LayoutDir are the folders of the site's own data files and
+	// layouts, or "" if they are outside the site.
+	DataDir, LayoutDir sitefiles.Path
 	// Warnings lists settings that are not supported.
 	Warnings []string
 	ignore   []*regexp.Regexp
@@ -121,6 +124,8 @@ func Load(ctx context.Context, store sitefiles.Store, environment string) (c *Co
 	}
 	c.readPagerPath(settings)
 	c.readRoots(settings)
+	c.DataDir = folder(settings, "datadir", "data")
+	c.LayoutDir = folder(settings, "layoutdir", "layouts")
 	c.readTaxonomies(settings)
 	err = c.readIgnored(settings)
 	if err != nil {
@@ -472,6 +477,26 @@ end:
 func (c *Config) readPagerPath(settings table) {
 	pagination, _ := section(settings, "pagination")
 	c.PagerPath = strings.Trim(cmp.Or(text(pagination["path"]), text(settings["paginatepath"]), defaultPagerPath), "/")
+}
+
+// folder returns the folder that Hugo has at a target: what the site mounts
+// there, or else what a setting names.
+func folder(settings table, setting, target string) (dir sitefiles.Path) {
+	module, _ := section(settings, "module")
+	mounts, _ := module["mounts"].([]any)
+	name := cmp.Or(text(settings[setting]), target)
+	for _, m := range mounts {
+		mount, _ := m.(table)
+		if path.Clean(text(mount["target"])) == target {
+			name = text(mount["source"])
+			break
+		}
+	}
+	dir = sitefiles.Path(path.Clean(strings.TrimPrefix(name, "./")))
+	if !dir.Valid() {
+		dir = ""
+	}
+	return dir
 }
 
 func section(t table, name string) (s table, ok bool) {

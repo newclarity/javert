@@ -35,8 +35,9 @@ type Build struct {
 type page struct {
 	url  string
 	refs []string
-	// forward is set if the page only leads to another one.
+	// forward is set if the page only leads to another one, and to is where.
 	forward bool
+	to      string
 	// broken are the texts of a broken template in it.
 	broken []string
 	// description, canonical and noindex are for search engines.
@@ -250,6 +251,7 @@ func (p *page) meta(attribute func(name string) string) {
 	switch {
 	case strings.EqualFold(attribute("http-equiv"), "refresh"):
 		p.forward = true
+		_, p.to, _ = strings.Cut(content, "=")
 	case strings.EqualFold(attribute("name"), "description"):
 		p.description = strings.Join(strings.Fields(content), " ")
 	case strings.EqualFold(attribute("name"), "robots"):
@@ -334,6 +336,9 @@ func (s *Site) External() (links map[string][]string) {
 // redirect is a rule that the host applies.
 type redirect struct {
 	from *regexp.Regexp
+	// start and to are as they are written. to is "" if it depends on the
+	// address.
+	start, to string
 }
 
 // redirectsFile is where several hosts of static sites look for rules.
@@ -362,7 +367,11 @@ func readRedirects(file string) (rules []redirect, err error) {
 		pattern := regexp.QuoteMeta(strings.TrimSuffix(from, "/"))
 		pattern = strings.ReplaceAll(pattern, `\*`, `.*`)
 		pattern = placeholder.ReplaceAllString(pattern, `[^/]+`)
-		rules = append(rules, redirect{from: regexp.MustCompile(`^` + pattern + `/?$`)})
+		rule := redirect{from: regexp.MustCompile(`^` + pattern + `/?$`), start: from, to: fields[1]}
+		if strings.Contains(from+rule.to, "*") || strings.Contains(from, "/:") || strings.Contains(rule.to, "/:") {
+			rule.to = ""
+		}
+		rules = append(rules, rule)
 	}
 end:
 	return rules, err

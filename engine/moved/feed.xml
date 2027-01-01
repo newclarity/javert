@@ -1,0 +1,13 @@
+{{- /* Javert wrote this file, and deletes it when it is no longer needed.
+It makes the feed of a term at the old address too. */ -}}
+{{- $to := string (urls.Parse (.Params.to | strings.TrimPrefix "/" | relLangURL)) -}}
+{{- $layout := .Params.feed -}}
+{{- range $page := where site.Pages "Kind" "in" (slice "taxonomy" "term") -}}
+  {{- with .OutputFormats.Get "rss" -}}
+    {{- if eq .RelPermalink $to -}}
+      {{- with $page -}}
+LAYOUTS
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

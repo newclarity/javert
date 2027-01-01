@@ -14,7 +14,7 @@ import (
 )
 
 var termFiles = map[string]string{
-	"hugo.yaml":                       "baseURL: https://ice.test/\ntaxonomies: {flavour: flavours, mood: moods}\nlanguages: {en: {weight: 1}, de: {weight: 2}}\n",
+	"hugo.yaml":                       "baseURL: https://ice.test/\ndisableKinds: [rss]\ntaxonomies: {flavour: flavours, mood: moods}\nlanguages: {en: {weight: 1}, de: {weight: 2}}\n",
 	"layouts/all.html":                "x",
 	"content/ice/a.md":                "---\ntitle: A\nflavours: [mint, Lime]\n---\nSee [mint](/flavours/mint/).\n",
 	"content/ice/b.md":                "---\ntitle: B\nflavours: [Lime]\n---\n",

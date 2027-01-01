@@ -31,7 +31,7 @@ func (f *fakeTrial) Problems(_ context.Context, edits []sitefiles.Edit, _, _ []s
 
 // madeSite has pages that an adapter makes, one for each folder of a term.
 var madeSite = map[string]string{
-	"hugo.yaml":                    "baseURL: https://made.test/\ntaxonomies: {tag: tags, topic: topics}\n",
+	"hugo.yaml":                    "baseURL: https://made.test/\ndisableKinds: [rss]\ntaxonomies: {tag: tags, topic: topics}\n",
 	"layouts/all.html":             "x",
 	"content/a.md":                 "---\ntitle: A\ntags: [Old]\n---\n",
 	"content/b.md":                 "---\ntitle: B\ntags: [Other]\n---\n",
@@ -44,17 +44,17 @@ func TestGeneratedPagesThatGoAway(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
 		edit func(ts *testSite) Edit
-		want string
+		want Redirect
 	}{
 		"rename": {func(ts *testSite) Edit { return RenameTerm{Term: ts.term("en", "tags", "old"), Name: "Brand New"} },
-			"Nothing will be at /all/tags/old/. The page seems to move to /all/tags/brand-new/."},
+			Redirect{From: "/all/tags/old/", To: "/all/tags/brand-new/"}},
 		"merge": {func(ts *testSite) Edit {
 			return MergeTerms{Terms: []int64{ts.term("en", "tags", "old")}, Into: ts.term("en", "tags", "other")}
-		}, "Nothing will be at /all/tags/old/. The page seems to move to /all/tags/other/."},
+		}, Redirect{From: "/all/tags/old/", To: "/all/tags/other/"}},
 		"move": {func(ts *testSite) Edit {
 			return MoveTerms{Language: "en", From: "tags", To: "topics", Terms: []int64{ts.term("en", "tags", "old")}}
-		}, "Nothing will be at /all/tags/old/. The page seems to move to /all/topics/old/."},
-		"remove": {func(ts *testSite) Edit { return RemoveTerm{Term: ts.term("en", "tags", "old")} }, "Nothing will be at /all/tags/old/."},
+		}, Redirect{From: "/all/tags/old/", To: "/all/topics/old/"}},
+		"remove": {func(ts *testSite) Edit { return RemoveTerm{Term: ts.term("en", "tags", "old")} }, Redirect{From: "/all/tags/old/"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -63,8 +63,9 @@ func TestGeneratedPagesThatGoAway(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Contains(p.Warnings, Warning{Code: WarnAddressGone, Message: tt.want}) {
-				t.Errorf("warnings are %+v", p.Warnings)
+			warned := slices.Contains(p.Warnings, Warning{Code: WarnAddressGone, Message: "Nothing will be at /all/tags/old/."})
+			if slices.Contains(p.Redirects, tt.want) != (tt.want.To != "") || warned != (tt.want.To == "") {
+				t.Errorf("redirects are %+v, and warnings %+v", p.Redirects, p.Warnings)
 			}
 			ts.wantOnly(madeSite, nil)
 		})
@@ -88,7 +89,7 @@ func TestTrialOfAPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Warning{
-		{Code: WarnAddressGone, Message: "Nothing will be at /all/tags/old/. The page seems to move to /all/tags/new/."},
+		{Code: WarnAddressGone, Message: "Nothing will be at /all/tags/old/."},
 		{Code: WarnAddressGone, Message: "Nothing will be at /made by a template/."},
 		{Code: WarnLinksLeft, Message: "It links.", Path: "content/b.md"},
 		{Code: WarnSiteProblem, Message: "/x.xml: Bad."},

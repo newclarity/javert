@@ -23,7 +23,9 @@ import (
 	"github.com/newclarity/javert/siteurls"
 )
 
-//go:embed module
+// The name of a folder in it starts with an underscore.
+//
+//go:embed all:module
 var module embed.FS
 
 // listName is what the module calls its page, layout and output format.

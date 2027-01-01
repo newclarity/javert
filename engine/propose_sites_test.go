@@ -40,7 +40,7 @@ func TestProposeOnSites(t *testing.T) {
 			}
 			t.Logf("%d files, %d redirects, warnings %q, in %v", len(p.Files), len(p.Redirects), p.codes(), time.Since(start).Round(time.Millisecond))
 			ts.wantOnly(original, nil)
-			if len(p.Redirects) != 1 || p.Redirects[0].From != address {
+			if len(p.Redirects) == 0 || p.Redirects[0].From != address {
 				t.Errorf("redirects are %+v", p.Redirects)
 			}
 			ts.make(p)

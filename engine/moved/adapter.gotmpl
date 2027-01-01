@@ -1,0 +1,17 @@
+{{- /* Javert wrote this file, and deletes it when it is no longer needed.
+It makes a page at each old address in the data file javert/moved.yaml. */ -}}
+{{- $.EnableAllLanguages -}}
+{{- $.AddPage (dict "path" "." "kind" "section" "title" "Moved" "build" (dict "list" "never" "render" "never")) -}}
+{{- with hugo.Data.javert -}}
+  {{- range $i, $moved := .moved -}}
+    {{- if eq $moved.language (lower $.Site.Language.Lang) -}}
+      {{- /* Without the slash in front, Hugo counts from the home of the language. */ -}}
+      {{- $.AddPage (dict
+        "path" (printf "moved-%d" $i) "title" "Moved" "layout" "javert-moved"
+        "url" (strings.TrimPrefix "/" $moved.from)
+        "outputs" (slice (cond (isset $moved "feed") "rss" "html"))
+        "params" (dict "to" $moved.to "feed" $moved.feed)
+        "build" (dict "list" "never" "render" "always" "publishResources" false)) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
