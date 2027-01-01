@@ -27,7 +27,7 @@ function Checked({ site }: { site: Site }) {
   const [offset, setOffset] = useState(0);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const found = useLoad((signal) => api.get<Found>(sitePath(site.name, '/dead-links'), { limit: LIMIT, offset }, signal), [site.name, site.revision, offset]);
+  const found = useLoad((signal) => api.get<Found>(sitePath(site.name, '/dead-links'), { limit: LIMIT, offset }, signal), [site.name, site.revision, site.version, offset]);
   const { data } = found;
   const running = data?.state === 'running';
   useEffect(() => {

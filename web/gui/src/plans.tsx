@@ -1,6 +1,6 @@
 // Plans: what a change would do to the site's files, shown before it is
 // carried out; and the history of what was changed, to undo it.
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, sitePath } from '@javert/shared/api';
 import type { Page, Site } from '@javert/shared/types';
 import { movedOf, SiteWrites, type Plan, type PlannedFile, type PlanRequest } from '@javert/shared/writes';
@@ -50,6 +50,7 @@ export function PlanPage({ site, id, reload }: { site: Site; id: string; reload:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const plan = loaded.data;
+  const [since] = useState(site.revision);
   const done = change ?? plan?.change ?? null;
 
   const carryOut = async () => {
@@ -76,6 +77,9 @@ export function PlanPage({ site, id, reload }: { site: Site; id: string; reload:
           Done. {count(plan.files.total, 'file')} changed. You can undo it under{' '}
           <a href={linkTo(['sites', site.name, 'history'])}>History</a>.
         </p>
+      )}
+      {done === null && !busy && site.revision !== since && (
+        <p class="not-yet" role="status">The site was changed since, so this may be out of date. Javert checks that before it changes anything.</p>
       )}
       <Problem error={error} again={canRetry(error) ? carryOut : undefined} />
       {done === null && (
@@ -244,9 +248,21 @@ function Changes({ site, query }: { site: Site; query: URLSearchParams }) {
   );
 }
 
-/** A list where rows can be ticked. It forgets them when what is listed changes. */
-export function useTicked<T extends { id: number }>() {
+/**
+ * A list where rows can be ticked. After the site changed, all says what there
+ * is now: a row that is gone is forgotten, and the others stay ticked.
+ */
+export function useTicked<T extends { id: number }>(all: (signal: AbortSignal) => Promise<T[]>, revision: string | undefined) {
   const [ticked, setTicked] = useState<Map<number, T>>(new Map());
+  useEffect(() => {
+    if (ticked.size === 0) return;
+    const stop = new AbortController();
+    all(stop.signal).then(
+      (items) => setTicked((old) => new Map(items.filter((i) => old.has(i.id)).map((i) => [i.id, i]))),
+      () => stop.signal.aborted || setTicked(new Map()),
+    );
+    return () => stop.abort();
+  }, [revision]);
   const tick = (items: T[], on: boolean) =>
     setTicked((old) => {
       const next = new Map(old);

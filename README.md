@@ -357,6 +357,11 @@ puts it aside in Javert, where it is not loaded until someone opens it. A file
 counts as a page if its type is `page` or `pages`, as it is at the top and in a
 folder named `pages`, and else as a post.
 
+The GUI notices when a site changes outside it, such as in another editor: it asks
+for the site's version every 5 seconds while it can be seen. Text that is not saved
+stays. `just test-gui-outside` tests that, and `just test-gui-outside-times` measures
+how long it takes from a file to the screen.
+
 If Javert is restarted on another port, choosing "Open Javert" in the extension
 takes the open tabs along, with the text in them that is not saved. The text goes
 through the extension's memory, and is in no URL.

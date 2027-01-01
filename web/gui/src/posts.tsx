@@ -4,7 +4,7 @@ import { sitePath } from '@javert/shared/api';
 import type { List, Page, Part, SectionCount, Site, TypeCount } from '@javert/shared/types';
 import { useLoad, useSettled } from './hooks';
 import { count, day, KINDS, taxonomyLabel } from './labels';
-import { allTerms } from './lists';
+import { allTerms, getAll } from './lists';
 import { PageActions } from './page-actions';
 import { Choice, Pager, Problem, SortHead } from './parts';
 import { useTicked } from './plans';
@@ -76,8 +76,7 @@ export function Posts({ site, query }: { site: Site; query: URLSearchParams }) {
   const taxonomies = [...new Set(site.taxonomies?.map((t) => t.name))];
   const isFiltered = Object.entries(filters).some(([name, value]) => name !== 'sort' && name !== 'offset' && value !== USUAL[name as keyof Filters]);
   const { data } = pages;
-  const { ticked, has, tick, clear } = useTicked<Page>();
-  useEffect(clear, [site.revision]);
+  const { ticked, has, tick, clear } = useTicked<Page>((signal) => getAll<Page>(sitePath(site.name, '/pages'), { sort: 'path' }, signal), site.revision);
   return (
     <main>
       <div class="filters" role="search">

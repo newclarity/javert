@@ -20,6 +20,9 @@ export interface NewPage extends PageChanges {
   /** Without it, the service makes one from the title. */
   slug?: string;
   language?: string;
+  /** The whole path of the file, in place of the three above. */
+  path?: string;
+  format?: string;
 }
 
 /** The id in the history of what a request changed, to undo it with. */

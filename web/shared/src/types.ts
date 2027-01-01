@@ -52,6 +52,8 @@ export interface Site {
   languages?: { name: string; default: boolean }[];
   taxonomies?: Taxonomy[];
   revision?: string;
+  /** Changes with anything that the service says of the site. Null if it does not say. Only the GUI sets it. */
+  version?: string | null;
   warnings?: string[];
   problems?: { path: string; message: string }[];
   urls_error?: string;

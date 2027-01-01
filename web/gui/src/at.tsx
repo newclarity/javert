@@ -14,7 +14,7 @@ const AGAIN_AFTER = 1000;
 const TRIES = 10;
 
 export function At({ site, address }: { site: Site; address: string }) {
-  const found = useLoad((signal) => api.get<Source>(sitePath(site.name, '/source'), { url: address }, signal), [site.name, site.revision, address]);
+  const found = useLoad((signal) => api.get<Source>(sitePath(site.name, '/source'), { url: address }, signal), [site.name, site.revision, site.version, address]);
   const [tries, setTries] = useState(0);
   const [failed, setFailed] = useState<unknown>(null);
   // Hugo is asked for the URLs after each load, which takes a few seconds.
@@ -149,7 +149,7 @@ function Posts({ site, page }: { site: Site; page: HugoPage }) {
     }
     const part = await api.get<Part<Page>>(sitePath(site.name, '/pages'), { ...filter, kind: 'page', archived: false, limit: LIMIT }, signal);
     return { filter, ...part };
-  }, [site.name, site.revision, page.url]);
+  }, [site.name, site.revision, site.version, page.url]);
   if (list.error) return <Problem error={list.error} again={list.again} />;
   if (list.loading) return null;
   if (!list.data) return <p>Look for its posts under <a href={linkTo(['sites', site.name, 'pages'])}>Posts</a>.</p>;

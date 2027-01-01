@@ -4,7 +4,7 @@ import { ApiError, sitePath } from '@javert/shared/api';
 import type { PageDetail, Site } from '@javert/shared/types';
 import { movedOf, SiteWrites, takeDownOf, type Allowed, type PageChanges, type Redirect } from '@javert/shared/writes';
 import { BodyEditor, type BodyHandle } from './body';
-import { canEdit, changesIn, rebase, valuesOf, wrongIn, type FormValues } from './changes';
+import { canEdit, changesIn, rebase, valuesOf, wholePage, wrongIn, type FormValues } from './changes';
 import { Files } from './files';
 import { carriedFor, dropCarried, leaving, offerUnsaved } from './handover';
 import { useFeature, useLoad, useSettled } from './hooks';
@@ -49,6 +49,8 @@ export function Editor({ site, id, reload }: { site: Site; id: number; reload: (
   return <PageForm key={round} site={site} opened={first.current} typed={round === 0 ? (carried?.values ?? null) : null} reload={reload} startOver={startOver} />;
 }
 
+const allowedIn = (page: PageDetail) => JSON.stringify([takeDownOf(page, 'delete'), takeDownOf(page, 'make_draft')]);
+
 /** What was sent to be saved. */
 interface Attempt {
   /** The version that it is saved over. */
@@ -92,9 +94,12 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [theirs, setTheirs] = useState<PageDetail | null>(null);
+  const [gone, setGone] = useState(false);
   const [message, setMessage] = useState('');
   const [redirects, setRedirects] = useState<Redirect[]>([]);
   const attempt = useRef<Attempt | null>(null);
+  /** Whether this form is saving or deleting the page, so that what is there is about to change. */
+  const busy = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const body = useRef<BodyHandle>(null);
   const canSave = useFeature('PATCH /sites/{site}/pages/{id}');
@@ -103,8 +108,8 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   const touch = useCallback(() => setEdits((n) => n + 1), []);
 
   // The inputs hold their own values. Only what needs them reads them.
-  const latest = useRef({ page, terms, others });
-  latest.current = { page, terms, others };
+  const latest = useRef({ page, terms, others, edits });
+  latest.current = { page, terms, others, edits };
   const values = useCallback((): FormValues => {
     const { elements } = form.current!;
     const input = (name: string) => elements.namedItem(name) as HTMLInputElement;
@@ -158,7 +163,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   /** Saves what differs from base, which is the page that it is saved over. */
   const save = async (base = page) => {
     const now = changes();
-    if (saving || !canSave) return;
+    if (saving || !canSave || gone) return;
     const bad = wrongIn(page, values());
     setWrong(bad);
     if (bad) return;
@@ -193,6 +198,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   };
   const send = async (now: Attempt) => {
     attempt.current = now;
+    busy.current = true;
     setSaving(true);
     setError(null);
     setMessage('');
@@ -214,6 +220,79 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
       }
       fail(e);
     }
+    busy.current = false;
+    setSaving(false);
+  };
+
+  // The site changed, so this page may have too. What is typed stays. Only
+  // another version counts, and that is not what a save of this form made.
+  const opening = useRef(typed === null);
+  useEffect(() => {
+    if (opening.current) {
+      opening.current = false;
+      return;
+    }
+    if (saving) return;
+    const stop = new AbortController();
+    const isOver = () => stop.signal.aborted || busy.current;
+    getPage(site.name, page.id, stop.signal).then(
+      (now) => {
+        if (isOver()) return;
+        setGone(false);
+        const known = latest.current.page;
+        if (now.version === known.version) {
+          // Whether it can be taken down depends on its address too.
+          if (allowedIn(now) !== allowedIn(known)) setPage(now);
+          setTheirs(null);
+          setError((e: unknown) => (e instanceof ApiError && e.code === 'page_changed' ? null : e));
+          return;
+        }
+        const typed = values();
+        if (changesIn(known, typed) !== null || wrongIn(known, typed)) {
+          setTheirs(now);
+          return;
+        }
+        adopt(now, typed);
+        setPage(now);
+        setTheirs(null);
+        // The preview is of what the page was. Nothing of this is unsaved.
+        const next = latest.current.edits + 1;
+        setEdits(next);
+        setSavedAt(next);
+        setMessage('Updated: the page was changed elsewhere');
+      },
+      (e) => {
+        if (isOver()) return;
+        noticeExpiry(e);
+        // Anything else that is wrong shows when the user does something.
+        if (e instanceof ApiError && e.status === 404) setGone(true);
+      },
+    );
+    return () => stop.abort();
+  }, [site.revision, site.version, saving]);
+
+  /** Makes the page again where it was, after its file was deleted elsewhere. */
+  const makeAgain = async () => {
+    const bad = wrongIn(page, values());
+    setWrong(bad);
+    if (bad || saving) return;
+    busy.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const made = await writes.createPage(wholePage(page, values()));
+      setGone(false);
+      setPage(made);
+      setSavedAt(latest.current.edits);
+      dropCarried();
+      reload();
+      // Let the guard notice that there is nothing left to lose.
+      if (made.id !== page.id) setTimeout(() => location.replace(linkTo(['sites', site.name, 'pages', made.id])));
+      else setMessage('Saved');
+    } catch (e) {
+      fail(e);
+    }
+    busy.current = false;
     setSaving(false);
   };
 
@@ -238,6 +317,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
 
   const remove = async () => {
     if (!confirm('Delete this page and the files in its folder? You can undo it under History.')) return;
+    busy.current = true;
     try {
       await writes.deletePage(page.id, page.version);
       setSavedAt(edits);
@@ -245,6 +325,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
       // Let the guard notice that there is nothing left to lose.
       setTimeout(() => (location.hash = linkTo(['sites', site.name, 'pages'])));
     } catch (e) {
+      busy.current = false;
       fail(e);
     }
   };
@@ -257,7 +338,7 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
   const moved = movedOf(error);
   const down = attempt.current && whyDown(error, attempt.current.changes);
   // Any other refusal says more than that the page was changed.
-  const conflict = theirs !== null && (error === null || code === 'page_changed');
+  const conflict = !gone && theirs !== null && (error === null || code === 'page_changed');
   const names = Object.keys(page.terms);
   const deleting = takeDownOf(page, 'delete');
   const drafting = takeDownOf(page, 'make_draft');
@@ -291,13 +372,20 @@ function PageForm({ site, opened, typed, reload, startOver }: PageFormProps) {
         <span class="quiet" aria-live="polite">
           {saving ? <Saving /> : dirty ? 'Not saved' : message}
         </span>
-        <button class="main" disabled={!canSave || !dirty || saving} title="Ctrl+S, or ⌘S">
+        <button class="main" disabled={!canSave || !dirty || saving || gone} title="Ctrl+S, or ⌘S">
           Save
         </button>
       </div>
       <div class="notes">
         {canSave === false && <NotYet what="Saving" />}
         {wrong && <div class="problem" role="alert"><strong>{wrong}</strong><span>Nothing was saved yet.</span></div>}
+        {gone && (
+          <div class="problem" role="alert">
+            <strong>This page was deleted elsewhere.</strong>
+            <span>Your text is still here.</span>
+            <button type="button" disabled={saving} onClick={makeAgain}>Save it as a new page</button>
+          </div>
+        )}
         {moved && (
           <Moved pages={moved} title="This would change an address that is online, so nothing was saved yet." action="Save and redirect the old URL"
             busy={saving} redirect={() => sendAgain(true)} cancel={() => setError(null)}>

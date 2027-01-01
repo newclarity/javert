@@ -78,6 +78,14 @@ test-gui-sites shots="":
 test-gui-fields shots="":
     node web/e2e/fields.mjs {{shots}}
 
+# Change a site's files behind the back of the GUI, and measure typing meanwhile
+test-gui-outside shots="":
+    node web/e2e/outside.mjs {{shots}}
+
+# Measure how long a change outside Javert takes to the screen, for several ways to change files
+test-gui-outside-times:
+    node web/e2e/outside-times.mjs
+
 # Use the list of dead links in the GUI; no other site is asked
 test-gui-links shots="":
     node web/e2e/links.mjs {{shots}}

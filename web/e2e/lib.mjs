@@ -232,7 +232,8 @@ function launch(dir, { headless = true } = {}) {
                 ? send('Fetch.fulfillRequest', { requestId, responseCode: r.status, responseHeaders: Object.entries(r.headers ?? {}).map(([name, value]) => ({ name, value })),
                     body: Buffer.from(r.body ?? '').toString('base64') }, s)
                 : send('Fetch.continueRequest', { requestId }, s))
-            .catch((e) => tab.problems.push(`the mock failed: ${e.stack}`));
+            // The page may have given up on the request meanwhile.
+            .catch((e) => /Invalid InterceptionId/.test(e.message) || tab.problems.push(`the mock failed: ${e.stack}`));
         });
         await send('Fetch.enable', { patterns: [{ urlPattern }] }, s);
       },

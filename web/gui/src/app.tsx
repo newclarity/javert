@@ -12,6 +12,7 @@ import { NewPost } from './new-post';
 import { Posts } from './posts';
 import { Publish } from './publish';
 import { linkTo, useRoute } from './route';
+import { useVersions, versionOf } from './watch';
 import { api, onSession } from './session';
 import { Sites } from './sites';
 import { Terms } from './terms';
@@ -163,7 +164,12 @@ interface GateProps {
 
 /** Shows what is in it once the site is loaded. */
 function SiteGate({ name, children }: GateProps) {
-  const { data, error, again } = useLoad((signal) => api.get<Site>(sitePath(name), {}, signal), [name]);
+  const { data, error, again } = useLoad(async (signal): Promise<Site> => {
+    // The version comes first: then nothing that changes meanwhile is missed.
+    const version = await versionOf(name, signal).catch(() => null);
+    return { ...(await api.get<Site>(sitePath(name), {}, signal)), version };
+  }, [name]);
+  useVersions(data ? [name] : [], (_, version) => version !== data?.version && again());
   const waiting = data?.state === 'loading';
   useEffect(() => {
     if (!waiting) return;
@@ -174,7 +180,29 @@ function SiteGate({ name, children }: GateProps) {
   if (!data) return null;
   if (data.state === 'loading') return <main aria-busy="true">Javert is reading the files of {name}…</main>;
   if (data.state === 'failed') return <About site={data} reload={again} />;
-  return <>{children(data, again)}</>;
+  return (
+    <>
+      <Outdated site={data} />
+      {children(data, again)}
+    </>
+  );
+}
+
+/** Says why what Javert shows is not what the site's files have. */
+function Outdated({ site }: { site: Site }) {
+  if (!site.unsaved_edits && !site.load_error) return null;
+  return (
+    <div class="outdated" role="status">
+      <strong>Changes in the site’s files are not shown yet.</strong>{' '}
+      {site.unsaved_edits ? (
+        <>
+          The site’s database has edits that are not in its files. <a href={linkTo(['sites', site.name, 'history'])}>Look at them</a>
+        </>
+      ) : (
+        <span class="reason">{site.load_error}</span>
+      )}
+    </div>
+  );
 }
 
 /** All about a site, and the button that reads its files again. */

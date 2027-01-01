@@ -11,6 +11,7 @@ import { beside, moved, sameOrder, step, undoOf, type Move } from './order';
 import { Problem } from './parts';
 import { linkTo } from './route';
 import { api, noticeExpiry } from './session';
+import { useVersions } from './watch';
 
 const VIEWS = { cards: 'Cards', list: 'List' };
 type View = keyof typeof VIEWS;
@@ -69,6 +70,12 @@ export function Sites({ changed }: { changed: () => void }) {
     const timer = setTimeout(sites.again, AGAIN_AFTER);
     return () => clearTimeout(timer);
   }, [busy, sites.loading]);
+  const versions = useRef(new Map<string, string>());
+  useVersions(sites.data?.items.filter((s) => !s.archived && s.state === 'ready').map((s) => s.name) ?? [], (name, version) => {
+    // The first answer can be about a change since the list was loaded.
+    if (versions.current.get(name) !== version) sites.again();
+    versions.current.set(name, version);
+  });
   // Another tab or the command line may have changed the list.
   useEffect(() => {
     addEventListener('focus', sites.again);

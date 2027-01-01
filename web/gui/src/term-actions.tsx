@@ -91,7 +91,7 @@ function Go({ busy, ready = true }: { busy: boolean; ready?: boolean }) {
 
 /** The other terms of the same taxonomy and language. */
 function useOthers({ site, taxonomy, language, ticked }: FormProps): Term[] {
-  const terms = useLoad((signal) => allTerms(site.name, signal), [site.name, site.revision]);
+  const terms = useLoad((signal) => allTerms(site.name, signal), [site.name, site.revision, site.version]);
   return (terms.data ?? []).filter(
     (t) => t.taxonomy.toLowerCase() === taxonomy.toLowerCase() && t.language === language && !ticked.some((x) => x.id === t.id),
   );

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { PageDetail } from '@javert/shared/types';
 import { markdownFor } from './markdown';
-import { canEdit, changesIn, isTaken, rebase, valuesOf, wrongIn, type OtherField } from './changes';
+import { canEdit, changesIn, isTaken, rebase, valuesOf, wholePage, wrongIn, type OtherField } from './changes';
 
 const page = (more: Partial<PageDetail> = {}): PageDetail => ({
   id: 1, path: 'content/a.md', language: 'en', kind: 'page', section: '', type: 'page', slug: 'a', title: 'A', date: null, lastmod: null,
@@ -105,4 +105,12 @@ test('after a save the form has what was added elsewhere, and keeps what was edi
 test('writes Markdown for files', () => {
   expect(markdownFor('my_cone (1).png', 'image/png')).toBe('![my cone (1)](my_cone%20%281%29.png)');
   expect(markdownFor('more/a#b.pdf', 'application/pdf')).toBe('[a#b](more/a%23b.pdf)');
+});
+
+test('makes a page again whole, with what was typed', () => {
+  const p = page();
+  const made = wholePage(p, { ...valuesOf(p), body: 'Mine\n', description: 'New', images: '' });
+  expect(made).toEqual({ path: 'content/a.md', format: 'yaml', fields: { Title: 'A', weight: 3, description: 'New', draft: false }, terms: { tags: ['x'] }, archived: false, body: 'Mine\n' });
+  const draft = page({ draft: true, fields: { title: 'A', Draft: true } });
+  expect(wholePage(draft, valuesOf(draft)).fields).toEqual({ title: 'A', Draft: true });
 });

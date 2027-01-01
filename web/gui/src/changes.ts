@@ -1,6 +1,6 @@
 // What the editor's form holds, and what of it differs from the page.
 import type { PageDetail } from '@javert/shared/types';
-import type { PageChanges } from '@javert/shared/writes';
+import type { NewPage, PageChanges } from '@javert/shared/writes';
 
 export interface FormValues {
   title: string;
@@ -156,6 +156,22 @@ export function valuesOf(page: PageDetail): FormValues {
     terms: Object.fromEntries(Object.entries(page.terms).map(([taxonomy, terms]) => [taxonomy, terms.map((t) => t.label)])),
     others: Object.entries(page.fields).filter(([key]) => !OWN_FIELDS.includes(key.toLowerCase())).map(([key, value]) => otherField(key, value)),
     body: plain(page.body),
+  };
+}
+
+/** All of a page with what is in the form, to make it again after its file was deleted. */
+export function wholePage(page: PageDetail, now: FormValues): NewPage {
+  const changes = changesIn(page, now);
+  const fields = Object.fromEntries(Object.entries({ ...page.fields, ...changes?.fields }).filter(([, value]) => value !== null));
+  // Without the key a new page would be a draft.
+  if (!now.draft) fields[findKey(page, 'draft') ?? 'draft'] = false;
+  return {
+    path: page.path,
+    ...(page.format && { format: page.format }),
+    fields,
+    terms: Object.fromEntries(Object.entries(now.terms).filter(([, list]) => list.length > 0)),
+    archived: now.archived,
+    body: changes?.body ?? page.body,
   };
 }
 

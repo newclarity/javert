@@ -3,13 +3,14 @@
 // place.
 import { forwardRef, memo } from 'preact/compat';
 import { useImperativeHandle, useRef } from 'preact/hooks';
+import { placeIn } from './place';
 
 export interface BodyHandle {
   /** The text as Markdown, with line feeds only. */
   text: () => string;
   /** Puts Markdown where the cursor is. */
   insert: (markdown: string) => void;
-  /** Puts another text in place of all of it. That is no edit. */
+  /** Puts another text in place of all of it, and keeps the cursor at its words. That is no edit. */
   replace: (text: string) => void;
 }
 
@@ -35,9 +36,10 @@ export const BodyEditor = memo(
       },
       replace: (text) => {
         const a = area.current!;
-        const { selectionStart, selectionEnd } = a;
+        const { value, selectionStart, selectionEnd, scrollTop } = a;
         a.value = text;
-        a.setSelectionRange(selectionStart, selectionEnd);
+        a.setSelectionRange(placeIn(value, text, selectionStart), placeIn(value, text, selectionEnd));
+        a.scrollTop = scrollTop;
       },
     }));
     return <textarea ref={area} class="body" aria-label="Text, in Markdown" defaultValue={initial} spellcheck />;

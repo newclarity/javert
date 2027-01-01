@@ -51,8 +51,11 @@ try {
     return Promise.race([found, late]);
   };
   const at = async (id, site = 'made') => {
-    await tab.run(`location.hash = '#/sites/${site}/pages/${id}'`);
-    await tab.until('the editor', `location.hash.endsWith('/${id}') && document.querySelector('.body')`);
+    const go = () => tab.run(`location.hash = '#/sites/${site}/pages/${id}'`);
+    const there = (ms) => tab.until('the editor', `location.hash.endsWith('/${id}') && document.querySelector('.body')`, ms);
+    await go();
+    // On a busy computer Chrome can close the question about unsaved text by itself, as a no.
+    await there(5000).catch(async () => { await go(); await there(); });
   };
   const atStart = async (text) => { await tab.run('(() => { const b = document.querySelector(".body"); b.focus(); b.setSelectionRange(0, 0); })()'); await tab.type(text); };
 

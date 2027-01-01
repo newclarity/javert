@@ -7,6 +7,7 @@ import { count, taxonomyLabel } from './labels';
 import { Pager, Problem, SortHead } from './parts';
 import { linkTo, replaceQuery } from './route';
 import { useTicked } from './plans';
+import { allTerms } from './lists';
 import { api } from './session';
 import { TermActions } from './term-actions';
 
@@ -31,11 +32,10 @@ export function Terms({ site, query }: { site: Site; query: URLSearchParams }) {
 
   const terms = useLoad(
     (signal) => api.get<Part<Term>>(sitePath(site.name, '/terms'), { taxonomy, sort, q, offset, limit: LIMIT }, signal),
-    [site.name, site.revision, query.toString()],
+    [site.name, site.revision, site.version, query.toString()],
   );
-  const { ticked, has, tick, clear } = useTicked<Term>();
-  // What was ticked in another list, or before a change, may not be there now.
-  useEffect(clear, [taxonomy, site.revision]);
+  const { ticked, has, tick, clear } = useTicked<Term>((signal) => allTerms(site.name, signal), site.revision);
+  useEffect(clear, [taxonomy]);
   const several = (site.languages?.length ?? 0) > 1;
   const label = taxonomyLabel(taxonomy, names);
   const pages = (term: Term, archived: boolean) => linkTo(['sites', site.name, 'pages'], { term: term.id, archived: archived ? 'true' : undefined });
