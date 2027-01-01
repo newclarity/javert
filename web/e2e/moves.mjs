@@ -236,7 +236,10 @@ try {
 
   // "Edit this page" of a site that Hugo cannot build.
   // A run of Hugo from before the layout broke must be over, or its answer counts.
-  await until('Hugo to be done', async () => (await j.send('GET', '/sites/made/source?url=https://made.test/', { token })).status === 200);
+  await until('Hugo to be done', async () => {
+    const { status, body } = await j.send('GET', '/sites/made/source?url=https://made.test/', { token });
+    return status === 200 || body.details?.hugo_error;
+  });
   writeFileSync(broken, '{{ if }}');
   await api('POST', '/sites/made/load');
   await tab.run('location.hash = "#/sites/made/at?url=https%3A%2F%2Fmade.test%2Ftags%2Ffresh%2F"');

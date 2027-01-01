@@ -20,11 +20,14 @@ let browser;
 
 /** All files of a site and what is in them, except what Javert and Hugo keep there. */
 function filesOf(dir) {
+  // Javert clears up in its folder meanwhile, so that is not even looked into.
+  const own = new Set(['.javert', '.git', '.hugo_build.lock']);
   return new Map(
-    readdirSync(dir, { recursive: true, withFileTypes: true })
+    readdirSync(dir, { withFileTypes: true })
+      .filter((e) => !own.has(e.name))
+      .flatMap((e) => (e.isDirectory() ? readdirSync(join(dir, e.name), { recursive: true, withFileTypes: true }) : [e]))
       .filter((e) => e.isFile())
       .map((e) => join(e.parentPath, e.name))
-      .filter((f) => !/^(\.javert|\.git)\//.test(relative(dir, f)) && relative(dir, f) !== '.hugo_build.lock')
       .sort()
       .map((f) => [relative(dir, f), createHash('sha256').update(readFileSync(f)).digest('hex')]),
   );
