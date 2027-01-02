@@ -49,8 +49,9 @@ function FileList({ site, path, writes, id, insert, useImage, changed }: FilesPr
       noticeExpiry(e);
       setError(e);
     }
+    // A change goes by what is in the list, so that has to be as it is now.
+    await files.again();
     setBusy(false);
-    files.again();
   };
   const upload = (chosen: File[]) =>
     run(async () => {

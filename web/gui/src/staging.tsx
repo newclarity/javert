@@ -60,7 +60,7 @@ interface PartProps {
   site: string;
   writes: SiteWrites;
   settings: Loaded;
-  reload: () => void;
+  reload: () => Promise<void>;
 }
 
 /** The button, with what to include and how it goes. */
@@ -80,7 +80,7 @@ function ToStaging({ site, writes, settings, reload }: PartProps) {
     if (before && !run) void writes.publication(before).then(setRun, setError);
   }, [before]);
   useEffect(() => {
-    if (run && !running) reload();
+    if (run && !running) void reload();
   }, [running]);
 
   const start = async () => {
@@ -177,8 +177,8 @@ function Setup({ writes, site, settings, reload }: PartProps) {
   /** What is typed, and the version that it is a change to. */
   const [typed, setTyped] = useState<{ url: string; repository: string; etag: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const slow = useSlow(saving);
   const [saved, setSaved] = useState(false);
+  const slow = useSlow(saving && !saved);
   const [checking, setChecking] = useState(false);
   const [found, setFound] = useState<StagingCheck | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -197,10 +197,11 @@ function Setup({ writes, site, settings, reload }: PartProps) {
     setError(null);
     try {
       await writes.setStaging({ url: url.trim(), repository: repository.trim() }, typed?.etag ?? settings.etag);
-      setTyped(null);
       setSaved(true);
       setFound(null);
-      reload();
+      // What is typed next is a change to the settings as they are now.
+      await reload();
+      setTyped(null);
     } catch (e) {
       noticeExpiry(e);
       setError(inWords(e));

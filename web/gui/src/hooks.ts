@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError } from '@javert/shared/api';
 import { requests } from './features';
 import { noticeExpiry, onSession } from './session';
@@ -7,7 +7,8 @@ export interface Loaded<T> {
   data: T | null;
   error: unknown;
   loading: boolean;
-  again: () => void;
+  /** Loads it anew, and waits until that is there or failed. Until then, data is what was there before. */
+  again: () => Promise<void>;
 }
 
 /** How long to wait for a site that Javert is still reading, as after it was restarted. */
@@ -22,18 +23,31 @@ const isStillReading = (error: unknown) => error instanceof ApiError && error.co
 export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, inputs: unknown[]): Loaded<T> {
   const [state, setState] = useState<{ data: T | null; error: unknown; loading: boolean }>({ data: null, error: null, loading: true });
   const [round, setRound] = useState(0);
-  const again = () => setRound((n) => n + 1);
+  /** Those who wait for a load that did not begin yet, or that another one took the place of. */
+  const waiting = useRef(new Set<() => void>());
+  const again = () => new Promise<void>((done) => {
+    waiting.current.add(done);
+    setRound((n) => n + 1);
+  });
   useEffect(() => {
     const stop = new AbortController();
+    const mine = [...waiting.current];
+    const settle = () => mine.forEach((done) => {
+      waiting.current.delete(done);
+      done();
+    });
     setState((s) => ({ ...s, loading: true }));
     load(stop.signal).then(
       (data) => {
-        if (!stop.signal.aborted) setState({ data, error: null, loading: false });
+        if (stop.signal.aborted) return;
+        setState({ data, error: null, loading: false });
+        settle();
       },
       (error) => {
         if (stop.signal.aborted) return;
         noticeExpiry(error);
         setState((s) => ({ ...s, error, loading: false }));
+        settle();
       },
     );
     return () => stop.abort();
@@ -43,7 +57,7 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, inputs: un
     const timer = setTimeout(again, STILL_READING);
     return () => clearTimeout(timer);
   }, [state]);
-  useEffect(() => onSession((signedIn) => signedIn && again()), []);
+  useEffect(() => onSession((signedIn) => void (signedIn && again())), []);
   return { ...state, again };
 }
 

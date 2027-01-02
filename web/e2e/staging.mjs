@@ -168,8 +168,13 @@ try {
   // And yes.
   await owner('yes');
   p = await open(made, held);
+  free = holding('GET');
   await p.save('https://Staging.made.test', first);
   await p.tab.see('You can undo it in History');
+  await sleep(500);
+  check('nothing can be typed until the page has the new settings', await p.tab.run('[...document.querySelectorAll(".setup form input")].every((i) => i.disabled)'));
+  free();
+  await p.tab.until('the fields', '!document.querySelector(".setup [name=url]").disabled');
   check('the URL is shown as it was saved', (await p.value('url')) === 'https://staging.made.test/');
   check('the rest of the settings stays', readFileSync(join(made.dir, '.javert/config.yaml'), 'utf8').startsWith('# Ours\npublish_grace: 2h\n'));
   check('the confirmed repository is remembered in the temporary folder', readFileSync(join(temp.dir, 'state/staging.json'), 'utf8').includes(first));

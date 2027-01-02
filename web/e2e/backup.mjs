@@ -32,7 +32,7 @@ try {
   const backups = (s) => gitIn(temp.dir, s.remote, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/javert');
   const branches = (s) => gitIn(temp.dir, s.remote, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags');
   /** All files of a site, byte for byte. */
-  const allFiles = (s) => Object.fromEntries(readdirSync(s.dir, { recursive: true }).filter((f) => !/^\.(git|javert)(\/|$)/.test(f) && statSync(join(s.dir, f)).isFile()).sort()
+  const allFiles = (s) => Object.fromEntries(readdirSync(s.dir, { recursive: true }).filter((f) => !/^(\.git|\.javert\/work)(\/|$)/.test(f) && statSync(join(s.dir, f)).isFile()).sort()
     .map((f) => [f, createHash('sha256').update(readFileSync(join(s.dir, f))).digest('hex')]));
   const before = branches(made);
   for (const s of [made, other]) j.run('site', 'add', s.dir, '--name', s.name);
@@ -68,11 +68,19 @@ try {
   console.log(await browser.version());
 
   const problems = [];
+  /** Keeps back what a page loads about backups, until the returned function is called. */
+  let held = null;
+  const hold = () => {
+    let free;
+    held = new Promise((done) => { free = () => { held = null; done(); }; });
+    return free;
+  };
   const open = async (s, to, see) => {
     const { code } = (await api('POST', '/pairing-codes')).body;
     const tab = await browser.open(`http://127.0.0.1:${j.port}/#${new URLSearchParams({ code, to: `/sites/${s.name}/${to}` })}`);
     browser.onDialog(tab, () => true);
     await tab.see(see);
+    await tab.intercept(`http://127.0.0.1:${j.port}/api/v1/sites/*/backup*`, async ({ method }) => { if (method === 'GET') await held; });
     return {
       tab,
       said: () => tab.run('document.querySelector("main").innerText'),
@@ -131,11 +139,15 @@ try {
 
   // Off.
   await p.go('about', 'Turn off');
+  let free = hold();
   const { etag } = await api('GET', '/sites/made/backup');
   await api('PUT', '/sites/made/backup', { dismissed: true }, { 'If-Match': etag });
   await p.click('Turn off');
   await p.tab.see('The backup settings were changed since you opened them');
   check('settings that were changed meanwhile are not overwritten', (await backup()).state === 'on');
+  await sleep(500);
+  check('the button is off until the page has the new settings', !(await p.isOn('Turn off')));
+  free();
   await p.click('Turn off');
   await p.tab.see('Automatic backups are off.');
   const still = backups(made);
@@ -184,8 +196,12 @@ try {
   await p.compare('content/news/one.md');
   await p.tab.until('the comparison', 'document.querySelector(".diff del")');
   await p.shot('backup-compare');
+  free = hold();
   await p.click('Restore 3 files');
   await p.tab.see('3 files restored.');
+  await sleep(500);
+  check('nothing can be ticked until the page has the files as they are now', await p.tab.run('[...document.querySelectorAll(".backup-files input")].every((i) => i.disabled)'));
+  free();
   await p.shot('backup-restored');
   check('a changed, a deleted and a new file are as they were', readFileSync(made.file('content/news/one.md'), 'utf8').includes('as it was') && readFileSync(made.file('content/news/draft.md'), 'utf8').includes('much more') && !existsSync(made.file('data/list.yaml')));
   const now = allFiles(made);

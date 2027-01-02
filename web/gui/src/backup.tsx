@@ -29,9 +29,11 @@ export function BackupNotice({ site }: { site: Site }) {
   // Nobody is told if this fails: the Site page says so.
   const { data, again } = useLoad(async (signal) => (there ? writes.backup(signal) : null), [site.name, site.version, there]);
   const [hidden, setHidden] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   if (data?.state !== 'ask' || data.visibility === null || data.dismissed || hidden) return null;
   const dismiss = async () => {
+    setBusy(true);
     setError(null);
     try {
       await writes.setBackup({ dismissed: true }, data.etag);
@@ -40,13 +42,14 @@ export function BackupNotice({ site }: { site: Site }) {
       noticeExpiry(e);
       // Something else was changed in the settings, so what is there now decides.
       if (!(e instanceof ApiError && e.code === 'file_changed')) setError(e);
-      again();
+      await again();
     }
+    setBusy(false);
   };
   return (
     <div class="newer row" role="status">
       <span>Your unpublished posts are not backed up. <a href={linkTo(['sites', site.name, 'about'])}>Decide on the Site page</a></span>
-      <button onClick={dismiss}>Don’t show again</button>
+      <button disabled={busy} onClick={dismiss}>Don’t show again</button>
       <Problem error={error} />
     </div>
   );
@@ -95,8 +98,9 @@ function State({ site }: { site: Site }) {
       else if (code === 'needs_confirmation') setAsked(true);
       else setError(e);
     }
+    // Another change goes by the settings as they are now.
+    await loaded.again();
     setBusy(false);
-    loaded.again();
   };
   if (!data) return <Problem error={loaded.error} again={loaded.again} />;
   const backUp = async () => {
@@ -112,8 +116,8 @@ function State({ site }: { site: Site }) {
         <Question key={data.repository} backup={data} busy={busy} action={data.state === 'ask' ? 'Turn on backups' : 'Back up now'}
           yes={() => act(async () => {
             await writes.setBackup(data.state === 'ask' ? { enabled: true, allow_public: true } : { allow_public: true }, data.etag);
-            // What waited for the yes would go out only after the next edit.
-            await backUp();
+            // After a yes to automatic ones, the service makes the first by itself.
+            if (data.state !== 'ask') await backUp();
           })}
           no={() => (data.state === 'ask' ? set(false) : setAsked(false))} />
       ) : (
@@ -299,8 +303,9 @@ export function BackupPage({ site, id, reload }: { site: Site; id: string; reloa
       if (e instanceof ApiError && (e.code === 'file_changed' || e.code === 'page_changed')) setStale(true);
       else setError(e);
     }
+    // A tick goes by the files as they are now.
+    await loaded.again();
     setBusy(false);
-    loaded.again();
   };
   if (!loaded.data || !files) return <main><Problem error={loaded.error} again={loaded.again} /></main>;
   const restorable = files.items.filter((f) => f.action !== 'none');
