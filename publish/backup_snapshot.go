@@ -9,8 +9,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/sitefiles"
 )
+
+// settingsName is the site's own settings. Git ignores them where a .gitignore
+// hides all of .javert, and not only the working files there.
+const settingsName = string(engine.SettingsFile)
 
 // unpublished is what a snapshot is made of. Paths are from the site's root.
 type unpublished struct {
@@ -121,6 +126,12 @@ func (b *Backups) unpublished(ctx context.Context, source *repo, remote string) 
 			u.executable[file] = info.Mode().Perm()&0o100 != 0
 		}
 	}
+	{
+		_, statErr := os.Lstat(filepath.Join(source.root, filepath.FromSlash(source.prefix+settingsName)))
+		if statErr == nil && source.ignores(ctx, source.prefix+settingsName) {
+			u.leftOut = append(u.leftOut, LeftOut{Path: settingsName, Reason: "Git ignores it. If a .gitignore file has the line /.javert/, change that to /.javert/work/"})
+		}
+	}
 end:
 	return u, err
 }
@@ -223,7 +234,7 @@ func (b *Backups) push(ctx context.Context, source *repo, remote, id string) (me
 
 	tip, _ = store.run(ctx, nil, "rev-parse", "--verify", "-q", backupRefs+id)
 	if tip == "" {
-		message = "Everything is published, so there is nothing to back up."
+		message = "There is nothing to back up."
 		goto end
 	}
 	pushed, _ = store.run(ctx, nil, "rev-parse", "--verify", "-q", pushedRefs+id)

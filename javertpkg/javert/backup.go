@@ -161,6 +161,7 @@ func ListBackups(args Args, name string, others bool) error {
 		if state.LastAttempt != nil && state.LastAttempt.Failed != "" {
 			args.Writer.Printf("The last try failed, on %s: %s\n", state.LastAttempt.Time.Local().Format(time.DateTime), state.LastAttempt.Message)
 		}
+		showLeftOut(args, state.LeftOut)
 		list, total, err = b.List(args.Context, maxShownBackups, 0)
 		if err != nil || total == 0 {
 			goto end

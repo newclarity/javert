@@ -29,6 +29,17 @@ func TestBackupCommands(t *testing.T) {
 	repo.Git("push", "-q", "-u", "origin", "main")
 	c.ok("nothing to back up", "", "backup", "now")
 
+	repo.Write(".gitignore", "/.javert/\n")
+	repo.Write(".javert/config.yaml", "publish_grace: 1m\n")
+	for _, command := range []string{"now", "list"} {
+		c.ok("Left out: .javert/config.yaml, because Git ignores it. If a .gitignore file has the line /.javert/, change that to /.javert/work/.", "", "backup", command)
+	}
+	err := os.Remove(filepath.Join(repo.Dir, ".javert/config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Write(".gitignore", "/.javert/work/\n")
+
 	repo.Write("content/a.md", "---\ntitle: Backed Up\ndate: 2020-01-02\n---\n")
 	repo.Write("content/secret.md", "---\ntitle: Secret\ndraft: true\n---\nThe secret text.\n")
 	c.ok("Backed up.", "", "backup", "now")

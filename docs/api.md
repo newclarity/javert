@@ -278,6 +278,9 @@ for content, images and data, new and deleted files too, and `.javert/config.yam
 that are committed but not pushed are in it as well. Other changed files stay out, as they could have
 passwords, and so do files that Git ignores and files over 50 MB. What was typed and not
 saved, and edits made with SQL that are not in the files yet, are not backed up.
+`left_out` names files that should be in it and cannot be, with the reason. The settings
+are among them if the site's `.gitignore` hides all of `.javert/`: only `.javert/work/`
+belongs there.
 
 **Where it is.** In `refs/javert/backup/<random name>`, one for each computer. That is
 outside all branches, so no host takes it for a version of the site to show, and a clone

@@ -157,6 +157,29 @@ func TestBackup(t *testing.T) {
 	}
 }
 
+// TestBackupOfHiddenSettings checks that the user hears of it if Git ignores the
+// site's settings.
+func TestBackupOfHiddenSettings(t *testing.T) {
+	for _, prefix := range []string{"", "site/"} {
+		t.Run("in "+prefix, func(t *testing.T) {
+			f := newBackup(t, prefix)
+			f.Write(prefix+".gitignore", "/.javert/\n")
+			if s := f.backUp(f.Backups); len(s.LeftOut) > 0 {
+				t.Errorf("without settings: %+v", s.LeftOut)
+			}
+			f.Write(prefix+".javert/config.yaml", "publish_grace: 2h\n")
+			s := f.backUp(f.Backups)
+			if len(s.LeftOut) != 1 || s.LeftOut[0].Path != ".javert/config.yaml" || !strings.Contains(s.LeftOut[0].Reason, "change that to /.javert/work/") || len(f.refs()) > 0 {
+				t.Errorf("hidden: %+v, %q", s.LeftOut, f.refs())
+			}
+			f.Write(prefix+".gitignore", "/.javert/work/\n")
+			if s = f.backUp(f.Backups); len(s.LeftOut) > 0 || len(f.refs()) != 1 {
+				t.Errorf("no longer hidden: %+v, %q", s.LeftOut, f.refs())
+			}
+		})
+	}
+}
+
 func TestBackupFailsAndGoesOn(t *testing.T) {
 	f := newBackup(t, "")
 	f.save("content/a.md", "---\ntitle: A2\n---\n")
