@@ -36,6 +36,9 @@ type Settings struct {
 	// Publish says how the site is published. A site that is deployed when a
 	// branch of its Git repository is pushed needs none of it.
 	Publish PublishSettings `yaml:"publish"`
+	// Staging says where a copy of the site goes for others to look at before it
+	// is published.
+	Staging StagingSettings `yaml:"staging"`
 	// ExternalLinks says when links to other sites are checked: ExternalDaily,
 	// or "" for only when the user asks.
 	ExternalLinks string `yaml:"external_links"`
@@ -69,6 +72,17 @@ type BeforeSettings struct {
 	// Commit lists the files that it writes and that are to be committed too, as
 	// paths from the site's folder. Hugo may not read them.
 	Commit []string `yaml:"commit"`
+}
+
+// StagingSettings are for a copy of the site on a host of its own. They are not
+// checked here, so that a mistake in them does not keep the site from loading.
+type StagingSettings struct {
+	// URL is where people see it, and Repository the Git repository, for the
+	// finished pages alone, that the host serves.
+	URL        string `yaml:"url"`
+	Repository string `yaml:"repository"`
+	// Branch is the one to push to. Without it, that is the repository's default.
+	Branch string `yaml:"branch"`
 }
 
 // Settings returns the site's settings, as they are in the file now.

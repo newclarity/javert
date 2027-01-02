@@ -134,8 +134,18 @@ func look(ctx context.Context, browser *http.Client, at string) (text string, ok
 	return strings.Join(sitecheck.Texts(data), "\n"), ok
 }
 
-// watch looks at the live site until the changes are there.
-func (d *Desk) watch(e *filed, signs []sign) {
+// news is what the user hears in the end: seen, or not.
+type news struct {
+	seen, unseen string
+}
+
+var liveNews = news{
+	seen:   " The changes are live now.",
+	unseen: " Javert has not seen the changes on the live site yet. That need not mean that something went wrong; look for yourself.",
+}
+
+// watch looks at a site until the changes are there.
+func (d *Desk) watch(e *filed, signs []sign, n news) {
 	for _, wait := range d.waits {
 		select {
 		case <-time.After(wait):
@@ -145,13 +155,13 @@ func (d *Desk) watch(e *filed, signs []sign) {
 		if isLive(d.life, d.site.Browser, signs) {
 			d.set(e, func(p *Publication) {
 				p.Live, p.LiveCheck = true, LiveSeen
-				p.Message += " The changes are live now."
+				p.Message += n.seen
 			})
 			return
 		}
 	}
 	d.set(e, func(p *Publication) {
 		p.LiveCheck = LiveUnconfirmed
-		p.Message += " Javert has not seen the changes on the live site yet. That need not mean that something went wrong; look for yourself."
+		p.Message += n.unseen
 	})
 }

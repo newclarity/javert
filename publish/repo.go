@@ -24,6 +24,8 @@ type repo struct {
 	prefix string
 	// log gets what the user should be able to read afterwards.
 	log io.Writer
+	// env is for every command.
+	env []string
 }
 
 // misleading are environment variables that would make Git look elsewhere.
@@ -75,7 +77,7 @@ func (r *repo) run(ctx context.Context, c *call, args ...string) (out string, er
 	cmd := exec.CommandContext(ctx, r.git, args...)
 	cmd.Dir = r.root
 	// Git's messages are looked at, so they have to be in English.
-	cmd.Env = environment("LANGUAGE=en")
+	cmd.Env = append(environment("LANGUAGE=en"), r.env...)
 	if c == nil || !c.hooks {
 		cmd.Env = append(cmd.Env, "GIT_LITERAL_PATHSPECS=1")
 	}

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -43,6 +44,7 @@ type Step string
 
 const (
 	StepBuild  Step = "build"
+	StepSearch Step = "search"
 	StepBefore Step = "before"
 	StepCommit Step = "commit"
 	StepCheck  Step = "check"
@@ -121,6 +123,11 @@ type Site struct {
 	Alone func(ctx context.Context, do func() error) error
 	// Browser looks whether the changes are online. If it is nil, nobody looks.
 	Browser *http.Client
+	// Staging returns a private folder for the staging site, which can be large
+	// and need not be in Work. It is nil if there is no staging.
+	Staging func() (dt.DirPath, error)
+	// Tools is a private folder for programs that Javert fetches.
+	Tools dt.DirPath
 	// Hugo and Git are the programs to run, by default those in the PATH.
 	Hugo, Git dt.Filepath
 }
@@ -171,6 +178,8 @@ type job struct {
 	// commit is what is published.
 	commit string
 	pushed *bool
+	// stage is nil if the live site is published.
+	stage *stage
 }
 
 func newID() string { return strings.ToLower(rand.Text()) }
@@ -299,6 +308,9 @@ func (j *job) choose(ctx context.Context) (err error) {
 		case dirty:
 			j.files = append(j.files, name)
 		}
+	}
+	if j.stage != nil {
+		j.addPicks(slices.Sorted(maps.Keys(states)))
 	}
 	j.tree, err = j.repo.tree(ctx, j.head, j.files, index)
 	if err != nil {

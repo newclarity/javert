@@ -659,7 +659,7 @@ func (h startsAgain) Handle(_ context.Context, r slog.Record) error {
 // begin.
 func TestEndedIsEnded(t *testing.T) {
 	again := func(f *fixture) {
-		e, j, lock, err := f.begin()
+		e, j, lock, err := f.begin(Live)
 		if err != nil {
 			id, _ := ErrValue[string](err, "id")
 			t.Errorf("the next one was refused, with the id %q: %v", id, err)

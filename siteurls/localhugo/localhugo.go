@@ -39,6 +39,8 @@ type Source struct {
 	Hugo dt.Filepath
 	// Environment is the one to build for, by default production.
 	Environment string
+	// Base is used in place of the base URL in the site's config, if it is set.
+	Base string
 	// Modules makes Stamp faster from the second time on. It can be nil.
 	Modules *ModuleCache
 }
@@ -262,6 +264,9 @@ func (s Source) runWith(ctx context.Context, env []string, args ...string) (out 
 	var message string
 
 	args = append(args, "--environment", cmp.Or(s.Environment, hugoconf.Production))
+	if s.Base != "" {
+		args = append(args, "--baseURL", s.Base)
+	}
 	cmd := exec.CommandContext(ctx, cmp.Or(string(s.Hugo), "hugo"), args...)
 	cmd.Dir = string(s.Dir)
 	cmd.Env = append(os.Environ(), env...)

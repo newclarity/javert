@@ -91,13 +91,9 @@ func deployBranches(root string) (names []string, anyBranch bool, err error) {
 	var files []string
 	var data []byte
 
-	for _, ext := range []string{"*.yml", "*.yaml"} {
-		found, globErr := filepath.Glob(filepath.Join(root, filepath.FromSlash(workflows), ext))
-		if globErr != nil {
-			err = globErr
-			goto end
-		}
-		files = append(files, found...)
+	files, err = workflowFiles(root)
+	if err != nil {
+		goto end
 	}
 	for _, file := range files {
 		var w workflow
@@ -123,6 +119,19 @@ func deployBranches(root string) (names []string, anyBranch bool, err error) {
 	slices.Sort(names)
 end:
 	return names, anyBranch, err
+}
+
+// workflowFiles returns the files with a site's workflows.
+func workflowFiles(root string) (files []string, err error) {
+	for _, ext := range []string{"*.yml", "*.yaml"} {
+		var found []string
+		found, err = filepath.Glob(filepath.Join(root, filepath.FromSlash(workflows), ext))
+		if err != nil {
+			break
+		}
+		files = append(files, found...)
+	}
+	return files, err
 }
 
 // pickBranch chooses the branch to push to. usual is the remote's default.

@@ -21,6 +21,13 @@ const (
 	DeployFailed        Reason = "deploy_failed"
 	ChangedMeanwhile    Reason = "changed_meanwhile"
 	Stopped             Reason = "stopped"
+	// StagingNotSetUp means that the settings do not say where staging goes, or
+	// not in a way that can be used.
+	StagingNotSetUp Reason = "staging_not_set_up"
+	// StagingRefused means that staging would overwrite something else.
+	StagingRefused Reason = "staging_refused"
+	// SearchFailed means that the search index could not be made.
+	SearchFailed Reason = "search_failed"
 	// Failed is for what has no reason of its own.
 	Failed Reason = "failed"
 )

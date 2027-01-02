@@ -24,6 +24,14 @@ const (
 	Failure State = "failed"
 )
 
+// Target says which site was published.
+type Target string
+
+const (
+	Live    Target = "live"
+	Staging Target = "staging"
+)
+
 // kept is how many publications of a site are remembered.
 const kept = 20
 
@@ -31,9 +39,12 @@ const lockFile = "publish.lock"
 
 // Publication is one time that a site was, or is being, published.
 type Publication struct {
-	ID    string
-	State State
-	Step  Step
+	ID string
+	// Target is the site that it is for, and URL the staging site, or "".
+	Target Target
+	URL    string
+	State  State
+	Step   Step
 	// Reason is why it failed, for a program, or "". Message says how it went.
 	Reason  Reason
 	Message string
@@ -69,9 +80,11 @@ type Desk struct {
 	log  *slog.Logger
 	// waits are the times between looks at the live site.
 	waits []time.Duration
-	life  context.Context
-	end   context.CancelFunc
-	tasks sync.WaitGroup
+	// search makes search indexes.
+	search pagefind
+	life   context.Context
+	end    context.CancelFunc
+	tasks  sync.WaitGroup
 	// looking is for the looks at the live site.
 	looking sync.WaitGroup
 
@@ -88,7 +101,7 @@ type filed struct {
 // NewDesk returns a Desk for a site.
 func NewDesk(site Site, log *slog.Logger) *Desk {
 	life, end := context.WithCancel(context.Background())
-	return &Desk{site: site, log: log, waits: liveWaits, life: life, end: end}
+	return &Desk{site: site, log: log, waits: liveWaits, search: usualPagefind, life: life, end: end}
 }
 
 // Start builds the site and compares it with what is online, which takes as
@@ -104,7 +117,7 @@ func (d *Desk) Start(ctx context.Context, agreed Confirmation) (p Publication, e
 	var j *job
 	var lock *flock.Flock
 
-	e, j, lock, err = d.begin()
+	e, j, lock, err = d.begin(Live)
 	if err != nil {
 		goto end
 	}
@@ -143,7 +156,7 @@ func (d *Desk) Start(ctx context.Context, agreed Confirmation) (p Publication, e
 		d.finish(e, j, message, err)
 		if err == nil && d.looks(j) {
 			// The site can be published again meanwhile.
-			d.looking.Go(func() { d.watch(e, j.expected) })
+			d.looking.Go(func() { d.watch(e, j.expected, liveNews) })
 		}
 	})
 end:
@@ -156,11 +169,11 @@ func (d *Desk) looks(j *job) bool {
 }
 
 // begin makes sure that nobody else publishes the site.
-func (d *Desk) begin() (e *filed, j *job, lock *flock.Flock, err error) {
+func (d *Desk) begin(target Target) (e *filed, j *job, lock *flock.Flock, err error) {
 	var free bool
 
 	j = &job{site: d.site, log: &output{}}
-	e = &filed{Publication: Publication{State: Running, Step: StepBuild, LiveCheck: LiveNone, Started: time.Now().UTC().Truncate(time.Second)}, output: j.log}
+	e = &filed{Publication: Publication{Target: target, State: Running, Step: StepBuild, LiveCheck: LiveNone, Started: time.Now().UTC().Truncate(time.Second)}, output: j.log}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	i := slices.IndexFunc(d.list, func(e *filed) bool { return e.State == Running })
@@ -227,6 +240,9 @@ func (d *Desk) finish(e *filed, j *job, message string, err error) {
 		p.State, p.Message, p.Finished = Done, message, time.Now().UTC().Truncate(time.Second)
 		p.Branch, p.Commit, p.Pushed, p.LeftOut = j.deploy, j.commit, j.pushed, j.leftOut
 		p.report(j.problems)
+		if j.stage != nil {
+			p.URL = j.stage.address
+		}
 		if err == nil && d.looks(j) {
 			p.LiveCheck = LiveWaiting
 		}
