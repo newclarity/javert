@@ -21,16 +21,13 @@ let browser;
 /** All files of a site and what is in them, except what Javert and Hugo keep there. */
 function filesOf(dir) {
   // Javert clears up in its folder meanwhile, so that is not even looked into.
-  const own = new Set(['.javert', '.git', '.hugo_build.lock']);
-  return new Map(
-    readdirSync(dir, { withFileTypes: true })
-      .filter((e) => !own.has(e.name))
-      .flatMap((e) => (e.isDirectory() ? readdirSync(join(dir, e.name), { recursive: true, withFileTypes: true }) : [e]))
-      .filter((e) => e.isFile())
-      .map((e) => join(e.parentPath, e.name))
-      .sort()
-      .map((f) => [relative(dir, f), createHash('sha256').update(readFileSync(f)).digest('hex')]),
-  );
+  const own = new Set(['.git', '.hugo_build.lock', join('.javert', 'work')]);
+  const walk = (folder) => readdirSync(folder, { withFileTypes: true }).flatMap((e) => {
+    const path = join(folder, e.name);
+    if (own.has(relative(dir, path))) return [];
+    return e.isDirectory() ? walk(path) : e.isFile() ? [path] : [];
+  });
+  return new Map(walk(dir).sort().map((f) => [relative(dir, f), createHash('sha256').update(readFileSync(f)).digest('hex')]));
 }
 const differing = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((f) => a.get(f) !== b.get(f));
 

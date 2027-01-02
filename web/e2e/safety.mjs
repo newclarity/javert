@@ -33,7 +33,8 @@ try {
   writeFileSync(join(real.dir, 'outside/linked.md'), '---\ntitle: Linked\n---\nText.\n');
   makeSite(site, {
     'hugo.yaml': 'baseURL: https://real.test/\ntitle: Real\n',
-    '.javert/config.yaml': `publish: {check: "sh ${real.dir}/hooks/check", deploy: "sh ${real.dir}/hooks/deploy", branch: live}\nstaging: {url: https://staging.real.test/, repository: ${host}}\nexternal_links: daily\n# Remarks stay\npublish_grace: 1h\n`,
+    '.javert/config.yaml': `publish: {before: {run: "sh ${real.dir}/hooks/before"}, check: "sh ${real.dir}/hooks/check", deploy: "sh ${real.dir}/hooks/deploy", branch: live}\nstaging: {url: https://staging.real.test/, repository: ${host}}\nexternal_links: daily\n# Remarks stay\npublish_grace: 1h\n`,
+    '.javert/rules/one.yaml': 'a: 1\n', '.javert/work/journal.json': '{}', '.javert/work/.gitignore': '*\n',
     'content/news/one.md': '---\ntitle: One\n---\nText.\n',
     'content/resources/two.md': '---\ntitle: Two\n---\nText.\n',
     'layouts/all.html': '{{ .Title }}',
@@ -48,7 +49,7 @@ try {
   git(site, 'remote', 'add', 'origin', host);
   git(site, 'push', '-q', '-u', 'origin', 'main');
   for (const [key, value] of [['remote.origin.pushurl', host], [`url.${host}.insteadOf`, temp.dir], ['include.path', join(home, '.gitconfig')], ['remote.pushDefault', 'origin']]) git(site, 'config', key, value);
-  for (const name of ['pre-commit', 'post-commit', 'pre-push', 'check', 'deploy']) {
+  for (const name of ['pre-commit', 'post-commit', 'pre-push', 'before', 'check', 'deploy']) {
     for (const file of [join(real.dir, 'hooks', name), join(site, '.git/hooks', name)]) {
       writeFileSync(file, mark(name));
       chmodSync(file, 0o755);
@@ -70,7 +71,9 @@ try {
   check('content is copied, also from links and from folders with a common name',
     ['content/linked/linked.md', 'content/resources/two.md', 'themes/one/theme.txt'].every((f) => existsSync(join(copy.dir, f))) && !existsSync(join(copy.dir, 'public')));
   const settings = readFileSync(join(copy.dir, '.javert/config.yaml'), 'utf8');
-  check('the site’s own commands are taken out of its settings, and nothing else', !/publish:|deploy|check|external_links|staging/.test(settings) && settings.includes('publish_grace: 1h') && settings.includes('Remarks stay'), settings);
+  check('the site’s own commands are taken out of its settings, and nothing else', !/publish:|before|deploy|check|external_links|staging/.test(settings) && settings.includes('publish_grace: 1h') && settings.includes('Remarks stay'), settings);
+
+  check('Javert’s rules for the site are copied, but not its working files', [copy, fromLinked].every((s) => existsSync(join(s.dir, '.javert/rules/one.yaml')) && !existsSync(join(s.dir, '.javert/work'))));
 
   // Publish both with the real service, as the button does. It takes every question about staging as confirmed.
   const stagings = [copy, fromLinked].map((s) => giveStaging(temp.dir, s.dir));
@@ -195,7 +198,7 @@ try {
   check('it would have, had it not been told', looking.live_check === 'waiting' && asked.some((url) => url.startsWith('/looking')), asked);
   await sleep(300);
   check('the real site, its host and what it links to are as before', state() === before);
-  check('no hook and no command of the real site ran', !['pre-commit', 'post-commit', 'pre-push', 'check', 'deploy'].some((name) => existsSync(join(marks, name))));
+  check('no hook and no command of the real site ran', !['pre-commit', 'post-commit', 'pre-push', 'before', 'check', 'deploy'].some((name) => existsSync(join(marks, name))));
 
   // Each way out is refused, by the check alone, and then by what adds sites.
   const ways = {
@@ -214,6 +217,7 @@ try {
     'a repository inside': (d) => cpSync(host, join(d, 'themes/one/.git'), { recursive: true }),
     'a command to deploy': (d) => writeSettings(d, '"publish":\n  deploy: make deploy\n'),
     'a command to check': (d) => writeSettings(d, '{publish: {check: make}}\n'),
+    'a command to run before': (d) => writeSettings(d, 'publish: {before: {run: make}}\n'),
     'asking other sites every day': (d) => writeSettings(d, 'external_links: daily\n'),
     'a staging repository elsewhere': (d) => writeSettings(d, `staging: {repository: ${host}}\n`),
     'a staging repository on the web': (d) => writeSettings(d, 'staging: {url: https://a.test/, repository: https://example.com/a.git}\n'),

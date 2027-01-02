@@ -162,7 +162,8 @@ export function assertSafe(temp, dir) {
   const settings = join(dir, SETTINGS);
   if (existsSync(settings)) {
     const { publish, external_links: links, staging } = parseDocument(readFileSync(settings, 'utf8')).toJS() ?? {};
-    if (publish?.check || publish?.deploy) refuse('its settings have commands of their own to publish it');
+    // All but the branch are commands, and so may be what a later version adds.
+    if (Object.keys(Object(publish)).some((name) => name !== 'branch')) refuse('its settings have commands of their own to publish it');
     if (links) refuse('its settings have other sites asked by themselves');
     if (staging !== undefined && staging !== null) {
       const { repository, url, branch, ...others } = Object(staging);
