@@ -72,13 +72,20 @@ func (s *openSite) backUpIfDue(now time.Time) {
 		if err == nil && state.Off {
 			return
 		}
-		s.runBackup()
+		s.startBackup()
 	})
 }
 
-// runBackup makes a backup, and plans another try if it fails.
-func (s *openSite) runBackup() {
-	err := s.backups.Run(s.life)
+// startBackup makes a backup in the background, unless one is being made.
+func (s *openSite) startBackup() {
+	run, err := s.backups.Begin()
+	if err == nil {
+		s.tasks.Go(func() { s.planNext(run(s.life)) })
+	}
+}
+
+// planNext plans another try if a backup failed.
+func (s *openSite) planNext(err error) {
 	if s.life.Err() != nil {
 		return
 	}

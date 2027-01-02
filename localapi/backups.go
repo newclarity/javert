@@ -73,7 +73,8 @@ func (s *Service) describeBackup(c *call, site *openSite) (r backupReply, err er
 			r.LastAttempt.State = publish.Failure
 		}
 	}
-	if state.Unavailable != "" && (r.LastAttempt == nil || r.LastAttempt.State == publish.Done) {
+	if state.Unavailable != "" {
+		// Whatever went wrong before does not matter now.
 		r.LastAttempt = &backupAttempt{Time: time.Now().UTC().Truncate(time.Second), State: publish.Failure, Message: site.scrub.clean(state.Unavailable)}
 	}
 	for _, l := range state.LeftOut {
@@ -108,6 +109,7 @@ type backupSettings struct {
 // others can read.
 func (s *Service) setBackup(c *call) (result any, err error) {
 	var in backupSettings
+	var reply backupReply
 	var version *sitefiles.Version
 	var state publish.BackupState
 
@@ -159,12 +161,24 @@ func (s *Service) setBackup(c *call) (result any, err error) {
 	}
 	// Whether the user has to be asked follows from both.
 	err = site.backups.LookAgain(c.Context())
-	if err == nil {
-		result, err = s.describeBackup(c, site)
+	if err != nil {
+		goto end
 	}
+	reply, err = s.describeBackup(c, site)
+	if err != nil {
+		goto end
+	}
+	if reply.State == backupOn && (isYes(in.Enabled) || isYes(in.AllowPublic)) {
+		// What waited for this need not wait for the next edit.
+		reply.Running = true
+		site.startBackup()
+	}
+	result = reply
 end:
 	return result, err
 }
+
+func isYes(answer *bool) bool { return answer != nil && *answer }
 
 // backUpNow makes a backup at once.
 func (s *Service) backUpNow(c *call) (result any, err error) {
@@ -198,7 +212,7 @@ func (s *Service) backUpNow(c *call) (result any, err error) {
 	case err == nil && !waiting:
 		c.code = http.StatusOK
 	case err == nil:
-		site.tasks.Go(site.runBackup)
+		site.startBackup()
 	}
 	if err != nil {
 		goto end

@@ -561,6 +561,10 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	looked := p.do("POST", "/sites/ice/check-remote")
 	p.with("POST", "/sites/ice/pull", fmt.Sprintf(`{"to": %q}`, looked.json["to"]))
 	p.with("PUT", "/sites/ice/backup", `{"enabled": true}`, "If-Match", p.do("GET", "/sites/ice/backup").Header.Get("ETag"))
+	// That makes a backup, and the next one has to have the change.
+	for p.do("GET", "/sites/ice/backup").json["running"] == true {
+		time.Sleep(20 * time.Millisecond)
+	}
 	repo.Write("content/bare.md", "Changed.\n")
 	p.do("POST", "/sites/ice/backups")
 	snapshot := "/sites/ice/backups/" + p.do("GET", "/sites/ice/backups").items()[0].(object)["id"].(string)

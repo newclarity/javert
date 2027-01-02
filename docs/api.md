@@ -292,7 +292,8 @@ after 5, 15 and 30 minutes, and then every hour. Nothing asks for a password. `G
 
 **Who can read it.** Backups are on from the start if the repository is private. If
 anybody can read it, or Javert cannot tell, nothing is pushed until the user agrees to
-that, for this repository: unfinished pages could be read there. That is not the same
+that, for this repository: unfinished pages could be read there. What waited is pushed
+right after the yes. That is not the same
 yes as the one for publishing. Javert looks again before each backup, as a repository
 can become public.
 

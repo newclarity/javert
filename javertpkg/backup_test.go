@@ -53,7 +53,8 @@ func TestBackupCommands(t *testing.T) {
 	c.ok("just like that already", "", "backup", "restore", id, "--file", "content/a.md")
 	c.ok("still works", "", "backup", "off")
 	c.ok("Automatic backups are off", "", "backup", "list")
-	c.ok("backs up", "", "backup", "on")
+	repo.Write("content/a.md", "---\ntitle: While It Was Off\ndate: 2020-01-02\n---\n")
+	c.ok("Backed up.", "", "backup", "on")
 
 	c.isOwner = true
 	c.ok("Removed the page from the backups", "erase\n", "page", "delete", "content/secret.md", "--yes", "--erase-copy", "--reason", "It has to go")

@@ -75,39 +75,44 @@ end:
 
 // BackUpNow backs up the files that are not published yet.
 func BackUpNow(args Args, name string) error {
-	return backupsOf(args, name, func(_ *workspace, b *publish.Backups, sources localapi.SourceState) (err error) {
-		var state publish.BackupState
-		var refused *publish.Refused
+	return backupsOf(args, name, func(_ *workspace, b *publish.Backups, sources localapi.SourceState) error {
+		return makeBackup(args, b, sources)
+	})
+}
 
-		_, err = b.Prepare(args.Context)
-		if errors.As(err, &refused) && refused.Reason == publish.NeedsConsent {
-			state, err = b.State(args.Context)
-			if err != nil {
-				goto end
-			}
-			args.Writer.Printf("%s\n%s.\n", state.Repository, refused.Message)
-			err = newAsker(args).agree("\nBack up there all the same?", "yes", "run it in a terminal")
-			if err == nil {
-				err = sources.AllowBackup(state.Repository, true)
-			}
-		}
-		if err == nil {
-			err = b.Run(args.Context)
-		}
-		if errors.As(err, &refused) {
-			err = NewErr(ErrNotBackedUp, "reason", refused.Message)
-		}
+// makeBackup makes a backup, and asks first if others can read the repository.
+func makeBackup(args Args, b *publish.Backups, sources localapi.SourceState) (err error) {
+	var state publish.BackupState
+	var refused *publish.Refused
+
+	_, err = b.Prepare(args.Context)
+	if errors.As(err, &refused) && refused.Reason == publish.NeedsConsent {
+		state, err = b.State(args.Context)
 		if err != nil {
 			goto end
 		}
-		state, err = b.State(args.Context)
+		args.Writer.Printf("%s\n%s.\n", state.Repository, refused.Message)
+		err = newAsker(args).agree("\nBack up there all the same?", "yes", "run it in a terminal")
 		if err == nil {
-			args.Writer.Printf("%s\n", state.LastAttempt.Message)
-			showLeftOut(args, state.LeftOut)
+			err = sources.AllowBackup(state.Repository, true)
 		}
-	end:
-		return err
-	})
+	}
+	if err == nil {
+		err = b.Run(args.Context)
+	}
+	if errors.As(err, &refused) {
+		err = NewErr(ErrNotBackedUp, "reason", refused.Message)
+	}
+	if err != nil {
+		goto end
+	}
+	state, err = b.State(args.Context)
+	if err == nil {
+		args.Writer.Printf("%s\n", state.LastAttempt.Message)
+		showLeftOut(args, state.LeftOut)
+	}
+end:
+	return err
 }
 
 func showLeftOut(args Args, list []publish.LeftOut) {
@@ -118,13 +123,15 @@ func showLeftOut(args Args, list []publish.LeftOut) {
 
 // TurnBackups turns automatic backups on or off.
 func TurnBackups(args Args, name string, on bool) error {
-	return backupsOf(args, name, func(w *workspace, b *publish.Backups, _ localapi.SourceState) (err error) {
+	return backupsOf(args, name, func(w *workspace, b *publish.Backups, sources localapi.SourceState) (err error) {
 		err = b.Turn(args.Context, on)
 		if err != nil {
 			goto end
 		}
 		if on {
+			// As in the GUI, what waited for this is backed up now.
 			args.Writer.Printf("`javert serve` backs up %s a few minutes after each edit.\n", w.listed.Name)
+			err = makeBackup(args, b, sources)
 			goto end
 		}
 		args.Writer.Printf("%s is not backed up automatically any more. `javert backup now` still works, and the backups stay.\n", w.listed.Name)

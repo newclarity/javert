@@ -23,6 +23,8 @@ func newBackupSite(t *testing.T) (s *backupSite) {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// No test asks another computer.
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	service := startWith(t, Args{Folder: newTestFolder(t), NoLiveCheck: true})
 	s = &backupSite{}
 	s.dir = service.addSite("ice", map[string]string{
@@ -164,6 +166,7 @@ func TestBackupSettings(t *testing.T) {
 	if r := s.put(`{"enabled": true}`); r.json["state"] != "on" {
 		t.Errorf("%s", r.text)
 	}
+	s.done()
 	// Nobody can tell who reads it, as the service looks at nothing online.
 	s.repo.Git("remote", "set-url", "origin", "https://git.test/ann/site.git")
 	s.repo.Write("content/new.md", "---\ntitle: New\n---\n")
@@ -251,5 +254,51 @@ func TestAutomaticBackup(t *testing.T) {
 	}
 	if refs := s.refs(); refs == "" || !strings.Contains(s.repo.Git("--git-dir="+s.host, "ls-tree", "-r", "--name-only", refs), "files/content/ice/draft") {
 		t.Errorf("no backup: %s", s.backup().text)
+	}
+}
+
+// TestBackupAfterYes agrees to a repository while a snapshot waits. The GUI also
+// asks for a backup right after that.
+func TestBackupAfterYes(t *testing.T) {
+	for _, body := range []string{`{"allow_public": true}`, `{"enabled": true}`} {
+		for _, more := range []bool{false, true} {
+			t.Run(fmt.Sprint(body, more), func(t *testing.T) {
+				s := newBackupSite(t)
+				s.repo.Write("content/new.md", "---\ntitle: New\n---\n")
+				s.do("POST", "/sites/ice/load")
+				agreed := strings.Contains(body, "allow_public")
+				if !agreed {
+					s.put(`{"enabled": false}`)
+				}
+				if agreed {
+					// A folder whose name Git understands, and Javert cannot judge.
+					s.repo.Git("remote", "set-url", "origin", "../"+filepath.Base(filepath.Dir(s.host))+"/host.git")
+					err := os.Symlink(filepath.Dir(s.host), filepath.Join(filepath.Dir(s.dir), filepath.Base(filepath.Dir(s.host))))
+					if err != nil && !os.IsExist(err) {
+						t.Fatal(err)
+					}
+					s.want(s.with("POST", "/sites/ice/backups", ""), 409, CodeNeedsConfirmation)
+				}
+				r := s.put(body)
+				if r.StatusCode != 200 || r.json["state"] != "on" || r.json["running"] != true {
+					t.Errorf("%d %s", r.StatusCode, r.text)
+				}
+				if more {
+					if r = s.with("POST", "/sites/ice/backups", ""); r.StatusCode != 202 && r.StatusCode != 200 {
+						t.Errorf("%d %s", r.StatusCode, r.text)
+					}
+				}
+				for end := time.Now().Add(20 * time.Second); s.refs() == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+				}
+				r = s.done()
+				attempt, _ := r.json["last_attempt"].(map[string]any)
+				if attempt["state"] != "done" || r.json["last_success"] == nil || r.json["next_attempt"] != nil {
+					t.Errorf("%s", r.text)
+				}
+				if total := s.do("GET", "/sites/ice/backups").json["total"]; total != 1.0 || strings.Contains(s.refs(), "\n") {
+					t.Errorf("%v snapshots, and %s", total, s.refs())
+				}
+			})
+		}
 	}
 }

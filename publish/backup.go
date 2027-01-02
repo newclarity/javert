@@ -283,17 +283,33 @@ func (b *Backups) Turn(ctx context.Context, on bool) error {
 // being made. Any other failure is in the state, for the user, and the error says
 // the same.
 func (b *Backups) Run(ctx context.Context) (err error) {
-	var refused *Refused
-	var message string
+	run, err := b.Begin()
+	if err == nil {
+		err = run(ctx)
+	}
+	return err
+}
 
+// Begin is Run for the background: State says at once that a backup is being made,
+// and run makes it. It has to be called.
+func (b *Backups) Begin() (run func(ctx context.Context) error, err error) {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.running {
-		b.mu.Unlock()
-		return NewErr(ErrAlready)
+		err = NewErr(ErrAlready)
+		goto end
 	}
 	b.running = true
 	b.turns++
-	b.mu.Unlock()
+	run = b.make
+end:
+	return run, err
+}
+
+func (b *Backups) make(ctx context.Context) (err error) {
+	var refused *Refused
+	var message string
+
 	err = b.locked(ctx, func() (err error) {
 		message, err = b.backUp(ctx)
 		if ctx.Err() != nil {
