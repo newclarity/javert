@@ -20,6 +20,8 @@ const WORDS: Record<string, string> = {
   nothing_to_change: 'There is nothing to change',
   urls_unknown: 'Hugo could not give the addresses',
   url_taken: 'Another page already has that address',
+  not_pulled: 'The changes could not be pulled',
+  repository_busy: 'A merge or a rebase is not finished in the site’s repository',
   not_confirmed: 'It was not confirmed on your computer',
   cannot_confirm: 'This computer can’t show the prompt to confirm it',
   staging_url_is_live: 'That is the URL of the live site',

@@ -151,4 +151,9 @@ func TestPostsAndPages(t *testing.T) {
 			t.Errorf("is_post=%s: %s, want %s", query, titles, want)
 		}
 	}
+	for path, want := range map[string]int{"content/news/two.md": 1, "content/news/tw": 0} {
+		if got := p.do("GET", "/sites/ice/pages?path="+path).items(); len(got) != want {
+			t.Errorf("path=%s: %v", path, got)
+		}
+	}
 }

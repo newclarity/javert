@@ -104,6 +104,8 @@ export interface Publication {
   problems_total?: number;
   /** Whether Javert has seen the pages online. It can be waiting after state is done. */
   live_check?: 'none' | 'waiting' | 'seen' | 'unconfirmed';
+  /** What the remote has, if its newer commits kept this one back. */
+  newer?: Newer | null;
 }
 
 /** Something wrong with the site, such as a link that leads nowhere. */
@@ -225,6 +227,33 @@ export type PlanRequest =
   /** With redirect, an address that the undo moves leads to the one it gets. */
   | { kind: 'undo'; change: number; redirect?: true };
 
+/** What the remote has that this computer does not. */
+export interface Newer {
+  /** Only what is behind can be pulled. */
+  state: 'up_to_date' | 'behind' | 'blocked' | 'diverged' | 'unknown';
+  branch: string | null;
+  remote: string | null;
+  /** The last commit, to say yes to. */
+  to: string | null;
+  /** The newest first, and not more than 200. */
+  commits: OtherCommit[];
+  commits_total: number;
+  files: string[];
+  files_total: number;
+  /** Files here that are not committed and would be overwritten. */
+  in_the_way: string[];
+  /** The names in javert.yaml whose settings would change. */
+  settings_changed: string[];
+  message: string;
+}
+
+export interface Pulled {
+  branch: string;
+  commit: string;
+  files: string[];
+  files_total: number;
+}
+
 /** Where a site's staging site is, and what can go there. */
 export interface Staging {
   /** Whether both settings are there. It does not mean that they work. */
@@ -332,6 +361,11 @@ export class SiteWrites {
 
   publish = async (confirmed: Confirmed) => (await this.send<Publication>('POST', '/publications', { body: confirmed })).data;
   publication = async (id: string) => (await this.send<Publication>('GET', `/publications/${encodeURIComponent(id)}`)).data;
+
+  /** Asks the remote, which can take 20 seconds. */
+  checkRemote = async (signal?: AbortSignal) => (await this.send<Newer>('POST', '/check-remote', { signal })).data;
+  /** to is what the user saw and said yes to. */
+  pull = async (to: string) => (await this.send<Pulled>('POST', '/pull', { body: { to } })).data;
 
   staging = async (signal?: AbortSignal): Promise<Staging & { etag: string }> => {
     const { data, etag } = await this.send<Staging>('GET', '/staging', { signal });

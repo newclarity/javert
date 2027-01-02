@@ -9,6 +9,7 @@ import { taxonomyLabel } from './labels';
 import { Problem } from './parts';
 import { History, PlanPage } from './plans';
 import { NewPost } from './new-post';
+import { CheckRemote, NewerNotice } from './newer';
 import { Posts } from './posts';
 import { Publish } from './publish';
 import { linkTo, useRoute } from './route';
@@ -124,7 +125,7 @@ function Shell() {
       </header>
       <Problem error={sites.error} again={sites.again} />
       {site ? (
-        <SiteGate key={site} name={site}>
+        <SiteGate key={site} name={site} archived={list.find((s) => s.name === site)?.archived}>
           {(detail, reload) => {
             if (section === 'terms') return <Terms site={detail} query={route.query} />;
             if (section === 'types') return <Types site={detail} />;
@@ -167,11 +168,13 @@ function SiteNav({ site, section }: { site: string; section: string }) {
 
 interface GateProps {
   name: string;
+  /** Undefined while that is not known. */
+  archived: boolean | undefined;
   children: (site: Site, reload: () => void) => preact.ComponentChildren;
 }
 
 /** Shows what is in it once the site is loaded. */
-function SiteGate({ name, children }: GateProps) {
+function SiteGate({ name, archived, children }: GateProps) {
   const { data, error, again } = useLoad(async (signal): Promise<Site> => {
     // The version comes first: then nothing that changes meanwhile is missed.
     const version = await versionOf(name, signal).catch(() => null);
@@ -187,9 +190,12 @@ function SiteGate({ name, children }: GateProps) {
   if (error && !data) return <Problem error={error} again={again} />;
   if (!data) return null;
   if (data.state === 'loading') return <main aria-busy="true">Javert is reading the files of {name}…</main>;
-  if (data.state === 'failed') return <About site={data} reload={again} />;
+  const notice = archived !== undefined && <NewerNotice site={name} archived={archived} reload={again} />;
+  // What is newer may be the repair.
+  if (data.state === 'failed') return <>{notice}<About site={data} reload={again} /></>;
   return (
     <>
+      {notice}
       <Outdated site={data} />
       {children(data, again)}
     </>
@@ -241,6 +247,7 @@ function About({ site, reload }: { site: Site; reload: () => void }) {
         </button>
       </p>
       <Problem error={error} />
+      <CheckRemote site={site.name} />
       {site.state === 'ready' && (
         <dl class="facts">
           <dt>Address</dt>

@@ -26,6 +26,7 @@ const (
 	paramSection   = "section"
 	paramKind      = "kind"
 	paramLanguage  = "language"
+	paramPath      = "path"
 	paramTaxonomy  = "taxonomy"
 	paramTerm      = "term"
 	paramArchived  = "archived"
@@ -66,7 +67,7 @@ func (s *Service) routeList() []route {
 		{method: http.MethodGet, path: "/sites/{site}/version", answer: s.showVersion},
 		{method: http.MethodPost, path: "/sites/{site}/load", answer: s.loadSite},
 		{method: http.MethodGet, path: "/sites/{site}/pages", answer: s.listPages, parameters: slices.Concat(windowParams,
-			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramIsPost, paramWords})},
+			[]string{paramType, paramSection, paramKind, paramLanguage, paramTerm, paramArchived, paramDraft, paramIsPost, paramPath, paramWords})},
 		{method: http.MethodPost, path: "/sites/{site}/pages", answer: s.createPage, maxBody: maxPageBody},
 		{method: http.MethodGet, path: "/sites/{site}/pages/{id}", answer: s.showPage},
 		{method: http.MethodPatch, path: "/sites/{site}/pages/{id}", answer: s.changePage, maxBody: maxPageBody},
@@ -506,6 +507,7 @@ func (s *Service) listPages(c *call) (result any, err error) {
 		Archived: p.yesNo(paramArchived),
 		Draft:    p.yesNo(paramDraft),
 		Post:     p.yesNo(paramIsPost),
+		Path:     p.text(paramPath),
 		Title:    p.text(paramWords),
 	}
 	window = p.window(defaultPageSort)

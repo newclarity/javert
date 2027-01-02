@@ -1,10 +1,12 @@
 // The button that publishes a site, with its progress.
 import { useRef, useState } from 'preact/hooks';
 import { ApiError } from '@javert/shared/api';
-import { doubtOf, runInTheWay, SiteWrites, yesTo, type Confirmed, type Doubt, type Publication } from '@javert/shared/writes';
+import { doubtOf, runInTheWay, SiteWrites, yesTo, type Confirmed, type Doubt, type Newer, type Publication, type Pulled } from '@javert/shared/writes';
 import { hasUnsaved } from './handover';
 import { useFeature } from './hooks';
+import { CameIn, NewerChanges } from './newer';
 import { NotYet, Problem } from './parts';
+import { withoutLooking } from './remote';
 import { ProblemItem, Run, STEPS, useRun } from './run';
 import { api, noticeExpiry } from './session';
 
@@ -19,14 +21,20 @@ export function Publish({ site }: { site: string }) {
   /** Whether to ask first, since what is being typed would not go out. */
   const [unsaved, setUnsaved] = useState(false);
   const [staging, setStaging] = useState(false);
+  /** What the remote has by now, if that is not what the publication found. */
+  const [newer, setNewer] = useState<Newer | null>(null);
+  const [pulled, setPulled] = useState<Pulled | null>(null);
+  const inTheWay = newer ?? run?.newer;
 
   const start = async (yes: Confirmed) => {
     setStarting(true);
     setError(null);
     setRun(null);
     setStaging(false);
+    setNewer(null);
+    setPulled(null);
     try {
-      setRun(await writes.publish(yes));
+      setRun(await withoutLooking(site, () => writes.publish(yes)));
       setDoubt(null);
     } catch (e) {
       const next = doubtOf(e);
@@ -52,6 +60,8 @@ export function Publish({ site }: { site: string }) {
       setDoubt(null);
       setRun(null);
       setStaging(false);
+      setNewer(null);
+      setPulled(null);
       setError(null);
       setUnsaved(hasUnsaved());
       if (!hasUnsaved()) void start({});
@@ -88,7 +98,17 @@ export function Publish({ site }: { site: string }) {
             <button type="button" onClick={() => void start({})}>Try again</button>
           </div>
         )}
-        {run && <Run run={run} result={resultOf(run)} />}
+        {/* What is newer says itself what to do. */}
+        {run && !pulled && <Run run={inTheWay ? { ...run, message: '' } : run} result={resultOf(run)} />}
+        {inTheWay?.state === 'behind' && !pulled && <p>There are newer changes on {inTheWay.remote}. Get them first.</p>}
+        {inTheWay && !pulled && <NewerChanges site={site} newer={inTheWay} change={setNewer} done={setPulled} />}
+        {pulled && (
+          <>
+            <CameIn pulled={pulled} />
+            <p>Nothing is published yet.</p>
+            <button class="main" onClick={() => void start({})}>Publish again</button>
+          </>
+        )}
         <form method="dialog">
           <button>{running || starting ? 'Hide' : 'Close'}</button>
         </form>

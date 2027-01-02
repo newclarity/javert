@@ -130,7 +130,7 @@ try {
   await api('POST', '/sites/made/pages', { section: 'news', fields: { title: 'Behind', draft: false }, body: 'x\n' });
   await click('Publish');
   await see('Nothing was published.');
-  check('it stops if the remote has newer commits, with no way to force it', tip(site) === theirs && (await tab.run('document.querySelectorAll("dialog button").length')) === 1, await said());
+  check('it stops if the remote has newer commits, with no way to force it', tip(site) === theirs && (await tab.run('[...document.querySelectorAll("dialog button")].map((b) => b.innerText).join()')) === 'Get these changes,Close', await said());
   await shot(tab, 'publish-behind');
   await click('Close');
   gitIn(temp.dir, site.dir, 'pull', '-q', '--rebase=false', '--no-edit', 'origin', 'main');

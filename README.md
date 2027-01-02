@@ -424,6 +424,10 @@ publishes, `just test-gui-staging` sets up a staging site and publishes to it, a
 `just test-gui-links` lists dead links. Tests use a Javert that was built for them,
 which answers in place of the user, so they never ask for your password.
 
+When a site is opened, the GUI asks its Git remote for newer commits, at most every
+10 minutes, and not for archived sites. It gets them only if the user says so.
+`just test-gui-newer` tests that, with repositories in a temporary folder.
+
 The order of the sites, which ones are archived and how they are shown are in
 Javert's own folder, so they are the same in every browser. Archiving a site only
 puts it aside in Javert, where it is not loaded until someone opens it. A file

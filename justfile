@@ -70,6 +70,10 @@ test-gui-publish shots="":
 test-gui-staging shots="":
     node web/e2e/staging.mjs {{shots}}
 
+# Get newer commits from the remote in the GUI, from repositories in a temporary folder
+test-gui-newer shots="":
+    node web/e2e/newer.mjs {{shots}}
+
 # Move the addresses of live posts in the GUI, with Hugo, and undo it
 test-gui-moves shots="":
     node web/e2e/moves.mjs {{shots}}

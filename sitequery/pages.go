@@ -64,6 +64,8 @@ type PageList = listed[Page]
 // matter.
 type PageFilter struct {
 	Type, Section, Kind, Language string
+	// Path is the whole path of the page's file.
+	Path string
 	// Term is the id of a term that the page has.
 	Term            *int64
 	Archived, Draft *bool
@@ -78,6 +80,7 @@ func (f PageFilter) conditions() (c conditions) {
 	c.addText("p.section = ?", f.Section)
 	c.addText("p.kind = ?", f.Kind)
 	c.addText("p.language = ?", f.Language)
+	c.addText("p.path = ?", f.Path)
 	if f.Term != nil {
 		c.add("EXISTS (SELECT 1 FROM page_terms WHERE page_id = p.id AND term_id = ?)", *f.Term)
 	}

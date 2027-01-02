@@ -1851,6 +1851,10 @@ paths:
             Only posts, or only what counts as a page: what has the type `page` or
             `pages`. Use it with the `kind` page.
           schema: {type: boolean}
+        - name: path
+          in: query
+          description: The whole path of the page's file, from the site's folder.
+          schema: {type: string}
         - name: q
           in: query
           description: |

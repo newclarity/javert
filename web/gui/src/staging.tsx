@@ -7,6 +7,7 @@ import { runInTheWay, SiteWrites, type Publication, type Staging as Settings, ty
 import { useFeature, useLoad, useSlow } from './hooks';
 import { count } from './labels';
 import { NotYet, Problem } from './parts';
+import { withoutLooking } from './remote';
 import { linkTo } from './route';
 import { Run, STEPS, useRun } from './run';
 import { api, noticeExpiry } from './session';
@@ -49,20 +50,21 @@ function Screen({ site }: { site: Site }) {
   return (
     <>
       <Problem error={inWords(error)} again={again} />
-      {data.ready && <ToStaging writes={writes} settings={data} reload={again} />}
+      {data.ready && <ToStaging site={site.name} writes={writes} settings={data} reload={again} />}
       <Setup writes={writes} site={site.name} settings={data} reload={again} />
     </>
   );
 }
 
 interface PartProps {
+  site: string;
   writes: SiteWrites;
   settings: Loaded;
   reload: () => void;
 }
 
 /** The button, with what to include and how it goes. */
-function ToStaging({ writes, settings, reload }: PartProps) {
+function ToStaging({ site, writes, settings, reload }: PartProps) {
   const { run, setRun, error, setError } = useRun(writes);
   const [starting, setStarting] = useState(false);
   const [liveRuns, setLiveRuns] = useState(false);
@@ -87,7 +89,7 @@ function ToStaging({ writes, settings, reload }: PartProps) {
     setLiveRuns(false);
     setRun(null);
     try {
-      setRun(await writes.publishStaging(pages));
+      setRun(await withoutLooking(site, () => writes.publishStaging(pages)));
     } catch (e) {
       const other = runInTheWay(e);
       if (other) await writes.publication(other).then((found) => (found.target === 'staging' ? setRun(found) : setLiveRuns(true)), setError);
@@ -169,7 +171,7 @@ const PARTS: Record<StagingStep, string> = { repository: 'Repository', pages: 'G
 const RESULTS = { ok: 'OK', failed: 'Failed', unknown: 'Can’t tell' };
 
 /** The steps to set it up, in the order in which GitHub allows them. */
-function Setup({ writes, site, settings, reload }: PartProps & { site: string }) {
+function Setup({ writes, site, settings, reload }: PartProps) {
   // It stays open while the user goes through the steps.
   const [open] = useState(!settings.ready);
   /** What is typed, and the version that it is a change to. */
@@ -213,7 +215,7 @@ function Setup({ writes, site, settings, reload }: PartProps & { site: string })
     setChecking(true);
     setCheckError(null);
     try {
-      setFound(await writes.checkStaging());
+      setFound(await withoutLooking(site, () => writes.checkStaging()));
     } catch (e) {
       noticeExpiry(e);
       setCheckError(inWords(e));
