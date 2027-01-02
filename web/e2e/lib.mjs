@@ -65,13 +65,13 @@ export function makeSite(dir, files) {
 
 /**
  * A Javert with a state folder of its own. It takes only sites that cannot reach
- * anything outside the temporary folder. With JAVERT_TEST_OWNER in more, that
- * answers in place of the user when the computer asks for the password; only a
- * build for tests listens to it. No test may make the real question appear.
+ * anything outside the temporary folder. Only a build for tests listens to what
+ * begins with JAVERT_TEST_ in more: JAVERT_TEST_OWNER answers in place of the user
+ * when the computer asks for the password. No test may make the real question appear.
  */
 export function javert(dir, more = {}) {
   const exe = join(dir, 'javert');
-  execFileSync('go', ['build', ...(more.JAVERT_TEST_OWNER ? ['-tags', 'javerttest'] : []), '-o', exe, './cmd/javert'], { cwd: REPO, stdio: 'inherit' });
+  execFileSync('go', ['build', ...(Object.keys(more).some((name) => name.startsWith('JAVERT_TEST_')) ? ['-tags', 'javerttest'] : []), '-o', exe, './cmd/javert'], { cwd: REPO, stdio: 'inherit' });
   const env = { ...safeEnv(dir), JAVERT_STATE_DIR: join(dir, 'state'), ...more };
   const log = join(dir, 'serve.log');
   const run = (...args) => {

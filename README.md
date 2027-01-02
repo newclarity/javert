@@ -412,7 +412,7 @@ It shows a code to pair with, copies it to the clipboard, and after a key press
 opens a Chrome window with an empty profile, on a copy of the site. The copy
 and the profile are deleted at the end. Publish can be tried too: the copy
 has a Git repository of its own, which pushes only to one in the same temporary
-folder, and another one there for its staging site. The first time that a copy is
+folder, and another one there for its staging site. Its backups go there too. The first time that a copy is
 published to staging, your computer asks for Touch ID or your password, as it would
 for a real site. The site's own `check` and `deploy` commands are taken out of the copy.
 `web/e2e/safe-copy.mjs` refuses a copy from which anything could get out, and
@@ -422,7 +422,8 @@ for a real site. The site's own `check` and `deploy` commands are taken out of t
 previews them with Hugo. `just test-gui-plans` changes
 topics, tags and many posts at once, and undoes it all. `just test-gui-publish`
 publishes, `just test-gui-staging` sets up a staging site and publishes to it, and
-`just test-gui-links` lists dead links. Tests use a Javert that was built for them,
+`just test-gui-links` lists dead links. `just test-gui-backup` makes backups and restores
+files from them. Tests use a Javert that was built for them,
 which answers in place of the user, so they never ask for your password.
 
 When a site is opened, the GUI asks its Git remote for newer commits, at most every

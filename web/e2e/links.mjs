@@ -60,7 +60,7 @@ try {
   });
   await press(made, 'Check now');
   await made.see('Starting…');
-  check('made up: it says that it starts, and not that there are 0 links', !(await made.run('document.querySelector("section").innerText')).includes('0 link') && posts.length === 1);
+  check('made up: it says that it starts, and not that there are 0 links', !(await made.run('document.querySelector("section[aria-label*=other]").innerText')).includes('0 link') && posts.length === 1);
   now = { ...now, links_total: 210, links_checked: 40 };
   await made.see('40 of 210 links checked');
   check('made up: it shows how far it is', await made.run('[...document.querySelectorAll("section button")].some((b) => b.innerText === "Checking…" && b.disabled)'));
@@ -68,9 +68,9 @@ try {
   now = { state: 'done', finished: '2026-01-02T03:04:05Z', error: null, links_total: 210, links_checked: 210, total: 60, items: Array.from({ length: 60 }, (_, i) => ({
     url: `https://example.org/gone/${i}`, reason: '404 Not Found', since: '2026-01-01T03:04:05Z', pages: i ? [page] : [page, { id: null, path: null, url: '/tags/<b>x</b>/', title: null }], pages_total: i ? 1 : 130 })) };
   await made.see('60 links that do not work');
-  const text = await made.run('document.querySelector("section").innerText');
+  const text = await made.run('document.querySelector("section[aria-label*=other]").innerText');
   check('made up: each link has its reason and its posts', ['https://example.org/gone/0', '404 Not Found', 'and 128 more', '/tags/<b>x</b>/'].every((t) => text.includes(t)));
-  if (shots) { await made.run('document.querySelector("section").scrollIntoView()'); await made.screenshot(join(shots, 'dead-links.png')); }
+  if (shots) { await made.run('document.querySelector("section[aria-label*=other]").scrollIntoView()'); await made.screenshot(join(shots, 'dead-links.png')); }
   await press(made, 'Next →');
   await made.see('https://example.org/gone/59');
   check('made up: all of them can be reached', true);
@@ -78,7 +78,7 @@ try {
   await press(made, 'Check now');
   now = { ...now, state: 'failed' };
   await made.see('The check did not work');
-  check('made up: it says why a check failed', (await made.run('document.querySelector("section").innerText')).includes('Hugo could not build the site.'));
+  check('made up: it says why a check failed', (await made.run('document.querySelector("section[aria-label*=other]").innerText')).includes('Hugo could not build the site.'));
   now = { ...now, state: 'done', total: 1, items: [{ url: 'https://example.org/gone', reason: '410 Gone', since: '2026-01-01T03:04:05Z', pages: [page], pages_total: 1 }] };
   await made.run('location.reload()');
   await made.see('1 link that does not work');

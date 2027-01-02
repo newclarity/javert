@@ -172,9 +172,20 @@ try {
   await tab.see('55 pages');
   check('the first tab is signed in again by itself', asked === 1 && !(await tab.run('document.querySelector(".bar")')));
   off();
+  // MADE UP: the list is asked for just before Javert has read the site again.
+  const early = await browser.open('about:blank');
+  let refusals = 2;
+  await early.intercept('*/sites/made/pages?*', () => (refusals-- > 0
+    ? { status: 503, headers: { 'Content-Type': 'application/problem+json' }, body: '{"status":503,"code":"site_not_ready","title":"The site is not loaded","details":{"state":"loading"}}' } : null));
+  await early.send('Page.navigate', { url: `${base}#${new URLSearchParams({ code: await newCode(), to: '/sites/made/pages' })}` });
+  await early.see('Javert is still reading this site');
+  await early.see('55 pages');
+  check('made up: a list that is asked for too early comes by itself', refusals < 0);
+  await early.close();
   // What the browser logs when a request is refused with a 401 is expected, and
-  // so is a draft that could not be kept, or was lost, as Javert was restarted.
-  const problems = tab.problems.filter((p) => !/status of (401|503)|(ERR_CONNECTION_REFUSED|status of 404 \(Not Found\)) \S+\/draft$/.test(p));
+  // so is a draft that could not be kept, or was lost, as Javert was restarted, or
+  // a look at the site's version meanwhile.
+  const problems = tab.problems.filter((p) => !/status of (401|503)|(ERR_CONNECTION_REFUSED|status of 404 \(Not Found\)) \S+\/draft$|ERR_CONNECTION_REFUSED \S+\/version$/.test(p));
   check('nothing went wrong in the page', problems.length === 0, problems);
   const secrets = [paired.token, paired.secret, code];
   check('the log has no secrets', !secrets.some((s) => j.log().includes(s)));
@@ -183,7 +194,7 @@ try {
   for (const t of (await browser?.targets().catch(() => [])) ?? []) {
     if (t.type !== 'page') continue;
     const tab = await browser.attach(t.targetId);
-    console.log(`     ${t.url} shows: ${JSON.stringify((await tab.run('document.body?.innerText').catch(String))?.slice(0, 300))}`);
+    console.log(`     ${t.url} shows: ${JSON.stringify((await tab.run('document.body?.innerText').catch(String))?.slice(0, 2500))}`);
   }
   console.log(`     the port is ${j.port}; the log ends with\n${j.log().split('\n').slice(-12).join('\n')}`);
 }

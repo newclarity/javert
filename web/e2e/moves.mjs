@@ -259,6 +259,9 @@ try {
   await more.run('location.hash = "#/sites/made/at?url=https%3A%2F%2Fmade.test%2Fx%2F"');
   await more.see('Hugo is working out');
   await more.see('Try again in a moment');
+  // The last one is on its way when the offer comes.
+  await until('the last time', () => asked === 11, 5000).catch(() => {});
+  await sleep(1500);
   check('made up: it asks some times by itself, and then offers to try again', asked === 11, asked);
   said = 'ERROR one\n  <b>two</b>';
   await more.run('[...document.querySelectorAll("button")].find((b) => b.innerText === "Try again").click()');

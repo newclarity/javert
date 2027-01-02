@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { ApiError } from '@javert/shared/api';
 import { requests } from './features';
 import { noticeExpiry, onSession } from './session';
 
@@ -8,6 +9,10 @@ export interface Loaded<T> {
   loading: boolean;
   again: () => void;
 }
+
+/** How long to wait for a site that Javert is still reading, as after it was restarted. */
+const STILL_READING = 1000;
+const isStillReading = (error: unknown) => error instanceof ApiError && error.code === 'site_not_ready' && error.details.state === 'loading';
 
 /**
  * Loads something, and loads it again when one of inputs changes. The last
@@ -33,6 +38,11 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, inputs: un
     );
     return () => stop.abort();
   }, [...inputs, round]);
+  useEffect(() => {
+    if (state.loading || !isStillReading(state.error)) return;
+    const timer = setTimeout(again, STILL_READING);
+    return () => clearTimeout(timer);
+  }, [state]);
   useEffect(() => onSession((signedIn) => signedIn && again()), []);
   return { ...state, again };
 }

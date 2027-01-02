@@ -1,5 +1,6 @@
 // Says in words for the user what went wrong with a request.
 import { ApiError, hugoErrorOf } from '@javert/shared/api';
+import { count } from './labels';
 import { movedOf, type PageChanges } from '@javert/shared/writes';
 
 const WORDS: Record<string, string> = {
@@ -22,6 +23,7 @@ const WORDS: Record<string, string> = {
   url_taken: 'Another page already has that address',
   not_pulled: 'The changes could not be pulled',
   repository_busy: 'A merge or a rebase is not finished in the site’s repository',
+  backup_unavailable: 'Javert can’t back up or read backups now',
   not_confirmed: 'It was not confirmed on your computer',
   cannot_confirm: 'This computer can’t show the prompt to confirm it',
   staging_url_is_live: 'That is the URL of the live site',
@@ -41,7 +43,7 @@ const ADVICE: Record<string, string> = {
 
 function hours(seconds: number): string {
   const n = seconds / 3600;
-  return n === 1 ? 'an hour' : n < 1 ? `${Math.round(seconds / 60)} minutes` : `${Math.round(n * 10) / 10} hours`;
+  return n === 1 ? 'an hour' : n < 1 ? count(Math.round(seconds / 60), 'minute') : `${Math.round(n * 10) / 10} hours`;
 }
 
 export interface Explained {

@@ -70,6 +70,10 @@ test-gui-publish shots="":
 test-gui-staging shots="":
     node web/e2e/staging.mjs {{shots}}
 
+# Back up and restore in the GUI, from copies that push only to a temporary folder
+test-gui-backup shots="":
+    node web/e2e/backup.mjs {{shots}}
+
 # Get newer commits from the remote in the GUI, from repositories in a temporary folder
 test-gui-newer shots="":
     node web/e2e/newer.mjs {{shots}}

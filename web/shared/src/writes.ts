@@ -147,6 +147,8 @@ export interface Doubt {
   incomplete: string | null;
   /** What the user's own changes would do wrong. */
   problems: (SiteProblem & { id: string })[];
+  /** The source repository, if anyone can read it, or may be able to. */
+  public_source: { repository: string; visibility: Visibility; message: string } | null;
 }
 
 /** A yes to all of a doubt. Each list must be just what the refusal listed. */
@@ -155,13 +157,14 @@ export interface Confirmed {
   confirm_commits?: string[];
   confirm_incomplete?: true;
   confirm_problems?: string[];
+  confirm_public_source?: true;
 }
 
 /** Reads what a refusal to publish asks, or returns null if there is nothing to say yes to. */
 export function doubtOf(error: unknown): Doubt | null {
   if (!(error instanceof ApiError) || error.code !== 'needs_confirmation') return null;
-  const { pages, commits, incomplete, problems } = error.details as Partial<Doubt>;
-  return { pages: pages ?? [], commits: commits ?? [], incomplete: incomplete ?? null, problems: problems ?? [] };
+  const { pages, commits, incomplete, problems, public_source } = error.details as Partial<Doubt>;
+  return { pages: pages ?? [], commits: commits ?? [], incomplete: incomplete ?? null, problems: problems ?? [], public_source: public_source ?? null };
 }
 
 export function yesTo(doubt: Doubt): Confirmed {
@@ -170,6 +173,7 @@ export function yesTo(doubt: Doubt): Confirmed {
     ...(doubt.commits.length > 0 && { confirm_commits: doubt.commits.map((c) => c.id) }),
     ...(doubt.incomplete !== null && { confirm_incomplete: true as const }),
     ...(doubt.problems.length > 0 && { confirm_problems: doubt.problems.map((p) => p.id) }),
+    ...(doubt.public_source !== null && { confirm_public_source: true as const }),
   };
 }
 
@@ -252,6 +256,74 @@ export interface Pulled {
   commit: string;
   files: string[];
   files_total: number;
+}
+
+export type Visibility = 'public' | 'private' | 'unknown';
+
+/** How the backups of a site's unpublished files are going. */
+export interface Backup {
+  /** ask: the repository is public, or may be, and the user has not said yes. */
+  state: 'on' | 'off' | 'ask' | 'unavailable';
+  /** Whether the user does not want to be reminded of the question, for this repository. Backups are as off as before. */
+  dismissed: boolean;
+  repository: string | null;
+  /** Null until Javert has looked for the first time. */
+  visibility: Visibility | null;
+  running: boolean;
+  /** Whether something was changed since the last one. */
+  waiting: boolean;
+  last_success: string | null;
+  last_attempt: { time: string; state: 'done' | 'failed'; message: string } | null;
+  next_attempt: string | null;
+  left_out: { path: string; reason: string }[];
+}
+
+export interface BackupItem {
+  id: string;
+  time: string;
+  /** A random name, which can change. */
+  computer: string;
+  this_computer: boolean;
+  files_total: number;
+  /** Whether it is in the repository too. */
+  pushed: boolean;
+}
+
+/** A file in a backup, and what restoring it would do. */
+export interface BackupFile {
+  path: string;
+  action: 'create' | 'change' | 'delete' | 'none';
+  /** The file as it is now, to say what the user saw. Null if there is none. */
+  version: string | null;
+  page_id: number | null;
+  title: string | null;
+}
+
+export interface BackupDetail extends BackupItem {
+  files: Part<BackupFile>;
+}
+
+/** One side of a comparison. text is null for what cannot be shown as text. */
+export interface FileSide {
+  kind: 'text' | 'image' | 'binary';
+  size: number;
+  type: string;
+  text: string | null;
+}
+
+/** A side is null if the file is not there. */
+export interface Compared {
+  now: FileSide | null;
+  backup: FileSide | null;
+}
+
+export interface Restored {
+  /** Null if the files were like that already. */
+  change: number | null;
+  files: string[];
+  redirects: Redirect[];
+  /** The backup that was made of the files as they were before. */
+  safety_backup: string | null;
 }
 
 /** Where a site's staging site is, and what can go there. */
@@ -361,6 +433,26 @@ export class SiteWrites {
 
   publish = async (confirmed: Confirmed) => (await this.send<Publication>('POST', '/publications', { body: confirmed })).data;
   publication = async (id: string) => (await this.send<Publication>('GET', `/publications/${encodeURIComponent(id)}`)).data;
+
+  backup = async (signal?: AbortSignal): Promise<Backup & { etag: string }> => {
+    const { data, etag } = await this.send<Backup>('GET', '/backup', { signal });
+    return { ...data, etag: etag ?? '' };
+  };
+  /** What is left out stays. allow_public is the yes to a repository that others may be able to read. */
+  setBackup = (change: { enabled?: boolean; allow_public?: true; dismissed?: true }, etag: string) => this.send('PUT', '/backup', { body: change, ifMatch: etag });
+  /** Starts a backup, after a look at who can read the repository, which can take 15 seconds. Returns false if there was nothing new. */
+  backUp = async () => (await this.api.send('POST', sitePath(this.site, '/backups'))).status === 202;
+  backups = async (limit: number, offset: number, signal: AbortSignal) =>
+    (await this.send<Part<BackupItem>>('GET', '/backups', { query: { limit, offset }, signal })).data;
+  /** Gets those of other computers too. */
+  checkBackups = async () => (await this.send<Part<BackupItem>>('POST', '/check-backups')).data;
+  getBackup = async (id: string, limit: number, offset: number, signal: AbortSignal) =>
+    (await this.send<BackupDetail>('GET', `/backups/${encodeURIComponent(id)}`, { query: { limit, offset }, signal })).data;
+  compare = async (id: string, path: string, signal: AbortSignal) =>
+    (await this.send<Compared>('GET', `/backups/${encodeURIComponent(id)}/files/${encodeURIComponent(path)}`, { signal })).data;
+  /** With redirect, an address that this moves leads to the one it gets. */
+  restore = async (id: string, files: Pick<BackupFile, 'path' | 'version'>[], redirect = false) =>
+    (await this.send<Restored>('POST', `/backups/${encodeURIComponent(id)}/restore`, { body: { files, ...(redirect && { redirect }) } })).data;
 
   /** Asks the remote, which can take 20 seconds. */
   checkRemote = async (signal?: AbortSignal) => (await this.send<Newer>('POST', '/check-remote', { signal })).data;

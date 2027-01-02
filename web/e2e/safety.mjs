@@ -5,6 +5,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import { join } from 'node:path';
 import { checks, javert, makeSite, REPO, sleep, tempFolder, until } from './lib.mjs';
 import { assertSafe, commit, copySite, gitIn, giveStaging, makeRepository } from './safe-copy.mjs';
@@ -73,7 +74,7 @@ try {
 
   // Publish both with the real service, as the button does. It takes every question about staging as confirmed.
   const stagings = [copy, fromLinked].map((s) => giveStaging(temp.dir, s.dir));
-  j = javert(temp.dir, { JAVERT_TEST_OWNER: 'yes' });
+  j = javert(temp.dir, { JAVERT_TEST_OWNER: 'yes', JAVERT_TEST_BACKUP_WAIT: '300ms' });
   for (const s of [copy, fromLinked]) j.run('site', 'add', s.dir, '--name', s.name);
   await j.start();
   const { token } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body;
@@ -107,6 +108,38 @@ try {
   gitIn(temp.dir, copy.dir, 'checkout', '-q', '--', 'javert.yaml');
   await api('POST', '/sites/copy/load');
   check('what was confirmed is remembered in the temporary folder', readFileSync(join(temp.dir, 'state/staging.json'), 'utf8').includes(host));
+  // Backups, which are made by themselves.
+  const backupOf = async (name) => (await api('GET', `/sites/${name}/backup`)).body;
+  const kept = (name) => gitIn(temp.dir, join(temp.dir, 'remotes', `${name}.git`), 'for-each-ref', '--format=%(refname)', 'refs/javert');
+  for (const s of [copy, fromLinked]) {
+    await api('POST', `/sites/${s.name}/pages`, { section: 'news', fields: { title: 'Backed up', draft: true }, body: 'Text.\n' });
+    await until('a backup', async () => kept(s.name) !== '' && !(await backupOf(s.name)).running);
+    check(`${s.name}: a backup goes to the copy’s own remote`, /^refs\/javert\/backup\//.test(kept(s.name)) && state() === before);
+  }
+  const { readdirSync } = await import('node:fs');
+  check('the local backups are in the temporary folder', readdirSync(join(temp.dir, 'state/backup')).length >= 2 && !existsSync(join(home, '.config')));
+  // The remote of a copy is changed to one on the web in the middle of the trial. Nobody may
+  // even be asked who can read it. This listens in place of the Git host.
+  const calls = [];
+  const gitHost = net.createServer((c) => { calls.push(c.remotePort); c.destroy(); });
+  await new Promise((r) => gitHost.listen(0, '127.0.0.1', r));
+  for (const [what, url] of [['on the web', `https://127.0.0.1:${gitHost.address().port}/ann/site.git`], ['by SSH', `ssh://git@127.0.0.1:${gitHost.address().port}/ann/site.git`], ['at the real host', host]]) {
+    gitIn(temp.dir, copy.dir, 'remote', 'set-url', 'origin', url);
+    const count = (await api('GET', '/sites/copy/backup')).body.last_attempt?.time;
+    await api('POST', '/sites/copy/pages', { section: 'news', fields: { title: `Out ${what}`, draft: true }, body: 'Text.\n' });
+    const { status, body } = await api('POST', '/sites/copy/backups');
+    await sleep(2000);
+    const now = await backupOf('copy');
+    if (url !== host) check(`a remote that is changed later gets no backup, and is not even asked: ${what}`, calls.length === 0 && state() === before, `${status} ${body.code ?? ''} ${now.state} ${now.last_attempt?.time === count ? '' : now.last_attempt?.message ?? ''}`);
+    else {
+      const arrived = git(host, 'for-each-ref', 'refs/javert') !== '';
+      check('someone who points a copy at another folder on this computer gets a backup there, as with Git itself', arrived);
+      for (const line of git(host, 'for-each-ref', '--format=%(refname)', 'refs/javert').split('\n').filter(Boolean)) git(host, 'update-ref', '-d', line);
+    }
+  }
+  gitHost.close();
+  gitIn(temp.dir, copy.dir, 'remote', 'set-url', 'origin', join(temp.dir, 'remotes', 'copy.git'));
+  check('the real site is as before', state() === before);
   // From another branch, Javert pushes that one too.
   const branches = join(temp.dir, 'remotes', 'copy.git');
   gitIn(temp.dir, copy.dir, 'checkout', '-q', '-b', 'dev');
@@ -129,6 +162,7 @@ try {
   await new Promise((r) => web.listen(0, '127.0.0.1', r));
   let usual;
   let trial;
+  let backedUp;
   const publishAt = async (name, more) => {
     const own = tempFolder();
     const { dir } = copySite(own.dir, makeSite(join(real.dir, name), { 'hugo.yaml': `baseURL: http://127.0.0.1:${web.address().port}/${name}/\n`, 'layouts/all.html': '{{ .Title }}{{ .Content }}', 'content/a.md': '---\ntitle: A\n---\n' }));
@@ -141,6 +175,9 @@ try {
     await until('the site to load', async () => (await k.send('GET', `/sites/${name}`, { token: t })).body.state === 'ready');
     trial = (await k.send('GET', `/sites/${name}/staging`, { token: t })).body;
     await k.send('POST', `/sites/${name}/pages`, { token: t, body: { fields: { title: 'A page with a telling title', draft: false }, body: 'And a text that is long enough to be told apart.\n' } });
+    await k.send('POST', `/sites/${name}/backups`, { token: t });
+    backedUp = await until('the backup', () => gitIn(own.dir, join(own.dir, 'remotes', `${name}.git`), 'for-each-ref', '--format=%(refname)', 'refs/javert'));
+    await until('it to end', async () => !(await k.send('GET', `/sites/${name}/backup`, { token: t })).body.running);
     let run = (await k.send('POST', `/sites/${name}/publications`, { token: t, body: {} })).body;
     run = await until('publishing to end', async () => { run = (await k.send('GET', `/sites/${name}/publications/${run.id}`, { token: t })).body; return run.state !== 'running' && run; });
     // The first look comes after ten seconds.
@@ -153,6 +190,7 @@ try {
   web.close();
   check('Javert does not look at the live site, and says so', quiet.state === 'done' && quiet.live_check === 'none' && !asked.some((url) => url.startsWith('/quiet')), `${quiet.live_check}; ${asked.length} requests in all`);
   check('the Javert that just try runs cannot answer for the user', usual === false && readFileSync(join(temp.dir, 'javert')).includes('JAVERT_TEST_OWNER'));
+  check('in just try, backups work, and go to the trial’s own folder', /^refs\/javert\/backup\//.test(backedUp), backedUp);
   check('in just try, staging is set up, and the user is asked before the first time', trial.ready === true && trial.confirmed === false, trial);
   check('it would have, had it not been told', looking.live_check === 'waiting' && asked.some((url) => url.startsWith('/looking')), asked);
   await sleep(300);

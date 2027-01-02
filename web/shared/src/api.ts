@@ -39,6 +39,7 @@ export interface RequestOptions {
 }
 
 export interface Reply<T> {
+  status: number;
   data: T;
   etag: string | null;
 }
@@ -96,7 +97,7 @@ export class Api {
     }
     if (!reply.ok) throw await problemOf(reply);
     const text = await reply.text();
-    return { data: (text ? JSON.parse(text) : null) as T, etag: reply.headers.get('ETag') };
+    return { status: reply.status, data: (text ? JSON.parse(text) : null) as T, etag: reply.headers.get('ETag') };
   }
 
   /** Gets a file as plain bytes. */

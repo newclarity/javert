@@ -143,10 +143,11 @@ interface AskProps {
 }
 
 /** Shows what publishing would do besides, and asks whether all of that is right. */
-function Ask({ doubt: { pages, commits, incomplete, problems }, again, busy, yes }: AskProps) {
+function Ask({ doubt: { pages, commits, incomplete, problems, public_source: source }, again, busy, yes }: AskProps) {
   return (
     <>
       {again && <p><strong>This changed since you said yes. Please look again.</strong></p>}
+      {source && <p class="warnings">{source.message}</p>}
       {incomplete !== null && <p class="warnings">{incomplete}</p>}
       {pages.length > 0 && (
         <>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { sitePath } from '@javert/shared/api';
 import type { List, Site, SiteSummary } from '@javert/shared/types';
 import { At } from './at';
+import { BackupList, BackupNotice, BackupPage, Backups } from './backup';
 import { DeadLinks } from './dead-links';
 import { Editor } from './editor';
 import { useFeature, useLoad } from './hooks';
@@ -125,7 +126,7 @@ function Shell() {
       </header>
       <Problem error={sites.error} again={sites.again} />
       {site ? (
-        <SiteGate key={site} name={site} archived={list.find((s) => s.name === site)?.archived}>
+        <SiteGate key={site} name={site} section={section} archived={list.find((s) => s.name === site)?.archived}>
           {(detail, reload) => {
             if (section === 'terms') return <Terms site={detail} query={route.query} />;
             if (section === 'types') return <Types site={detail} />;
@@ -134,6 +135,8 @@ function Shell() {
             if (section === 'new') return <NewPost site={detail} reload={reload} />;
             if (section === 'plans' && id) return <PlanPage key={id} site={detail} id={id} reload={reload} />;
             if (section === 'at') return <At site={detail} address={route.query.get('url') ?? ''} />;
+            if (section === 'backups' && id) return <BackupPage key={id} site={detail} id={id} reload={reload} />;
+            if (section === 'backups') return <BackupList site={detail} query={route.query} />;
             if (section === 'history') return <History site={detail} query={route.query} />;
             if (id) return <Editor key={id} site={detail} id={Number(id)} reload={reload} />;
             return <Posts site={detail} query={route.query} />;
@@ -154,7 +157,7 @@ function SiteNav({ site, section }: { site: string; section: string }) {
     ['history', 'History'],
     ['about', 'Site'],
   ];
-  const at = section === 'new' ? 'pages' : section === 'plans' || section === 'at' ? '' : section;
+  const at = section === 'new' ? 'pages' : section === 'backups' ? 'about' : section === 'plans' || section === 'at' ? '' : section;
   return (
     <nav aria-label="Site">
       {links.map(([part, label]) => (
@@ -168,13 +171,14 @@ function SiteNav({ site, section }: { site: string; section: string }) {
 
 interface GateProps {
   name: string;
+  section: string;
   /** Undefined while that is not known. */
   archived: boolean | undefined;
   children: (site: Site, reload: () => void) => preact.ComponentChildren;
 }
 
 /** Shows what is in it once the site is loaded. */
-function SiteGate({ name, archived, children }: GateProps) {
+function SiteGate({ name, section, archived, children }: GateProps) {
   const { data, error, again } = useLoad(async (signal): Promise<Site> => {
     // The version comes first: then nothing that changes meanwhile is missed.
     const version = await versionOf(name, signal).catch(() => null);
@@ -196,6 +200,8 @@ function SiteGate({ name, archived, children }: GateProps) {
   return (
     <>
       {notice}
+      {/* The Site page has the question itself. */}
+      {archived === false && section !== 'about' && <BackupNotice site={data} />}
       <Outdated site={data} />
       {children(data, again)}
     </>
@@ -258,6 +264,7 @@ function About({ site, reload }: { site: Site; reload: () => void }) {
           <dd>{names.map((n) => taxonomyLabel(n, names)).join(', ') || 'nothing'}</dd>
         </dl>
       )}
+      {site.state === 'ready' && <Backups site={site} />}
       {site.state === 'ready' && <DeadLinks site={site} />}
       {site.urls_error && (
         <>
