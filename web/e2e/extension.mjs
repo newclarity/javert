@@ -251,8 +251,9 @@ try {
   await popup.close();
   await j.start();
 
-  await pairPage.run('location.reload()');
-  await pairPage.see('This browser is paired with Javert');
+  // The text is also on the page as it was before.
+  await pairPage.run('window.before = true; location.reload()');
+  await pairPage.until('the page anew', '!window.before && document.body.innerText.includes("This browser is paired with Javert")');
   await pairPage.run('[...document.querySelectorAll("button")].find((b) => b.innerText === "End this pairing").click()');
   await pairPage.see('Paste the code here');
   check('ending the pairing ends it in Javert too', j.run('pair', 'list').includes('Nothing is paired'));
