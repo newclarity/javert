@@ -227,7 +227,8 @@ func (j *job) pushStaging(ctx context.Context) (message string, err error) {
 	}
 	message = "Pushed to the staging repository. It takes the host a moment to show it at " + s.address + "."
 	if r.tip == "" {
-		message = "Pushed to the staging repository for the first time. Now have the host serve its branch " + r.branch + " at " + s.address + ": `javert staging show` says how."
+		s.isFirst = true
+		message = "Pushed to the staging repository for the first time. Now have the host serve its branch " + r.branch + " at " + s.address + ". That is set up at the host, and then where the domain is managed."
 	}
 end:
 	return message, err

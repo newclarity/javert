@@ -52,7 +52,7 @@ func TestStagingCommands(t *testing.T) {
 	big := filepath.Join(t.TempDir(), "big")
 	c.ok(big, "", "staging", "folder", big)
 	c.refused("only a draft", "", "staging", "publish", "--include", "content/a.md")
-	c.ok("for the first time", "", "staging", "publish", "--include", "content/draft.md")
+	c.ok("`javert staging show` says how", "", "staging", "publish", "--include", "content/draft.md")
 	if got := repo.Git("--git-dir="+host, "show", "main:draft/index.html"); !strings.Contains(got, "Staging site for ice.test") {
 		t.Errorf("%s", got)
 	}

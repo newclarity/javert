@@ -140,6 +140,9 @@ func TestStaging(t *testing.T) {
 	if r.json["state"] != "done" || r.json["target"] != "staging" || r.json["url"] != "https://t.ice.test/" || r.json["pushed"] != true {
 		t.Errorf("%s", r.text)
 	}
+	if message, _ := r.json["message"].(string); strings.Contains(message, "`") {
+		t.Errorf("a browser cannot run a command: %s", message)
+	}
 	files := s.repo.Git("--git-dir="+s.host, "ls-tree", "-r", "--name-only", "main")
 	if !strings.Contains(files, "draft/index.html") || strings.Contains(files, "later/") {
 		t.Errorf("pushed %s", files)

@@ -45,7 +45,9 @@ A site normally has a domain of its own, such as `example.com`. Its name goes in
 - **Cloudflare Pages** gives each project a name of its own, `<project>.pages.dev`.
   This has not been tested with Javert.
 
-A [staging site](docs/api.md#the-staging-site) needs another name than the live site.
+A [staging site](docs/api.md#the-staging-site) needs another name than the live site,
+as one address can show only one site. Typically that is a subdomain of your domain,
+such as `staging.example.com`.
 
 ## Changing pages from the command line
 

@@ -496,3 +496,23 @@ func TestLastStaging(t *testing.T) {
 		t.Errorf("after: %+v, %v", last, err)
 	}
 }
+
+// TestStagingTwiceWithFuturePage publishes a page with a future date twice. Its
+// date is in the feed.
+func TestStagingTwiceWithFuturePage(t *testing.T) {
+	f := newStaging(t, "", map[string]string{
+		"content/later.md": "---\ntitle: Later\ndate: 2099-01-01\n---\n",
+		"content/both.md":  "---\ntitle: Both\ndate: 2099-01-01\ndraft: true\n---\n",
+		"layouts/rss.xml":  `<rss>{{ range site.RegularPages }}<item>{{ .Title }} {{ .PublishDate }} {{ .Date }}</item>{{ end }}</rss>`,
+	})
+	f.stages("content/later.md", "content/both.md")
+	feed := f.pushed("index.xml")
+	if !strings.Contains(feed, "Later ") || !strings.Contains(feed, "2099-01-01") {
+		t.Errorf("the feed has %s", feed)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	p := f.stages("content/later.md", "content/both.md")
+	if got := f.onStaging("rev-list", "--count", "main"); got != "1" || !strings.Contains(p.Message, "nothing new") {
+		t.Errorf("%s pushes, %s", got, p.Message)
+	}
+}

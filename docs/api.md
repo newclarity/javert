@@ -260,7 +260,8 @@ disappear are then found from Javert's own history, which can have gaps:
 
 ## The staging site
 
-A staging site is a copy of the site on a host of its own, for others to look at
+A staging site is a copy of the site on a host of its own, typically a subdomain of
+the site's domain such as `staging.example.com`, for others to look at
 before the site is published. `POST /sites/{site}/staging`, or `javert staging publish`,
 puts it there. Javert builds what Publish would put online, for the address of the
 staging site, and pushes the finished pages to a repository that has nothing else.

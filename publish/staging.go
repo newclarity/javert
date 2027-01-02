@@ -45,6 +45,8 @@ type stage struct {
 	// site's root.
 	picks  []string
 	search pagefind
+	// isFirst is true once the first pages are in the repository.
+	isFirst bool
 	// folder is for staging this site alone.
 	folder string
 	// site is the copy that is built, and top the repository's copy that it is in.
@@ -581,12 +583,10 @@ func (j *job) includePicks(ctx context.Context) (all []siteurls.Page, err error)
 	}
 	unbuilt = reasons(all)
 	{
-		// A moment ago, so that it is the past for Hugo.
-		now := frontmatter.StringValue(time.Now().UTC().Add(-time.Minute).Format(time.RFC3339))
 		changed := false
 		for _, pick := range picks {
 			if unbuilt[pick] == siteurls.Future {
-				changed = j.change(pick, "publishDate", now) || changed
+				changed = j.change(pick, "publishDate", j.pastDate(pick)) || changed
 			}
 		}
 		if changed {
@@ -610,6 +610,19 @@ failed:
 	j.log.line(localhugo.Message(err))
 end:
 	return all, err
+}
+
+// pastDate returns a date for a page whose own is in the future, so that Hugo
+// builds it: when its file last changed. It has to stay the same as long as the
+// page does, since feeds have it, and the site would otherwise look new each
+// time. Having Hugo build the future instead would also show what nobody picked.
+func (j *job) pastDate(file string) frontmatter.Value {
+	date := time.Unix(0, 0)
+	info, err := os.Stat(filepath.Join(string(j.site.Dir), filepath.FromSlash(file)))
+	if err == nil && info.ModTime().Before(time.Now()) {
+		date = info.ModTime()
+	}
+	return frontmatter.StringValue(date.UTC().Format(time.RFC3339))
 }
 
 func reasons(all []siteurls.Page) (unbuilt map[string]siteurls.Unbuilt) {

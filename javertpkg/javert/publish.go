@@ -140,10 +140,16 @@ func report(args Args, p publish.Publication) (err error) {
 		args.Writer.Printf("  %s: %s\n", cmp.Or(problem.Path, problem.URL), problem.Message)
 	}
 	if p.State == publish.Failure {
+		if p.Reason == publish.Behind {
+			args.Writer.Printf("`javert pull` shows the newer commits, and gets them if nothing is in the way.\n")
+		}
 		err = NewErr(ErrNotPublished, "reason", p.Message)
 		goto end
 	}
 	args.Writer.Printf("%s\n", p.Message)
+	if p.First {
+		args.Writer.Printf("`javert staging show` says how.\n")
+	}
 end:
 	return err
 }

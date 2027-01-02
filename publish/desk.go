@@ -49,8 +49,10 @@ type Publication struct {
 	// Target is the site that it is for, and URL the staging site, or "".
 	Target Target
 	URL    string
-	State  State
-	Step   Step
+	// First is true if nothing was in the staging repository before.
+	First bool
+	State State
+	Step  Step
 	// Reason is why it failed, for a program, or "". Message says how it went.
 	Reason  Reason
 	Message string
@@ -271,7 +273,7 @@ func (d *Desk) finish(e *filed, j *job, message string, err error) {
 		p.report(j.problems)
 		p.Newer = j.newer
 		if j.stage != nil {
-			p.URL = j.stage.address
+			p.URL, p.First = j.stage.address, j.stage.isFirst
 		}
 		if err == nil && d.looks(j) {
 			p.LiveCheck = LiveWaiting

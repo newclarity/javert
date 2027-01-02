@@ -457,7 +457,7 @@ func (j *job) notBehind(ctx context.Context, there, name string) (err error) {
 		if j.newer.State == DivergedFromRemote {
 			message += "Both have to be merged. Run `git pull`, and publish again"
 		} else {
-			message += "Run `javert pull`, and publish again"
+			message += "Pull them, and publish again"
 		}
 	} else {
 		message += "Merge that branch into " + j.branch + ", and publish again"

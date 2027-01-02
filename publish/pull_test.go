@@ -92,7 +92,7 @@ func TestPull(t *testing.T) {
 				t.Errorf("settings %q: %s", n.SettingsChanged, n.Message)
 			}
 			// Publish says the same.
-			p := f.fails(Behind, "javert pull")
+			p := f.fails(Behind, "Pull them")
 			if p.Newer == nil || p.Newer.To != to || p.Newer.State != BehindRemote {
 				t.Errorf("in the publication: %+v", p.Newer)
 			}
