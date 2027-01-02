@@ -7,7 +7,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlink
 import http from 'node:http';
 import { join } from 'node:path';
 import { checks, javert, makeSite, REPO, sleep, tempFolder, until } from './lib.mjs';
-import { assertSafe, commit, copySite, gitIn, makeRepository } from './safe-copy.mjs';
+import { assertSafe, commit, copySite, gitIn, giveStaging, makeRepository } from './safe-copy.mjs';
 
 const real = tempFolder();
 const temp = tempFolder();
@@ -32,7 +32,7 @@ try {
   writeFileSync(join(real.dir, 'outside/linked.md'), '---\ntitle: Linked\n---\nText.\n');
   makeSite(site, {
     'hugo.yaml': 'baseURL: https://real.test/\ntitle: Real\n',
-    'javert.yaml': `publish: {check: "sh ${real.dir}/hooks/check", deploy: "sh ${real.dir}/hooks/deploy", branch: live}\nexternal_links: daily\n# Remarks stay\npublish_grace: 1h\n`,
+    'javert.yaml': `publish: {check: "sh ${real.dir}/hooks/check", deploy: "sh ${real.dir}/hooks/deploy", branch: live}\nstaging: {url: https://staging.real.test/, repository: ${host}}\nexternal_links: daily\n# Remarks stay\npublish_grace: 1h\n`,
     'content/news/one.md': '---\ntitle: One\n---\nText.\n',
     'content/resources/two.md': '---\ntitle: Two\n---\nText.\n',
     'layouts/all.html': '{{ .Title }}',
@@ -69,10 +69,11 @@ try {
   check('content is copied, also from links and from folders with a common name',
     ['content/linked/linked.md', 'content/resources/two.md', 'themes/one/theme.txt'].every((f) => existsSync(join(copy.dir, f))) && !existsSync(join(copy.dir, 'public')));
   const settings = readFileSync(join(copy.dir, 'javert.yaml'), 'utf8');
-  check('the site’s own commands are taken out of its settings, and nothing else', !/publish:|deploy|check|external_links/.test(settings) && settings.includes('publish_grace: 1h') && settings.includes('Remarks stay'), settings);
+  check('the site’s own commands are taken out of its settings, and nothing else', !/publish:|deploy|check|external_links|staging/.test(settings) && settings.includes('publish_grace: 1h') && settings.includes('Remarks stay'), settings);
 
-  // Publish both with the real service, as the button does.
-  j = javert(temp.dir);
+  // Publish both with the real service, as the button does. It takes every question about staging as confirmed.
+  const stagings = [copy, fromLinked].map((s) => giveStaging(temp.dir, s.dir));
+  j = javert(temp.dir, { JAVERT_TEST_OWNER: 'yes' });
   for (const s of [copy, fromLinked]) j.run('site', 'add', s.dir, '--name', s.name);
   await j.start();
   const { token } = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body;
@@ -85,6 +86,27 @@ try {
     const remote = join(temp.dir, 'remotes', `${s.name}.git`);
     check(`${s.name}: publishing pushes to the copy’s own remote`, run.state === 'done' && run.pushed && gitIn(temp.dir, remote, 'show', `main:${made.path}`).includes('New'), `${run.state}: ${run.message}`);
   }
+  const toStaging = async (name) => {
+    let { body: run } = await api('POST', `/sites/${name}/staging`, {});
+    run = await until('staging to end', async () => { run = (await api('GET', `/sites/${name}/publications/${run.id}`)).body; return run.state !== 'running' && run; });
+    return run;
+  };
+  for (const [i, s] of [copy, fromLinked].entries()) {
+    const run = await toStaging(s.name);
+    check(`${s.name}: staging goes to the copy’s own staging repository`, run.state === 'done' && run.pushed && gitIn(temp.dir, stagings[i], 'show', 'main:news/one/index.html').includes('noindex'), `${run.state}: ${run.message}`);
+  }
+  // Somebody enters a real repository in the trial, and confirms it.
+  for (const [what, repository] of [['on the web', 'https://github.com/example/example.git'], ['by SSH', 'git@github.com:example/example.git'], ['the real host', host]]) {
+    const at = `http://127.0.0.1:${j.port}/api/v1/sites/copy/staging`;
+    const headers = { Origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop', Authorization: `Bearer ${token}` };
+    const etag = (await fetch(at, { headers })).headers.get('ETag');
+    const put = await fetch(at, { method: 'PUT', headers: { ...headers, 'If-Match': etag }, body: JSON.stringify({ url: 'https://copy-staging.test/', repository }) });
+    const run = await toStaging('copy');
+    check(`a staging repository that is entered later gets nothing: ${what}`, put.status === 200 && run.state === 'failed' && !run.pushed && state() === before, `${run.reason}: ${run.message}`.replaceAll(real.dir, '…'));
+  }
+  gitIn(temp.dir, copy.dir, 'checkout', '-q', '--', 'javert.yaml');
+  await api('POST', '/sites/copy/load');
+  check('what was confirmed is remembered in the temporary folder', readFileSync(join(temp.dir, 'state/staging.json'), 'utf8').includes(host));
   // From another branch, Javert pushes that one too.
   const branches = join(temp.dir, 'remotes', 'copy.git');
   gitIn(temp.dir, copy.dir, 'checkout', '-q', '-b', 'dev');
@@ -105,14 +127,19 @@ try {
   const asked = [];
   const web = http.createServer((request, reply) => { asked.push(request.url); reply.end('old'); });
   await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  let usual;
+  let trial;
   const publishAt = async (name, more) => {
     const own = tempFolder();
     const { dir } = copySite(own.dir, makeSite(join(real.dir, name), { 'hugo.yaml': `baseURL: http://127.0.0.1:${web.address().port}/${name}/\n`, 'layouts/all.html': '{{ .Title }}{{ .Content }}', 'content/a.md': '---\ntitle: A\n---\n' }));
+    giveStaging(own.dir, dir);
     const k = javert(own.dir, more);
     k.run('site', 'add', dir, '--name', name);
     await k.start();
+    usual = readFileSync(join(own.dir, 'javert')).includes('JAVERT_TEST_OWNER');
     const { token: t } = (await k.send('POST', '/pairings', { body: { code: k.code(), name: 'Test' } })).body;
     await until('the site to load', async () => (await k.send('GET', `/sites/${name}`, { token: t })).body.state === 'ready');
+    trial = (await k.send('GET', `/sites/${name}/staging`, { token: t })).body;
     await k.send('POST', `/sites/${name}/pages`, { token: t, body: { fields: { title: 'A page with a telling title', draft: false }, body: 'And a text that is long enough to be told apart.\n' } });
     let run = (await k.send('POST', `/sites/${name}/publications`, { token: t, body: {} })).body;
     run = await until('publishing to end', async () => { run = (await k.send('GET', `/sites/${name}/publications/${run.id}`, { token: t })).body; return run.state !== 'running' && run; });
@@ -125,6 +152,8 @@ try {
   const [quiet, looking] = await Promise.all([publishAt('quiet'), publishAt('looking', { JAVERT_LIVE_CHECK: 'on' })]);
   web.close();
   check('Javert does not look at the live site, and says so', quiet.state === 'done' && quiet.live_check === 'none' && !asked.some((url) => url.startsWith('/quiet')), `${quiet.live_check}; ${asked.length} requests in all`);
+  check('the Javert that just try runs cannot answer for the user', usual === false && readFileSync(join(temp.dir, 'javert')).includes('JAVERT_TEST_OWNER'));
+  check('in just try, staging is set up, and the user is asked before the first time', trial.ready === true && trial.confirmed === false, trial);
   check('it would have, had it not been told', looking.live_check === 'waiting' && asked.some((url) => url.startsWith('/looking')), asked);
   await sleep(300);
   check('the real site, its host and what it links to are as before', state() === before);
@@ -148,6 +177,12 @@ try {
     'a command to deploy': (d) => writeFileSync(join(d, 'javert.yaml'), '"publish":\n  deploy: make deploy\n'),
     'a command to check': (d) => writeFileSync(join(d, 'javert.yaml'), '{publish: {check: make}}\n'),
     'asking other sites every day': (d) => writeFileSync(join(d, 'javert.yaml'), 'external_links: daily\n'),
+    'a staging repository elsewhere': (d) => writeFileSync(join(d, 'javert.yaml'), `staging: {repository: ${host}}\n`),
+    'a staging repository on the web': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {url: https://a.test/, repository: https://example.com/a.git}\n'),
+    'a staging repository by SSH': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {repository: "git@example.com:a/b.git"}\n'),
+    'a staging repository with a way back up': (d) => writeFileSync(join(d, 'javert.yaml'), `staging: {repository: ${temp.dir}/remotes/../../${host.split('/').slice(-2).join('/')}}\n`),
+    'a staging URL that could be real': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {url: https://staging.example.com/}\n'),
+    'a staging setting that is not known here': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {deploy: make}\n'),
     'a link to elsewhere': (d) => symlinkSync(join(real.dir, 'outside'), join(d, 'content/again')),
   };
   let i = 0;
@@ -172,6 +207,8 @@ try {
   makeRepository(temp.dir, plain);
   commit(temp.dir, plain, 'Again');
   assertSafe(temp.dir, plain);
+  const staging = giveStaging(temp.dir, plain);
+  check('a copy gets a staging repository of its own, in the temporary folder', staging.startsWith(`${temp.dir}/`) && readFileSync(join(plain, 'javert.yaml'), 'utf8').includes(staging));
   check('the real site is still as before', state() === before && !existsSync(join(marks, 'pre-push')));
 } catch (e) {
   check('the test ran to its end', false, e.stack);

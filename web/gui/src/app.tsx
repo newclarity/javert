@@ -4,7 +4,7 @@ import type { List, Site, SiteSummary } from '@javert/shared/types';
 import { At } from './at';
 import { DeadLinks } from './dead-links';
 import { Editor } from './editor';
-import { useLoad } from './hooks';
+import { useFeature, useLoad } from './hooks';
 import { taxonomyLabel } from './labels';
 import { Problem } from './parts';
 import { History, PlanPage } from './plans';
@@ -15,6 +15,7 @@ import { linkTo, useRoute } from './route';
 import { useVersions, versionOf } from './watch';
 import { api, onSession } from './session';
 import { Sites } from './sites';
+import { Staging } from './staging';
 import { Terms } from './terms';
 import { Types } from './types';
 
@@ -76,6 +77,7 @@ const asOption = ({ name }: SiteSummary) => <option key={name} value={name}>{nam
 function Shell() {
   const route = useRoute();
   const [first, name, section = 'pages', id] = route.parts;
+  const staging = useFeature('POST /sites/{site}/staging');
   const sites = useLoad((signal) => api.get<List<SiteSummary>>('/sites', {}, signal), []);
   const list = sites.data?.items ?? [];
   const site = first === 'sites' ? name : undefined;
@@ -113,6 +115,11 @@ function Shell() {
           </label>
         )}
         {site && <SiteNav site={site} section={section} />}
+        {site && staging && (
+          <a class="button to-staging" href={linkTo(['sites', site, 'staging'])} aria-current={section === 'staging' ? 'page' : undefined}>
+            Staging
+          </a>
+        )}
         {site && <Publish key={site} site={site} />}
       </header>
       <Problem error={sites.error} again={sites.again} />
@@ -121,6 +128,7 @@ function Shell() {
           {(detail, reload) => {
             if (section === 'terms') return <Terms site={detail} query={route.query} />;
             if (section === 'types') return <Types site={detail} />;
+            if (section === 'staging') return <Staging site={detail} />;
             if (section === 'about') return <About site={detail} reload={reload} />;
             if (section === 'new') return <NewPost site={detail} reload={reload} />;
             if (section === 'plans' && id) return <PlanPage key={id} site={detail} id={id} reload={reload} />;

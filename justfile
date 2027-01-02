@@ -66,6 +66,10 @@ test-safety:
 test-gui-publish shots="":
     node web/e2e/publish.mjs {{shots}}
 
+# Set up staging and publish to it in the GUI, from copies that push only to a temporary folder
+test-gui-staging shots="":
+    node web/e2e/staging.mjs {{shots}}
+
 # Move the addresses of live posts in the GUI, with Hugo, and undo it
 test-gui-moves shots="":
     node web/e2e/moves.mjs {{shots}}

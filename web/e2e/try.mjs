@@ -5,11 +5,11 @@
 // Without a folder it takes copies of the test sites.
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { chrome, copySites, javert, makeSite, REPO, tempFolder } from './lib.mjs';
-import { copySite, gitIn, makeRepository } from './safe-copy.mjs';
+import { copySite, gitIn, giveStaging, makeRepository } from './safe-copy.mjs';
 
 const built = join(REPO, 'web/extension/.output/chrome-mv3');
 if (!existsSync(built)) {
@@ -72,6 +72,8 @@ try {
     makeRepository(temp.dir, dir);
     sites = [{ name: 'example', dir }];
   }
+  // An earlier version of the service refuses the setting.
+  if (/^ {2}\/sites\/\{site\}\/staging:/m.test(readFileSync(join(REPO, 'api/v1/openapi.yaml'), 'utf8'))) for (const s of sites) giveStaging(temp.dir, s.dir);
   // safety.mjs checks with this that a copy which is not safe is refused.
   if (process.env.JAVERT_TEST_SPOIL) gitIn(temp.dir, sites[0].dir, 'remote', 'add', 'other', process.env.JAVERT_TEST_SPOIL);
   // This refuses a copy from which anything could reach the real site.

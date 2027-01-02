@@ -1,34 +1,30 @@
 // The button that publishes a site, with its progress.
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { ApiError } from '@javert/shared/api';
-import { doubtOf, isGoing, runInTheWay, SiteWrites, yesTo, type Confirmed, type Doubt, type Publication, type SiteProblem } from '@javert/shared/writes';
+import { doubtOf, runInTheWay, SiteWrites, yesTo, type Confirmed, type Doubt, type Publication } from '@javert/shared/writes';
 import { hasUnsaved } from './handover';
 import { useFeature } from './hooks';
-import { count } from './labels';
 import { NotYet, Problem } from './parts';
+import { ProblemItem, Run, STEPS, useRun } from './run';
 import { api, noticeExpiry } from './session';
-
-/** How often to ask how it goes: while it runs, and while the host builds the site. */
-const ASK_EVERY = 500;
-const LOOK_EVERY = 7000;
 
 export function Publish({ site }: { site: string }) {
   const there = useFeature('POST /sites/{site}/publications');
   const dialog = useRef<HTMLDialogElement>(null);
-  const [run, setRun] = useState<Publication | null>(null);
+  const writes = new SiteWrites(api, site);
+  const { run, setRun, error, setError } = useRun(writes);
   const [starting, setStarting] = useState(false);
   const [doubt, setDoubt] = useState<Doubt | null>(null);
   const [askedBefore, setAskedBefore] = useState(false);
   /** Whether to ask first, since what is being typed would not go out. */
   const [unsaved, setUnsaved] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const writes = new SiteWrites(api, site);
-  const output = useRef<HTMLPreElement>(null);
+  const [staging, setStaging] = useState(false);
 
   const start = async (yes: Confirmed) => {
     setStarting(true);
     setError(null);
     setRun(null);
+    setStaging(false);
     try {
       setRun(await writes.publish(yes));
       setDoubt(null);
@@ -38,7 +34,8 @@ export function Publish({ site }: { site: string }) {
       // If a list changed in between, it comes again and is asked again.
       setAskedBefore(Object.keys(yes).length > 0);
       setDoubt(next);
-      if (other) await writes.publication(other).then(setRun, setError);
+      // One to staging is not this one, and must not look like it.
+      if (other) await writes.publication(other).then((found) => (found.target === 'staging' ? setStaging(true) : setRun(found)), setError);
       else if (!next) {
         noticeExpiry(e);
         setError(e);
@@ -48,34 +45,13 @@ export function Publish({ site }: { site: string }) {
   };
 
   const running = run?.state === 'running';
-  useEffect(() => {
-    if (!run || !isGoing(run)) return;
-    let current = true;
-    const timer = setTimeout(async () => {
-      try {
-        const next = await writes.publication(run.id);
-        if (current) setRun(next);
-        setError(null);
-      } catch (e) {
-        if (!current) return;
-        noticeExpiry(e);
-        setError(e);
-        // A new object, so that it is asked again.
-        setRun({ ...run });
-      }
-    }, running ? ASK_EVERY : LOOK_EVERY);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [run]);
-  useEffect(() => output.current?.scrollTo(0, output.current.scrollHeight), [run?.output]);
 
   const open = () => {
     dialog.current!.showModal();
     if (there && !running && !starting) {
       setDoubt(null);
       setRun(null);
+      setStaging(false);
       setError(null);
       setUnsaved(hasUnsaved());
       if (!hasUnsaved()) void start({});
@@ -105,26 +81,14 @@ export function Publish({ site }: { site: string }) {
         )}
         {starting && <p aria-live="polite">Building the site, which can take a while…</p>}
         {doubt && <Ask doubt={doubt} again={askedBefore} busy={starting} yes={() => start(yesTo(doubt))} />}
-        {run && (
-          <>
-            <p aria-live="polite">{resultOf(run) && <strong>{resultOf(run)}</strong>}</p>
-            {run.message && <p>{run.message}</p>}
-            {run.left_out.length > 0 && (
-              <div class="warnings">
-                <strong>These changed files did not go out:</strong>
-                <ul>
-                  {run.left_out.map((f) => (
-                    <li key={f.path}>
-                      <span class="path">{f.path}</span>: {f.reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <Noticed problems={run.problems ?? []} total={run.problems_total ?? run.problems?.length ?? 0} />
-            {run.output && <pre ref={output} class="output">{run.output}</pre>}
-          </>
+        {staging && (
+          <div class="problem" role="alert">
+            <strong>Javert is publishing to staging right now.</strong>
+            <span>The live site can be published when that’s finished.</span>
+            <button type="button" onClick={() => void start({})}>Try again</button>
+          </div>
         )}
+        {run && <Run run={run} result={resultOf(run)} />}
         <form method="dialog">
           <button>{running || starting ? 'Hide' : 'Close'}</button>
         </form>
@@ -132,10 +96,6 @@ export function Publish({ site }: { site: string }) {
     </>
   );
 }
-
-const STEPS = {
-  build: 'Building the site…', before: 'Running the site’s own command…', commit: 'Committing the changes…', check: 'Checking the site…', push: 'Sending it to the host…', deploy: 'Deploying…',
-};
 
 /** Says how it went, or returns null if the service's own message says it all. */
 function resultOf(run: Publication): string | null {
@@ -147,30 +107,6 @@ function resultOf(run: Publication): string | null {
   if (run.live_check === 'waiting') return 'Sent. Your host is building the site. Javert is waiting to see it online…';
   if (run.live_check === 'unconfirmed') return 'Sent. Javert has not seen it online yet, which can just mean that your host takes longer.';
   return 'Sent. Your host is building the site, which can take a few minutes. Javert is not checking whether it is live.';
-}
-
-function ProblemItem({ problem }: { problem: SiteProblem }) {
-  const where = problem.path ?? problem.url;
-  return (
-    <li>
-      {problem.message}
-      {where && <div class="quiet path">{where}</div>}
-    </li>
-  );
-}
-
-/** What Javert noticed besides. It is advice, so it is not in the way. */
-function Noticed({ problems, total }: { problems: SiteProblem[]; total: number }) {
-  if (total === 0) return null;
-  return (
-    <details class="quiet">
-      <summary>Javert noticed {count(total, 'thing')} about the site</summary>
-      <ul class="asked">
-        {problems.map((p, i) => <ProblemItem key={i} problem={p} />)}
-      </ul>
-      {total > problems.length && <p>…and {(total - problems.length).toLocaleString()} more.</p>}
-    </details>
-  );
 }
 
 const WHY: Record<string, string> = {

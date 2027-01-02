@@ -65,11 +65,13 @@ export function makeSite(dir, files) {
 
 /**
  * A Javert with a state folder of its own. It takes only sites that cannot reach
- * anything outside the temporary folder.
+ * anything outside the temporary folder. With JAVERT_TEST_OWNER in more, that
+ * answers in place of the user when the computer asks for the password; only a
+ * build for tests listens to it. No test may make the real question appear.
  */
 export function javert(dir, more = {}) {
   const exe = join(dir, 'javert');
-  execFileSync('go', ['build', '-o', exe, './cmd/javert'], { cwd: REPO, stdio: 'inherit' });
+  execFileSync('go', ['build', ...(more.JAVERT_TEST_OWNER ? ['-tags', 'javerttest'] : []), '-o', exe, './cmd/javert'], { cwd: REPO, stdio: 'inherit' });
   const env = { ...safeEnv(dir), JAVERT_STATE_DIR: join(dir, 'state'), ...more };
   const log = join(dir, 'serve.log');
   const run = (...args) => {
@@ -90,7 +92,9 @@ export function javert(dir, more = {}) {
     code: () => run('pair').match(/^ {4}(\S+)$/m)[1],
     /** What a user sees in a terminal where only the programs in a folder can be found. script shows that its own input ended, as ^D. */
     pairInTerminal: (programs) => execFileSync('/usr/bin/script', ['-q', '/dev/null', exe, 'pair'], { env: { ...env, PATH: programs }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).replaceAll('\r', '').replace(/^\^D[\b]+/, ''),
-    async start() {
+    /** more is added to the environment, from then on. */
+    async start(more = {}) {
+      Object.assign(env, more);
       const from = existsSync(log) ? j.log().length : 0;
       const out = openSync(log, 'a');
       child = mine(spawn(exe, ['serve'], { env, stdio: ['ignore', out, out] }));

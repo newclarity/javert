@@ -20,6 +20,10 @@ const WORDS: Record<string, string> = {
   nothing_to_change: 'There is nothing to change',
   urls_unknown: 'Hugo could not give the addresses',
   url_taken: 'Another page already has that address',
+  not_confirmed: 'It was not confirmed on your computer',
+  cannot_confirm: 'This computer can’t show the prompt to confirm it',
+  staging_url_is_live: 'That is the URL of the live site',
+  staging_repository_in_use: 'That repository is used for something else',
 };
 
 const ADVICE: Record<string, string> = {
@@ -52,6 +56,9 @@ export function explain(error: unknown): Explained {
       title: `The site has no taxonomy called “${name}” yet`,
       more: `Add it under “taxonomies” in the site’s Hugo config, with its singular, such as “${name.replace(/s$/, '')}: ${name}”. Then read the site’s files again. Javert does not change the config.`,
     };
+  }
+  if (error.code === 'already_publishing' && typeof error.details.id === 'string') {
+    return { title: 'Javert is publishing this site right now', more: ADVICE.already_publishing! };
   }
   if (error.code === 'urls_unknown') {
     // What the service adds is about its requests.

@@ -177,7 +177,27 @@ button.danger { background: var(--bad); }
 .key { overflow-wrap: anywhere; }
 del { background: var(--bad); }
 ins { background: light-dark(#e2f2e5, #1d3b24); text-decoration: none; }
-.publish { margin-left: auto; }
+.publish, .to-staging { margin-left: auto; }
+.to-staging + .publish { margin-left: 0; }
+.to-staging[aria-current] { outline: 2px solid var(--accent); }
+/* Unlike the one that publishes the live site. */
+.staging-button { background: none; border: 2px dashed var(--accent); font-weight: 600; margin-top: 1rem; }
+.to-include { border: 1px solid var(--line); border-radius: 8px; margin: 1rem 0 0; padding: .7rem 1rem; min-width: 0; }
+.to-include legend { font-weight: 600; padding: 0 .3rem; }
+.to-include p { margin: 0 0 .5rem; }
+.to-include ul { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow: auto; display: grid; gap: .35rem; }
+.to-include .check { align-items: baseline; overflow-wrap: anywhere; }
+.setup { margin-top: 1.5rem; }
+.setup summary { font-size: 1.1rem; font-weight: 700; cursor: pointer; }
+.setup ol { padding-left: 1.4rem; display: grid; gap: 1.1rem; }
+.setup ol > li > form, .setup ol > li > dl, .setup ol > li > .row { margin: .6rem 0 0; }
+.setup .facts { align-items: center; }
+.copy { display: inline-flex; flex-wrap: wrap; gap: .4rem; align-items: center; overflow-wrap: anywhere; }
+.copy button { padding: .05rem .5rem; font-size: .8rem; }
+.found { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.found .badge { margin: 0; }
+.badge.ok { background: light-dark(#e2f2e5, #1d3b24); }
+.badge.failed { background: var(--bad); }
 dialog { width: min(46rem, 92vw); border: 1px solid var(--line); border-radius: 10px; color: inherit; background: var(--paper); padding: 1.25rem; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h2 { margin-top: 0; }

@@ -59,3 +59,17 @@ export function useSettled<T>(value: T, delay: number): T {
   }, [value, delay]);
   return settled;
 }
+
+/** Whether busy has been true for more than a moment. */
+export function useSlow(busy: boolean, delay = 1000): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setSlow(true), delay);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [busy]);
+  return slow;
+}

@@ -76,6 +76,26 @@ export function commit(temp, dir, message, when = new Date().toISOString()) {
   git(temp, dir, ['commit', '-q', '--allow-empty', '--no-verify', '-m', message], { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when });
 }
 
+/**
+ * Gives a copy a staging site whose repository is in the temporary folder, so
+ * that publishing to staging can be tried. Returns the folder of the repository.
+ */
+export function giveStaging(temp, dir) {
+  const name = `${basename(dir)}-staging`;
+  const remote = join(temp, 'remotes', `${name}.git`);
+  mkdirSync(remote, { recursive: true });
+  git(temp, remote, ['init', '-q', '--bare', '--template=', '--initial-branch=main']);
+  const file = join(dir, SETTINGS);
+  const settings = parseDocument(existsSync(file) ? readFileSync(file, 'utf8') : '');
+  // No such host exists: .test is kept free for this.
+  settings.set('staging', { url: `https://${name.toLowerCase().replaceAll(/[^a-z0-9-]+/g, '-')}.test/`, repository: remote });
+  writeFileSync(file, settings.toString());
+  commit(temp, dir, 'A staging site to try');
+  git(temp, dir, ['push', '-q', 'origin', 'main']);
+  assertSafe(temp, dir);
+  return remote;
+}
+
 /** Runs Git in a copy, as the tests need it. */
 export const gitIn = (temp, dir, ...args) => git(temp, dir, args).trim();
 
@@ -88,7 +108,7 @@ function dropCommands(dir) {
   if (settings.contents === null) return;
   // The branch goes too: the copy has only main.
   settings.delete('publish');
-  // A staging site is as real as the live one.
+  // A staging site is as real as the live one. giveStaging makes one for the copy.
   settings.delete('staging');
   // Other sites are asked only if someone asks for it.
   settings.delete('external_links');
@@ -134,11 +154,16 @@ export function assertSafe(temp, dir) {
 
   const settings = join(dir, SETTINGS);
   if (existsSync(settings)) {
-    const { publish, staging, external_links: links } = parseDocument(readFileSync(settings, 'utf8')).toJS() ?? {};
+    const { publish, external_links: links, staging } = parseDocument(readFileSync(settings, 'utf8')).toJS() ?? {};
     if (publish?.check || publish?.deploy) refuse('its settings have commands of their own to publish it');
-    const pages = staging?.repository;
-    if (pages && !(pages.startsWith(sep) && existsSync(pages) && isInside(realpathSync(pages), root))) refuse(`its staging site goes to ${pages}`);
     if (links) refuse('its settings have other sites asked by themselves');
+    if (staging !== undefined && staging !== null) {
+      const { repository, url, branch, ...others } = Object(staging);
+      // Whatever a later version adds could lead elsewhere too.
+      if (Object.keys(others).length > 0) refuse(`its settings have ${Object.keys(others).join(', ')} for staging`);
+      if (repository !== undefined && !(typeof repository === 'string' && repository.startsWith(sep) && existsSync(repository) && isInside(realpathSync(repository), root))) refuse(`its staging repository is ${repository}`);
+      if (url !== undefined && !/^https:\/\/[a-z0-9-]+\.test\/$/.test(url)) refuse(`its staging site is at ${url}`);
+    }
   }
 
   const own = join(dir, '.git');

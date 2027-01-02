@@ -86,7 +86,9 @@ export function isDone(draft: Draft, revision: number): boolean {
 export interface Publication {
   id: string;
   state: 'running' | 'done' | 'failed';
-  step: 'build' | 'before' | 'commit' | 'check' | 'push' | 'deploy';
+  step: 'build' | 'before' | 'search' | 'commit' | 'check' | 'push' | 'deploy';
+  /** Missing in an earlier version of the service, which has no staging. */
+  target?: 'live' | 'staging';
   /** A code, or null if nothing went wrong. message says it in words. */
   reason: string | null;
   message: string;
@@ -223,6 +225,28 @@ export type PlanRequest =
   /** With redirect, an address that the undo moves leads to the one it gets. */
   | { kind: 'undo'; change: number; redirect?: true };
 
+/** Where a site's staging site is, and what can go there. */
+export interface Staging {
+  /** Whether both settings are there. It does not mean that they work. */
+  ready: boolean;
+  url: string | null;
+  repository: string | null;
+  /** Whether the user has confirmed this repository on the computer. Without that, publishing asks. */
+  confirmed: boolean;
+  /** Set by hand only. */
+  branch: string | null;
+  last_publication: { id: string; state: Publication['state']; finished: string | null } | null;
+  /** What is published only if the user picks it. */
+  pages: { id: number; path: string; title: string | null; reason: 'draft' | 'future' }[];
+}
+
+export type StagingStep = 'repository' | 'pages' | 'dns' | 'url';
+
+/** What Javert found out about a part of the staging site. */
+export interface StagingCheck {
+  steps: { step: StagingStep; result: 'ok' | 'failed' | 'unknown'; message: string }[];
+}
+
 export interface PlannedFile {
   path: string;
   /** Whether the file is made, changed or deleted. */
@@ -308,4 +332,14 @@ export class SiteWrites {
 
   publish = async (confirmed: Confirmed) => (await this.send<Publication>('POST', '/publications', { body: confirmed })).data;
   publication = async (id: string) => (await this.send<Publication>('GET', `/publications/${encodeURIComponent(id)}`)).data;
+
+  staging = async (signal?: AbortSignal): Promise<Staging & { etag: string }> => {
+    const { data, etag } = await this.send<Staging>('GET', '/staging', { signal });
+    return { ...data, etag: etag ?? '' };
+  };
+  /** Another repository waits until the user confirms it on the computer itself. */
+  setStaging = (settings: { url: string; repository: string }, etag: string) => this.send('PUT', '/staging', { body: settings, ifMatch: etag });
+  checkStaging = async () => (await this.send<StagingCheck>('POST', '/check-staging')).data;
+  /** pages are the paths of drafts and future posts to include. */
+  publishStaging = async (pages: string[]) => (await this.send<Publication>('POST', '/staging', { body: { pages } })).data;
 }
