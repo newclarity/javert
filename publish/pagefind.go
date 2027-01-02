@@ -189,7 +189,7 @@ func (p pagefind) download(ctx context.Context, from string) (data []byte, err e
 	data, err = io.ReadAll(io.LimitReader(response.Body, maxDownload+1))
 	err = errors.Join(err, response.Body.Close())
 	if err == nil && (response.StatusCode != http.StatusOK || len(data) > maxDownload) {
-		err = NewErr(ErrDownload, "url", from, "status", response.Status)
+		err = NewErr(ErrDownload, "url", from, "answer", response.Status)
 	}
 end:
 	return data, err

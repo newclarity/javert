@@ -270,6 +270,11 @@ exists:
 6. Look how it went, with `POST /sites/{site}/check-staging` or `javert staging show`.
    New DNS records and certificates can take a while.
 
+With the [No Domain option](../README.md#domain) there is no name to enter in step 4,
+and no step 5. The staging site needs another name than the live site, though. If the
+live site is at `<account>.github.io`, which an account has only one of, staging needs
+a Cloudflare Pages project, which has not been tested with Javert.
+
 The settings are in the site's `javert.yaml`, and saving them is a change that can be
 undone:
 
@@ -293,7 +298,7 @@ folder, as links that start at the top of the site would lead out of it.
   counting visits, happens on the staging site too.
 - **Files.** Javert leaves out `sitemap.xml`, writes a `robots.txt` that lets crawlers
   see that they should not list the pages, and writes the staging host in `CNAME`,
-  unless it ends in `.github.io`. It adds `.nojekyll`, `javert-staging.css` for the
+  unless its name ends in `.github.io`. It adds `.nojekyll`, `javert-staging.css` for the
   banner, and `javert-staging.txt`, by which it knows the version that is online.
 - **Search.** If the site uses [Pagefind](https://pagefind.app) and has no index,
   Javert makes one. The first time it gets the program from Pagefind's releases on

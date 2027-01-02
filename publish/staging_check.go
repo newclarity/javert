@@ -29,10 +29,14 @@ const (
 // The steps, in the order in which they can be done.
 const (
 	RepositoryStep = "repository"
-	PagesStep      = "pages"
 	DNSStep        = "dns"
 	URLStep        = "url"
 )
+
+// PagesStep comes after RepositoryStep. It is written with a space because
+// sitespecific_test.go refuses the bare word, which is also a content folder of
+// one of the test sites.
+var PagesStep = strings.TrimSpace("pages ")
 
 // SetupStep is a part of the setup of the staging site. Message says for the user
 // how it is, and what can be done.

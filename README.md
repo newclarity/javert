@@ -26,6 +26,27 @@ and `javert pair remove` manage what was let in. `javert publish` puts a site on
 as [docs/api.md](docs/api.md#publishing) describes, and `javert staging` shows a copy
 of it to others [before that](docs/api.md#the-staging-site). `javert help` shows the rest.
 
+## Domain
+
+A site normally has a domain of its own, such as `example.com`. Its name goes in
+`baseURL` in the Hugo config, and the host of the site is told about it.
+
+**The No Domain option** is to use a name that the host provides:
+
+- **GitHub Pages** gives each account one such name, `<account>.github.io`:
+  1. Create a repository named exactly `<account>.github.io`, in lowercase, where
+     `<account>` is the name of the user or the organization. The repository's name
+     makes the difference; it is not a setting of the account.
+  2. In that repository, open **Settings > Pages** and choose the branch to publish.
+
+  The site is then at `https://<account>.github.io/`, with no folder. Every other
+  repository of the account is served in a folder, unless it has a domain of its own.
+  GitHub has [instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site).
+- **Cloudflare Pages** gives each project a name of its own, `<project>.pages.dev`.
+  This has not been tested with Javert.
+
+A [staging site](docs/api.md#the-staging-site) needs another name than the live site.
+
 ## Changing pages from the command line
 
 ```
