@@ -21,7 +21,7 @@ try {
   const page = (title, text, more = '') => `---\ntitle: ${title}\ndate: 2020-01-02\n${more}---\n${text}\n`;
   const make = (name) => {
     const dir = makeSite(join(temp.dir, 'sites', name), {
-      'hugo.yaml': `baseURL: https://${name}.test/\ntitle: ${name}\n`, 'layouts/all.html': '{{ .Title }}{{ .Content }}', 'javert.yaml': 'publish_grace: 1m\n',
+      'hugo.yaml': `baseURL: https://${name}.test/\ntitle: ${name}\n`, 'layouts/all.html': '{{ .Title }}{{ .Content }}', '.javert/config.yaml': 'publish_grace: 1m\n',
       'content/news/one.md': page('One', 'First line.\r\nSecond line.\r\nThird line.'), 'content/news/live.md': page('Live', 'Text.'), 'content/news/moving.md': page('Moving', 'Text.'),
       'data/list.yaml': '- a\n- b\n', 'static/photo.png': 'not really a picture',
     });

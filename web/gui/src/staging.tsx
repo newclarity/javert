@@ -246,7 +246,7 @@ function Setup({ writes, site, settings, reload }: PartProps) {
               <span>Repository URL</span>
               <input name="repository" required value={repository} placeholder="git@github.com:you/site-staging.git" autocapitalize="off" spellcheck={false} disabled={saving} onInput={(e) => type({ repository: e.currentTarget.value })} />
             </label>
-            {settings.branch && <p class="quiet">Branch: <code>{settings.branch}</code>, as set in <code>javert.yaml</code></p>}
+            {settings.branch && <p class="quiet">Branch: <code>{settings.branch}</code>, as set in <code>.javert/config.yaml</code></p>}
             <div class="row">
               <button class="main" disabled={saving || !typed}>{saving ? 'Saving…' : 'Save'}</button>
               <span aria-live="polite">

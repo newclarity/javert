@@ -1202,7 +1202,7 @@ paths:
         a list, such as `/news/page/2/`, counts as the list.
 
         The address has to be below the base URL in the Hugo config, or one of
-        `live_urls` in the site's `javert.yaml`. One on this computer may be a preview,
+        `live_urls` in the site's `.javert/config.yaml`. One on this computer may be a preview,
         and counts as any site's.
       parameters:
         - name: url
@@ -1333,7 +1333,7 @@ paths:
       description: |
         The staging site is a copy for others to look at before the site is published.
         See `docs/api.md` for how to set it up. This request reads the site's
-        `javert.yaml` each time.
+        `.javert/config.yaml` each time.
       responses:
         "200":
           description: The settings, and what can be picked.
@@ -1359,7 +1359,7 @@ paths:
         "403": {$ref: "#/components/responses/OriginRefused"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: The settings cannot be read, because the site's `javert.yaml` is not valid.
+          description: The settings cannot be read, because the site's `.javert/config.yaml` is not valid.
           content:
             application/problem+json:
               schema:
@@ -1375,7 +1375,7 @@ paths:
       tags: [Sites]
       summary: Say where the staging site goes
       description: |
-        Saves the address and the repository in the site's `javert.yaml`, as a change
+        Saves the address and the repository in the site's `.javert/config.yaml`, as a change
         that can be undone. The rest of the file stays as it is, the branch included.
 
         If the repository is not the one that the user confirmed for the site, the
@@ -1463,7 +1463,7 @@ paths:
             `staging_url_is_live`: the live site is on that host.
             `staging_repository_in_use`: it is the site's own repository, or one that a
             workflow of the site uses, such as for the live site's pages.
-            `conflict`: the site's `javert.yaml` cannot be read, or not be changed safely.
+            `conflict`: the site's `.javert/config.yaml` cannot be read, or not be changed safely.
             `unsaved_edits`: the database has edits that are not in the files yet.
           content:
             application/problem+json:
@@ -1555,7 +1555,7 @@ paths:
           description: |
             `already_publishing`: the site is being published, live or to staging, here or
             by the command line.
-            `conflict`: the site's `javert.yaml` cannot be read.
+            `conflict`: the site's `.javert/config.yaml` cannot be read.
           content:
             application/problem+json:
               schema:
@@ -3704,7 +3704,7 @@ components:
             - `files_changed`: files changed since the edits in the database were begun.
             - `build_fails`: Hugo cannot build the site after the change.
             - `term_in_data`: a data file still has the slug or name that goes away.
-            - `term_list_failed`: a place that `term_lists` in `javert.yaml` names
+            - `term_list_failed`: a place that `term_lists` in `.javert/config.yaml` names
               was not changed.
             - `alias_pages`: Hugo makes a page for each alias, which some hosts take
               over the rules in a `_redirects` file.
@@ -3873,7 +3873,7 @@ components:
             - `no_repository`, `no_remote`, `no_branch`: there is nothing to push, or
               nowhere to push it to.
             - `repository_busy`: a merge or a rebase is not finished.
-            - `deploy_branch_unknown`: set `publish.branch` in `javert.yaml`.
+            - `deploy_branch_unknown`: set `publish.branch` in `.javert/config.yaml`.
             - `behind`: the remote has commits that this computer does not have.
             - `no_identity`: Git does not know the user's name and address.
             - `sign_in_failed`: the Git host refused this computer's sign-in, or has no
@@ -4044,7 +4044,7 @@ components:
         settings_changed:
           type: array
           description: |
-            The names at the top of `javert.yaml` whose settings would change, such as
+            The names at the top of `.javert/config.yaml` whose settings would change, such as
             `publish`, which can have commands that run on this computer.
           items: {type: string}
         message: {type: string, description: "How it is and what to do, for the user."}
@@ -4063,7 +4063,7 @@ components:
           items: {type: string, enum: [url, repository]}
         url: {type: [string, "null"]}
         repository: {type: [string, "null"]}
-        branch: {type: [string, "null"], description: "The branch to push to, if `javert.yaml` names one. It cannot be changed here."}
+        branch: {type: [string, "null"], description: "The branch to push to, if `.javert/config.yaml` names one. It cannot be changed here."}
         confirmed:
           type: boolean
           description: |

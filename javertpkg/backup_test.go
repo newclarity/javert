@@ -21,7 +21,7 @@ func TestBackupCommands(t *testing.T) {
 	repo, host := testgit.New(t, t.TempDir()), testgit.NewBare(t)
 	repo.Write("hugo.yaml", "baseURL: https://ice.test/\n")
 	repo.Write("content/a.md", "---\ntitle: A\ndate: 2020-01-02\n---\n")
-	repo.Write(".gitignore", "/.javert/\n")
+	repo.Write(".gitignore", "/.javert/work/\n")
 	repo.Commit(time.Hour)
 	c := newConsole(t, repo, repo.Dir)
 	c.refused("no remote", "", "backup", "now")

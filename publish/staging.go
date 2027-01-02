@@ -141,7 +141,7 @@ func (j *job) readStage(ctx context.Context) (err error) {
 	j.settings, s.settings = settings.Publish, settings.Staging
 	missing = MissingStaging(s.settings)
 	if len(missing) > 0 || j.site.Staging == nil {
-		err = refuse(StagingNotSetUp, "The staging site is not set up yet: javert.yaml has no "+strings.Join(missing, " and no ")+" under staging", nil)
+		err = refuse(StagingNotSetUp, "The staging site is not set up yet: .javert/config.yaml has no "+strings.Join(missing, " and no ")+" under staging", nil)
 		goto end
 	}
 	u, err = StagingURL(s.settings.URL)
@@ -159,7 +159,7 @@ func (j *job) readStage(ctx context.Context) (err error) {
 			goto end
 		}
 		if !confirmed {
-			err = refuse(NotConfirmed, "The repository under staging in javert.yaml is not one that you confirmed on this computer, so nothing was pushed there. Publish to staging again to confirm it", nil)
+			err = refuse(NotConfirmed, "The repository under staging in .javert/config.yaml is not one that you confirmed on this computer, so nothing was pushed there. Publish to staging again to confirm it", nil)
 			goto end
 		}
 	}

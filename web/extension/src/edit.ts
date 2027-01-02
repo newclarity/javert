@@ -110,5 +110,5 @@ async function findIn(api: Api, url: string, names: string[]): Promise<Found[]> 
     throw new ApiError(0, 'urls_unknown', 'Hugo cannot say which pages there are',
       `Repair what is wrong, read the site’s files again on its Site page in Javert, and then try again.\n\n${all}`);
   }
-  throw new ApiError(0, 'no_site', 'This page is not on any of your sites', 'Javert goes by the base URL in the site’s Hugo config. Other addresses of a site go under live_urls in its javert.yaml.');
+  throw new ApiError(0, 'no_site', 'This page is not on any of your sites', 'Javert goes by the base URL in the site’s Hugo config. Other addresses of a site go under live_urls in its .javert/config.yaml.');
 }

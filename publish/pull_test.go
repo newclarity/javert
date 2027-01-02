@@ -69,7 +69,7 @@ func (f *fixture) wantRefused(to string, reason Reason) {
 func TestPull(t *testing.T) {
 	for _, prefix := range []string{"", "site/"} {
 		t.Run("in "+prefix, func(t *testing.T) {
-			f := newFixture(t, prefix, map[string]string{prefix + "javert.yaml": "publish_grace: 2h\nignore: [x]\n"})
+			f := newFixture(t, prefix, map[string]string{prefix + ".javert/config.yaml": "publish_grace: 2h\nignore: [x]\n"})
 			if n := f.look(); n.State != UpToDate || n.Branch != "main" || n.Remote != "origin" || len(n.Commits)+len(n.Files) > 0 {
 				t.Errorf("%+v", n)
 			}
@@ -77,14 +77,14 @@ func TestPull(t *testing.T) {
 			other.Write(prefix+"content/a.md", "---\ntitle: Theirs\n---\n")
 			other.Write(prefix+"content/new/index.md", "---\ntitle: New\n---\n")
 			other.Write("notes.txt", "Other notes.\n")
-			other.Write(prefix+"javert.yaml", "publish: {check: 'true'}\nignore: [x]\n")
+			other.Write(prefix+".javert/config.yaml", "publish: {check: 'true'}\nignore: [x]\n")
 			other.Git("rm", "-q", prefix+"content/b.md")
 			to := other.push("main")
 			// Changed, but not in the way.
 			f.save("content/c d.md", "---\ntitle: Mine\n---\n")
 			n := f.look()
 			up := strings.Repeat("../", strings.Count(prefix, "/"))
-			if want := []string{"content/a.md", "content/b.md", "content/new/index.md", "javert.yaml", up + "notes.txt"}; n.State != BehindRemote || n.To != to ||
+			if want := []string{"content/a.md", "content/b.md", "content/new/index.md", ".javert/config.yaml", up + "notes.txt"}; n.State != BehindRemote || n.To != to ||
 				n.CommitsTotal != 1 || n.Commits[0].ID != to || n.FilesTotal != 5 || !sameSet(n.Files, want) {
 				t.Errorf("%+v", n)
 			}

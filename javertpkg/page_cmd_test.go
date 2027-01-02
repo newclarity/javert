@@ -83,7 +83,7 @@ func (c *console) tree() map[string]string {
 		if err != nil {
 			return err
 		}
-		if e.IsDir() && slices.Contains([]string{".git", ".javert"}, e.Name()) {
+		if e.IsDir() && (name == filepath.Join(c.dir, ".javert/work") || e.Name() == ".git") {
 			return fs.SkipDir
 		}
 		if !e.Type().IsRegular() {

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checks, chrome, copySites, javert, makeSite, sleep, tempFolder, until } from './lib.mjs';
-import { commit, gitIn, makeRepository } from './safe-copy.mjs';
+import { commit, gitIn, makeRepository, writeSettings } from './safe-copy.mjs';
 
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
@@ -107,7 +107,7 @@ try {
   gitIn(temp.dir, site.dir, 'push', '-q', 'origin', 'main');
 
   // Another run is on its way. This check only takes time.
-  writeFileSync(join(site.dir, 'javert.yaml'), 'publish: {check: sleep 4}\n');
+  writeSettings(site.dir, 'publish: {check: sleep 4}\n');
   await api('POST', '/sites/made/pages', { section: 'news', fields: { title: 'Later', draft: false }, body: 'x\n' });
   const running = (await api('POST', '/sites/made/publications', {})).body;
   check('a publication is running', running.state === 'running', running);
@@ -117,7 +117,7 @@ try {
   await see('Your host is building the site');
   check('and its end', (await api('GET', `/sites/made/publications/${running.id}`)).body.state === 'done');
   await click('Close');
-  writeFileSync(join(site.dir, 'javert.yaml'), '');
+  writeSettings(site.dir, '');
 
   // The remote has commits that this computer does not have.
   const elsewhere = join(temp.dir, 'elsewhere');
@@ -178,7 +178,7 @@ try {
     await t.close();
   }
   // The command line publishes the same site.
-  writeFileSync(join(site.dir, 'javert.yaml'), `publish: {check: "touch '${temp.dir}/checking'; sleep 5"}\n`);
+  writeSettings(site.dir, `publish: {check: "touch '${temp.dir}/checking'; sleep 5"}\n`);
   rmSync(join(site.dir, 'content/news/broken'), { recursive: true });
   commit(temp.dir, site.dir, 'Settings');
   gitIn(temp.dir, site.dir, 'push', '-q', 'origin', 'main');
@@ -196,7 +196,7 @@ try {
   await click('Close');
 
   // Another branch is checked out than the one that is deployed.
-  writeFileSync(join(site.dir, 'javert.yaml'), '');
+  writeSettings(site.dir, '');
   commit(temp.dir, site.dir, 'Settings again');
   gitIn(temp.dir, site.dir, 'push', '-q', 'origin', 'main');
   gitIn(temp.dir, site.dir, 'checkout', '-q', '-b', 'dev');

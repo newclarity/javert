@@ -153,12 +153,12 @@ func pickBranch(names []string, anyBranch bool, usual string) (branch string, er
 		branch = plain[0]
 	case len(plain) > 1:
 		err = refuse(DeployBranchUnknown, "The site is deployed from more than one branch ("+strings.Join(plain, ", ")+
-			"). Set publish.branch in javert.yaml to the one that Javert should push to", nil)
+			"). Set publish.branch in .javert/config.yaml to the one that Javert should push to", nil)
 	case anyBranch, len(names) == 0:
 		branch = usual
 	}
 	if err == nil && branch == "" {
-		err = refuse(DeployBranchUnknown, "Nothing says which branch the site is deployed from. Set publish.branch in javert.yaml", nil)
+		err = refuse(DeployBranchUnknown, "Nothing says which branch the site is deployed from. Set publish.branch in .javert/config.yaml", nil)
 	}
 	return branch, err
 }

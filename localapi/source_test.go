@@ -27,7 +27,7 @@ func TestSource(t *testing.T) {
 	s := startService(t, newTestFolder(t))
 	s.addSite("ice", map[string]string{
 		"hugo.yaml":                    "baseURL: https://ice.test/shop/\ntitle: Ice\ntaxonomies: {flavour: flavours}\npagination: {pagerSize: 1, path: teil}\n",
-		"javert.yaml":                  "live_urls: [https://www.ice.test/]\nignore: [content/hidden.md]\n",
+		".javert/config.yaml":          "live_urls: [https://www.ice.test/]\nignore: [content/hidden.md]\n",
 		"content/cones/one.md":         "---\ntitle: One\nflavours: [Mint]\n---\n",
 		"content/cones/größe.md":       "---\ntitle: Two\n---\n",
 		"content/cones/draft.md":       "---\ntitle: Three\ndraft: true\n---\n",

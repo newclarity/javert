@@ -51,7 +51,7 @@ func openRepo(ctx context.Context, git, site string, log io.Writer) (r *repo, er
 	r = &repo{git: cmp.Or(git, "git"), root: site, log: log}
 	out, err = r.run(ctx, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--show-prefix")
 	if err != nil {
-		err = refuse(NoRepository, "The site is not in a Git repository. Put it in one, or set publish.deploy in javert.yaml to the command that deploys the site", err)
+		err = refuse(NoRepository, "The site is not in a Git repository. Put it in one, or set publish.deploy in .javert/config.yaml to the command that deploys the site", err)
 		goto end
 	}
 	lines = strings.Split(out+"\n", "\n")
@@ -234,7 +234,7 @@ func (r *repo) remote(ctx context.Context, branch string) (name string, err erro
 	case slices.Contains(names, usualRemote):
 		name = usualRemote
 	case len(names) == 0:
-		err = refuse(NoRemote, "The site's repository has no remote to push to. Add one with `git remote add`, or set publish.deploy in javert.yaml to the command that deploys the site", nil)
+		err = refuse(NoRemote, "The site's repository has no remote to push to. Add one with `git remote add`, or set publish.deploy in .javert/config.yaml to the command that deploys the site", nil)
 	default:
 		err = refuse(NoRemote, "The site's repository has several remotes, and nothing says which one the site is deployed from. Set the branch's upstream with `git push -u`", nil)
 	}

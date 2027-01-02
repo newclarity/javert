@@ -70,7 +70,7 @@ func newFixture(t *testing.T, prefix string, more map[string]string) (f *fixture
 		prefix + "content/a.md":      "---\ntitle: A\n---\n",
 		prefix + "content/b.md":      "---\ntitle: B\n---\n",
 		prefix + "content/c d.md":    "---\ntitle: C\n---\n",
-		prefix + ".gitignore":        "/public/\n/.javert/\nignored*\n",
+		prefix + ".gitignore":        "/public/\n/.javert/work/\nignored*\n",
 		"notes.txt":                  "Notes.\n",
 		".github/workflows/site.yml": deployFromMain,
 	}

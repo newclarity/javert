@@ -59,7 +59,7 @@ type Newer struct {
 	FilesTotal int
 	// InTheWay are changed files on this computer that would be overwritten.
 	InTheWay []string
-	// SettingsChanged are the settings in javert.yaml that change, by the names at
+	// SettingsChanged are the settings in .javert/config.yaml that change, by the names at
 	// the top. They can have commands that run when the site is published.
 	SettingsChanged []string
 	// Message says it in plain words.

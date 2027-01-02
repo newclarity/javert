@@ -27,7 +27,7 @@ func TestStagingCommands(t *testing.T) {
 	repo.Write("layouts/all.html", "<!doctype html><title>x</title>{{ .Title }}")
 	repo.Write("content/a.md", "---\ntitle: A\n---\n")
 	repo.Write("content/draft.md", "---\ntitle: Draft\ndraft: true\n---\n")
-	repo.Write(".gitignore", "/.javert/\n")
+	repo.Write(".gitignore", "/.javert/work/\n")
 	repo.Commit(time.Hour)
 	host := filepath.Join(t.TempDir(), "staging.git")
 	repo.Git("init", "-q", "--bare", "-b", "main", host)
@@ -38,11 +38,11 @@ func TestStagingCommands(t *testing.T) {
 	c.refused("links that start at the top", "", "staging", "set", "--url", "https://ice.test/staging", "--repository", host)
 	c.refused("where the live site is", "", "staging", "set", "--url", "https://ice.test", "--repository", host)
 	c.refused("", "", "staging", "set", "--url", "https://staging.ice.test", "--repository", host)
-	if _, err = os.Stat(filepath.Join(repo.Dir, "javert.yaml")); err == nil || c.asked != 1 {
+	if _, err = os.Stat(filepath.Join(repo.Dir, ".javert/config.yaml")); err == nil || c.asked != 1 {
 		t.Errorf("saved without a yes, after %d questions", c.asked)
 	}
 	c.isOwner = true
-	c.ok("Saved in javert.yaml", "", "staging", "set", "--url", "https://staging.ice.test", "--repository", host)
+	c.ok("Saved in .javert/config.yaml", "", "staging", "set", "--url", "https://staging.ice.test", "--repository", host)
 	c.ok("like that already", "", "staging", "set", "--url", "https://staging.ice.test")
 	text := c.ok("empty and ready", "", "staging", "show")
 	if !strings.Contains(text, "draft   content/draft.md") || strings.Contains(text, "content/a.md") {

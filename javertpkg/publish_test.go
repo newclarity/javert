@@ -27,7 +27,7 @@ func TestPublishCommand(t *testing.T) {
 	repo.Write("hugo.yaml", "baseURL: https://ice.test/\n")
 	repo.Write("layouts/all.html", "x")
 	repo.Write("content/a.md", "x\n")
-	repo.Write(".gitignore", "/.javert/\n")
+	repo.Write(".gitignore", "/.javert/work/\n")
 	repo.Commit(time.Hour)
 	want(t, false, "", "publish", "--site", "ice.test")
 	want(t, true, "Added ice.test", "site", "add", repo.Dir)

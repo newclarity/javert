@@ -42,7 +42,7 @@ try {
     return s;
   };
   const made = make('made');
-  const broken = make('broken', { 'javert.yaml': 'nonsense: [\n' });
+  const broken = make('broken', { '.javert/config.yaml': 'nonsense: [\n' });
   const aside = make('aside');
   const all = [made, broken, aside];
   for (const s of all) j.run('site', 'add', s.dir, '--name', s.name);
@@ -117,11 +117,11 @@ try {
   check('and Javert shows them', true);
 
   // Settings that decide what Publish does.
-  made.elsewhere('Deploy in another way', { 'javert.yaml': 'publish: {check: "true"}\npublish_grace: 2h\n' });
+  made.elsewhere('Deploy in another way', { '.javert/config.yaml': 'publish: {check: "true"}\npublish_grace: 2h\n' });
   await check1(p, 'See the notice');
   await p.noticed('Deploy in another way');
   text = await p.notice();
-  check('settings that change are named before', /change settings in javert\.yaml: publish, publish_grace\./.test(text) && text.includes('publish decides which commands Publish runs and where it pushes'), text);
+  check('settings that change are named before', /change settings in \.javert\/config\.yaml: publish, publish_grace\./.test(text) && text.includes('publish decides which commands Publish runs and where it pushes'), text);
   await p.shot('newer-settings');
   await p.click('Get these changes');
   await p.tab.see('Got the changes: 1 file');
@@ -242,7 +242,7 @@ try {
   await p.close();
 
   // A site that cannot be loaded.
-  broken.elsewhere('Repair the settings', { 'javert.yaml': 'publish_grace: 2h\n' });
+  broken.elsewhere('Repair the settings', { '.javert/config.yaml': 'publish_grace: 2h\n' });
   p = await open(broken);
   await p.tab.see('Javert could not read this site.');
   await p.noticed('Repair the settings');

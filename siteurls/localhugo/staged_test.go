@@ -193,3 +193,27 @@ func TestNoEditThroughALink(t *testing.T) {
 		}
 	}
 }
+
+// TestEditOfSettings checks that an edit of Javert's own settings can be tried,
+// and stays out of the site.
+func TestEditOfSettings(t *testing.T) {
+	const file = ".javert/config.yaml"
+	dir := newSite(t, map[string]string{file: "a", ".javert/work/journal.json": "b", "content/b.md": "b"})
+	to := t.TempDir()
+	copied, err := Source{Dir: dt.DirPath(dir)}.edited(to, []sitefiles.Edit{edit(file, "changed")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil || string(got) != "a" {
+		t.Errorf("the site's file is %q, %v", got, err)
+	}
+	got, err = os.ReadFile(filepath.Join(string(copied.Dir), file))
+	if err != nil || string(got) != "changed" {
+		t.Errorf("the copy's file is %q, %v", got, err)
+	}
+	_, err = os.Stat(filepath.Join(string(copied.Dir), ".javert/work"))
+	if err == nil {
+		t.Error("the working files are in the copy")
+	}
+}

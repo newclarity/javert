@@ -22,7 +22,7 @@ func TestPullCommand(t *testing.T) {
 	repo.Write("hugo.yaml", "baseURL: https://ice.test/\n")
 	repo.Write("layouts/all.html", "{{ .Title }}")
 	repo.Write("content/a.md", "---\ntitle: A\n---\n")
-	repo.Write(".gitignore", "/.javert/\n")
+	repo.Write(".gitignore", "/.javert/work/\n")
 	repo.Commit(time.Hour)
 	repo.Git("remote", "add", "origin", host.Dir)
 	repo.Git("push", "-q", "-u", "origin", "main")

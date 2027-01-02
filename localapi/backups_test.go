@@ -28,10 +28,10 @@ func newBackupSite(t *testing.T) (s *backupSite) {
 	service := startWith(t, Args{Folder: newTestFolder(t), NoLiveCheck: true})
 	s = &backupSite{}
 	s.dir = service.addSite("ice", map[string]string{
-		"hugo.yaml":       "baseURL: https://ice.test/\n",
-		"content/a.md":    "---\ntitle: A\ndate: 2020-01-02\n---\n",
-		"javert.yaml":     "publish_grace: 1m\n",
-		"content/live.md": "---\ntitle: Live\ndate: 2020-01-02\n---\n",
+		"hugo.yaml":           "baseURL: https://ice.test/\n",
+		"content/a.md":        "---\ntitle: A\ndate: 2020-01-02\n---\n",
+		".javert/config.yaml": "publish_grace: 1m\n",
+		"content/live.md":     "---\ntitle: Live\ndate: 2020-01-02\n---\n",
 	})
 	s.repo, s.host = online(t, s.dir)
 	s.paired = service.pair(service.newCode(), extension)

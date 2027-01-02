@@ -246,7 +246,7 @@ export interface Newer {
   files_total: number;
   /** Files here that are not committed and would be overwritten. */
   in_the_way: string[];
-  /** The names in javert.yaml whose settings would change. */
+  /** The names in .javert/config.yaml whose settings would change. */
   settings_changed: string[];
   message: string;
 }

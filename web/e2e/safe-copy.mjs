@@ -18,8 +18,8 @@ import { parseDocument } from 'yaml';
 /** Left out of a copy, wherever they are. */
 const NEVER = new Set(['.git', 'node_modules']);
 /** Left out at the top: what can be made again. A folder below can have the same name. */
-const MADE_AGAIN = new Set(['public', 'resources', '.javert']);
-const SETTINGS = 'javert.yaml';
+const MADE_AGAIN = new Set(['public', 'resources', join('.javert', 'work')]);
+const SETTINGS = '.javert/config.yaml';
 /** When everything in a copy counts as published. Such pages cannot be deleted in the GUI. */
 const PUBLISHED = '2020-01-01T00:00:00Z';
 
@@ -89,7 +89,7 @@ export function giveStaging(temp, dir) {
   const settings = parseDocument(existsSync(file) ? readFileSync(file, 'utf8') : '');
   // No such host exists: .test is kept free for this.
   settings.set('staging', { url: `https://${name.toLowerCase().replaceAll(/[^a-z0-9-]+/g, '-')}.test/`, repository: remote });
-  writeFileSync(file, settings.toString());
+  writeSettings(dir, settings.toString());
   commit(temp, dir, 'A staging site to try');
   git(temp, dir, ['push', '-q', 'origin', 'main']);
   assertSafe(temp, dir);
@@ -98,6 +98,13 @@ export function giveStaging(temp, dir) {
 
 /** Runs Git in a copy, as the tests need it. */
 export const gitIn = (temp, dir, ...args) => git(temp, dir, args).trim();
+
+/** Gives a site these settings for Javert. */
+export function writeSettings(dir, text) {
+  const file = join(dir, SETTINGS);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
 
 /** Takes out of a site's settings what Javert would do by itself, or with the site's own commands. */
 function dropCommands(dir) {
@@ -122,7 +129,7 @@ export function copySite(temp, from, name = basename(from), { repository = true 
     recursive: true,
     // A link would lead back to the real site: what it leads to is copied.
     dereference: true,
-    filter: (path) => !NEVER.has(basename(path).toLowerCase()) && !(MADE_AGAIN.has(basename(path)) && dirname(path) === from) && existsSync(path),
+    filter: (path) => !NEVER.has(basename(path).toLowerCase()) && !MADE_AGAIN.has(relative(from, path)) && existsSync(path),
   });
   dropCommands(dir);
   if (repository) makeRepository(temp, dir);

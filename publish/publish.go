@@ -429,7 +429,7 @@ func (j *job) findTarget(ctx context.Context) (err error) {
 		}
 	}
 	if !exists {
-		err = refuse(DeployBranchUnknown, "The remote "+j.remote+" has no branch "+j.deploy+". Push it once, or set publish.branch in javert.yaml to the branch that the site is deployed from", nil)
+		err = refuse(DeployBranchUnknown, "The remote "+j.remote+" has no branch "+j.deploy+". Push it once, or set publish.branch in .javert/config.yaml to the branch that the site is deployed from", nil)
 		goto end
 	}
 	if j.settings.Deploy != "" {

@@ -18,7 +18,7 @@ func online(t *testing.T, dir string) (repo testgit.Repo, host string) {
 	t.Helper()
 	host = filepath.Join(t.TempDir(), "host.git")
 	repo = testgit.New(t, dir)
-	repo.Write(".gitignore", "/.javert/\n")
+	repo.Write(".gitignore", "/.javert/work/\n")
 	repo.Commit(time.Hour)
 	repo.Git("init", "-q", "--bare", "-b", "main", host)
 	repo.Git("remote", "add", "origin", host)

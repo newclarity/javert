@@ -137,7 +137,7 @@ export function NewerChanges({ site, newer, change, done }: ChangesProps) {
       </ul>
       {newer.settings_changed.length > 0 && (
         <p class="warnings">
-          <strong>They change settings in <code>javert.yaml</code>: {newer.settings_changed.join(', ')}.</strong>
+          <strong>They change settings in <code>.javert/config.yaml</code>: {newer.settings_changed.join(', ')}.</strong>
           {risky.length > 0 && ` ${risky.join(' and ')} ${risky.length === 1 ? 'decides' : 'decide'} which commands Publish runs and where it pushes.`}
         </p>
       )}

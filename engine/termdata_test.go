@@ -14,16 +14,16 @@ const dataLists = `term_lists:
 `
 
 var dataSite = map[string]string{
-	"hugo.yaml":        "baseURL: https://data.test/\ndisableKinds: [rss]\ntaxonomies: {tag: tags, topic: topics}\nlanguages: {en: {weight: 1}, de: {weight: 2}}\n",
-	"layouts/all.html": "x",
-	"javert.yaml":      dataLists,
-	"data/show.yaml":   "# In this order\ncurrent:\n  - life-lessons # mine\n  - work\n  - play\n",
-	"data/names.json":  "{\n \"topics\": {\n  \"life-lessons\": \"Life Lessons\",\n  \"work\": \"Work\"\n },\n \"tags\": {\n  \"life-lessons\": \"Life Lessons\"\n }\n}\n",
-	"data/people.yaml": "ann:\n  likes: Life Lessons\nbob:\n  likes: Work\n",
-	"data/more.toml":   "x = 'life-lessons'\ny = 'about life-lessons'\n",
-	"content/a.md":     "---\ntitle: A\ntopics: [Life Lessons, Work]\n---\n",
-	"content/b.md":     "---\ntitle: B\ntopics: [Work, Play]\n---\n",
-	"content/c.de.md":  "---\ntitle: C\ntopics: [Life Lessons]\n---\n",
+	"hugo.yaml":           "baseURL: https://data.test/\ndisableKinds: [rss]\ntaxonomies: {tag: tags, topic: topics}\nlanguages: {en: {weight: 1}, de: {weight: 2}}\n",
+	"layouts/all.html":    "x",
+	".javert/config.yaml": dataLists,
+	"data/show.yaml":      "# In this order\ncurrent:\n  - life-lessons # mine\n  - work\n  - play\n",
+	"data/names.json":     "{\n \"topics\": {\n  \"life-lessons\": \"Life Lessons\",\n  \"work\": \"Work\"\n },\n \"tags\": {\n  \"life-lessons\": \"Life Lessons\"\n }\n}\n",
+	"data/people.yaml":    "ann:\n  likes: Life Lessons\nbob:\n  likes: Work\n",
+	"data/more.toml":      "x = 'life-lessons'\ny = 'about life-lessons'\n",
+	"content/a.md":        "---\ntitle: A\ntopics: [Life Lessons, Work]\n---\n",
+	"content/b.md":        "---\ntitle: B\ntopics: [Work, Play]\n---\n",
+	"content/c.de.md":     "---\ntitle: C\ntopics: [Life Lessons]\n---\n",
 }
 
 // left is the warning about the files that no setting names.
@@ -138,14 +138,14 @@ func TestTermListsThatAreWrong(t *testing.T) {
 		"misspelled":   "{file: data/a.yaml, taxonomy: topics, hold: slugs}",
 	} {
 		ts := newTestSite(t, map[string]string{"hugo.yaml": ""})
-		ts.write("javert.yaml", "term_lists:\n  - "+list+"\n")
+		ts.write(".javert/config.yaml", "term_lists:\n  - "+list+"\n")
 		_, err := ts.Settings(t.Context())
 		if !errors.Is(err, ErrInvalidSettings) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	files := maps.Clone(dataSite)
-	files["javert.yaml"] = "term_lists:\n  - {file: data/none.yaml, taxonomy: topics, holds: slugs}\n  - {file: data/show.yaml, key: nothing, taxonomy: topics, holds: slugs}\n"
+	files[".javert/config.yaml"] = "term_lists:\n  - {file: data/none.yaml, taxonomy: topics, holds: slugs}\n  - {file: data/show.yaml, key: nothing, taxonomy: topics, holds: slugs}\n"
 	ts := openWithHugo(t, files)
 	p := ts.propose(RenameTerm{Term: ts.term("en", "topics", "life-lessons"), Name: "Lessons"}, ProposeOptions{})
 	failed := 0

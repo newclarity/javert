@@ -8,7 +8,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { join } from 'node:path';
 import { checks, javert, makeSite, REPO, sleep, tempFolder, until } from './lib.mjs';
-import { assertSafe, commit, copySite, gitIn, giveStaging, makeRepository } from './safe-copy.mjs';
+import { assertSafe, commit, copySite, gitIn, giveStaging, makeRepository, writeSettings } from './safe-copy.mjs';
 
 const real = tempFolder();
 const temp = tempFolder();
@@ -33,7 +33,7 @@ try {
   writeFileSync(join(real.dir, 'outside/linked.md'), '---\ntitle: Linked\n---\nText.\n');
   makeSite(site, {
     'hugo.yaml': 'baseURL: https://real.test/\ntitle: Real\n',
-    'javert.yaml': `publish: {check: "sh ${real.dir}/hooks/check", deploy: "sh ${real.dir}/hooks/deploy", branch: live}\nstaging: {url: https://staging.real.test/, repository: ${host}}\nexternal_links: daily\n# Remarks stay\npublish_grace: 1h\n`,
+    '.javert/config.yaml': `publish: {check: "sh ${real.dir}/hooks/check", deploy: "sh ${real.dir}/hooks/deploy", branch: live}\nstaging: {url: https://staging.real.test/, repository: ${host}}\nexternal_links: daily\n# Remarks stay\npublish_grace: 1h\n`,
     'content/news/one.md': '---\ntitle: One\n---\nText.\n',
     'content/resources/two.md': '---\ntitle: Two\n---\nText.\n',
     'layouts/all.html': '{{ .Title }}',
@@ -62,14 +62,14 @@ try {
   git(site, 'worktree', 'add', '-q', '-b', 'dev', linked);
 
   const state = () => [git(host, 'for-each-ref'), git(site, 'for-each-ref'), git(site, 'status', '--porcelain', '--ignored'), git(linked, 'status', '--porcelain'),
-    readFileSync(join(real.dir, 'outside/linked.md'), 'utf8'), readFileSync(join(site, 'javert.yaml'), 'utf8')].join('\n--\n');
+    readFileSync(join(real.dir, 'outside/linked.md'), 'utf8'), readFileSync(join(site, '.javert/config.yaml'), 'utf8')].join('\n--\n');
   const before = state();
 
   const copy = copySite(temp.dir, site, 'copy');
   const fromLinked = copySite(temp.dir, linked, 'from-worktree');
   check('content is copied, also from links and from folders with a common name',
     ['content/linked/linked.md', 'content/resources/two.md', 'themes/one/theme.txt'].every((f) => existsSync(join(copy.dir, f))) && !existsSync(join(copy.dir, 'public')));
-  const settings = readFileSync(join(copy.dir, 'javert.yaml'), 'utf8');
+  const settings = readFileSync(join(copy.dir, '.javert/config.yaml'), 'utf8');
   check('the site’s own commands are taken out of its settings, and nothing else', !/publish:|deploy|check|external_links|staging/.test(settings) && settings.includes('publish_grace: 1h') && settings.includes('Remarks stay'), settings);
 
   // Publish both with the real service, as the button does. It takes every question about staging as confirmed.
@@ -105,7 +105,7 @@ try {
     const run = await toStaging('copy');
     check(`a staging repository that is entered later gets nothing: ${what}`, put.status === 200 && run.state === 'failed' && !run.pushed && state() === before, `${run.reason}: ${run.message}`.replaceAll(real.dir, '…'));
   }
-  gitIn(temp.dir, copy.dir, 'checkout', '-q', '--', 'javert.yaml');
+  gitIn(temp.dir, copy.dir, 'checkout', '-q', '--', '.javert/config.yaml');
   await api('POST', '/sites/copy/load');
   check('what was confirmed is remembered in the temporary folder', readFileSync(join(temp.dir, 'state/staging.json'), 'utf8').includes(host));
   // Backups, which are made by themselves.
@@ -212,15 +212,15 @@ try {
     'a .git file': (d) => { rmSync(join(d, '.git'), { recursive: true }); writeFileSync(join(d, '.git'), `gitdir: ${join(site, '.git')}\n`); },
     'a .git link': (d) => { rmSync(join(d, '.git'), { recursive: true }); symlinkSync(join(site, '.git'), join(d, '.git')); },
     'a repository inside': (d) => cpSync(host, join(d, 'themes/one/.git'), { recursive: true }),
-    'a command to deploy': (d) => writeFileSync(join(d, 'javert.yaml'), '"publish":\n  deploy: make deploy\n'),
-    'a command to check': (d) => writeFileSync(join(d, 'javert.yaml'), '{publish: {check: make}}\n'),
-    'asking other sites every day': (d) => writeFileSync(join(d, 'javert.yaml'), 'external_links: daily\n'),
-    'a staging repository elsewhere': (d) => writeFileSync(join(d, 'javert.yaml'), `staging: {repository: ${host}}\n`),
-    'a staging repository on the web': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {url: https://a.test/, repository: https://example.com/a.git}\n'),
-    'a staging repository by SSH': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {repository: "git@example.com:a/b.git"}\n'),
-    'a staging repository with a way back up': (d) => writeFileSync(join(d, 'javert.yaml'), `staging: {repository: ${temp.dir}/remotes/../../${host.split('/').slice(-2).join('/')}}\n`),
-    'a staging URL that could be real': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {url: https://staging.example.com/}\n'),
-    'a staging setting that is not known here': (d) => writeFileSync(join(d, 'javert.yaml'), 'staging: {deploy: make}\n'),
+    'a command to deploy': (d) => writeSettings(d, '"publish":\n  deploy: make deploy\n'),
+    'a command to check': (d) => writeSettings(d, '{publish: {check: make}}\n'),
+    'asking other sites every day': (d) => writeSettings(d, 'external_links: daily\n'),
+    'a staging repository elsewhere': (d) => writeSettings(d, `staging: {repository: ${host}}\n`),
+    'a staging repository on the web': (d) => writeSettings(d, 'staging: {url: https://a.test/, repository: https://example.com/a.git}\n'),
+    'a staging repository by SSH': (d) => writeSettings(d, 'staging: {repository: "git@example.com:a/b.git"}\n'),
+    'a staging repository with a way back up': (d) => writeSettings(d, `staging: {repository: ${temp.dir}/remotes/../../${host.split('/').slice(-2).join('/')}}\n`),
+    'a staging URL that could be real': (d) => writeSettings(d, 'staging: {url: https://staging.example.com/}\n'),
+    'a staging setting that is not known here': (d) => writeSettings(d, 'staging: {deploy: make}\n'),
     'a link to elsewhere': (d) => symlinkSync(join(real.dir, 'outside'), join(d, 'content/again')),
   };
   let i = 0;
@@ -246,7 +246,7 @@ try {
   commit(temp.dir, plain, 'Again');
   assertSafe(temp.dir, plain);
   const staging = giveStaging(temp.dir, plain);
-  check('a copy gets a staging repository of its own, in the temporary folder', staging.startsWith(`${temp.dir}/`) && readFileSync(join(plain, 'javert.yaml'), 'utf8').includes(staging));
+  check('a copy gets a staging repository of its own, in the temporary folder', staging.startsWith(`${temp.dir}/`) && readFileSync(join(plain, '.javert/config.yaml'), 'utf8').includes(staging));
   check('the real site is still as before', state() === before && !existsSync(join(marks, 'pre-push')));
 } catch (e) {
   check('the test ran to its end', false, e.stack);

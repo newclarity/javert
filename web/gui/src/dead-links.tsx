@@ -54,7 +54,7 @@ function Checked({ site }: { site: Site }) {
       <p class="quiet">
         Javert asks the other sites whether what yours links to is still there. They see that something called Javert asks,
         and this computer’s address, but not which page has the link. It can take many minutes. To have it done every day,
-        put <code>external_links: daily</code> in the site’s <code>javert.yaml</code>.
+        put <code>external_links: daily</code> in the site’s <code>.javert/config.yaml</code>.
       </p>
       <div class="row">
         <button disabled={running || starting} onClick={check}>

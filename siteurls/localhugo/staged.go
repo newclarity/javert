@@ -84,6 +84,10 @@ func linkAround(from, to string) {
 // must really be there.
 var linked = []string{"node_modules", "public", "resources"}
 
+// ownDir has Javert's settings for the site and its working files. Hugo reads
+// nothing there, so it is left out, and an edit in it has no link to go through.
+const ownDir = ".javert"
+
 // copyEntry copies or links something at the top of the site.
 func copyEntry(from, to string) (err error) {
 	var info fs.FileInfo
@@ -96,6 +100,7 @@ func copyEntry(from, to string) (err error) {
 		// It is a link to nothing.
 		err = nil
 	case err != nil:
+	case name == ownDir:
 	case info.Mode().IsRegular():
 		err = copyFile(from, to)
 	case !info.IsDir():

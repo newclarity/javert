@@ -149,7 +149,7 @@ func TestWhenATrialIsMade(t *testing.T) {
 			t.Errorf("%s: %d trials, want %d; %v", tt.name, trial.runs, tt.runs, err)
 		}
 	}
-	ts.write("javert.yaml", "trial_build: false\n")
+	ts.write(".javert/config.yaml", "trial_build: false\n")
 	trial.runs = 0
 	_, err := ts.Propose(t.Context(), RenameTerm{Term: old, Name: "New"}, ProposeOptions{By: bob})
 	if err != nil || trial.runs != 0 {

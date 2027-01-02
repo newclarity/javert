@@ -182,7 +182,7 @@ func TestTakeDowns(t *testing.T) {
 		r.Write("content/recent.md", text("Recent", ""))
 		r.Commit(3 * time.Hour)
 		if settings != "" {
-			r.Write("javert.yaml", settings)
+			r.Write(".javert/config.yaml", settings)
 		}
 		err := ts.Load(t.Context(), Refuse)
 		if err != nil {
@@ -245,7 +245,7 @@ func TestTakeDowns(t *testing.T) {
 		check(t, ts.CheckTakeDowns(t.Context(), ts.removal(all...), bob, "", nil), nil)
 		ts = setup(t, "publish_grace: 0s\n")
 		check(t, ts.CheckTakeDowns(t.Context(), ts.removal("content/recent.md"), bob, "", nil), map[sitefiles.Path]error{"content/recent.md": was})
-		ts.write("javert.yaml", "publish_grace: -1h\n")
+		ts.write(".javert/config.yaml", "publish_grace: -1h\n")
 		err := ts.CheckTakeDowns(t.Context(), ts.removal("content/recent.md"), bob, "", nil)
 		if !errors.Is(err, ErrInvalidSettings) {
 			t.Errorf("got %v", err)
@@ -322,11 +322,11 @@ func TestErase(t *testing.T) {
 			}
 			text += string(data)
 		}
-		state, err := fs.Glob(os.DirFS(ts.dir), ".javert/*")
+		state, err := fs.Glob(os.DirFS(ts.dir), ".javert/work/*")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range append(state, "javert.yaml") {
+		for _, name := range append(state, ".javert/config.yaml") {
 			data, err := os.ReadFile(filepath.Join(ts.dir, name))
 			if err == nil {
 				text += string(data)
@@ -338,8 +338,8 @@ func TestErase(t *testing.T) {
 		t.Fatal("this test looks in the wrong place")
 	}
 	// As a save that stopped before it began would leave it.
-	ts.write(".javert/scratch", secret)
-	ts.write(".javert/staged/0", secret)
+	ts.write(".javert/work/scratch", secret)
+	ts.write(".javert/work/staged/0", secret)
 	err = ts.Erase(t.Context(), func(file sitefiles.Path) bool { return strings.HasPrefix(string(file), "content/gone/") })
 	if err != nil {
 		t.Fatal(err)

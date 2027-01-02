@@ -179,7 +179,7 @@ that stops for that reason has the same facts as `newer`, and `javert publish` o
 - Nothing that is not committed is overwritten, moved or put aside, and that includes
   files that Git ignores. If such a file is in the way, nothing is pulled.
 - Only what the user saw is pulled. If there is more by then, they see that first.
-- If the settings for publishing in `javert.yaml` change, `message` says so, as they can
+- If the settings for publishing in `.javert/config.yaml` change, `message` says so, as they can
   have commands that run on this computer.
 - Javert never looks by itself. Each look asks the Git host with the user's sign-in, but
   never has Git ask for a password. A program that keeps SSH keys may still show a
@@ -217,7 +217,7 @@ A site with a domain for each language can be published, but is not checked yet;
 
 These are never checked while a site is published, and not at all unless the user
 wants it: with `POST /sites/{site}/check-links`, with `javert site check-links`, or
-once a day with `external_links: daily` in the site's `javert.yaml`.
+once a day with `external_links: daily` in the site's `.javert/config.yaml`.
 `GET /sites/{site}/dead-links` lists what was found.
 
 - Javert asks for each link at most once a day, and one after another of each host.
@@ -234,7 +234,7 @@ once a day with `external_links: daily` in the site's `javert.yaml`.
 
 ### Settings
 
-A site can have these in its `javert.yaml`. All of them can be left out.
+A site can have these in its `.javert/config.yaml`. All of them can be left out.
 
 ```yaml
 publish:
@@ -352,7 +352,7 @@ and no step 5. The staging site needs another name than the live site, though. I
 live site is at `<account>.github.io`, which an account has only one of, staging needs
 a Cloudflare Pages project, which has not been tested with Javert.
 
-The settings are in the site's `javert.yaml`, and saving them is a change that can be
+The settings are in the site's `.javert/config.yaml`, and saving them is a change that can be
 undone:
 
 ```yaml
@@ -401,7 +401,7 @@ Commits there are by `Javert`, without the user's name and address.
 
 **The repository has to be confirmed** on the computer itself, with Touch ID or the
 password, before anything goes there. Javert remembers the address in its own folder,
-outside the site. If `javert.yaml` has another one, however it got there, Javert asks
+outside the site. If `.javert/config.yaml` has another one, however it got there, Javert asks
 again. Where the service cannot ask, which is everywhere but on macOS, the reply is a
 403 with `cannot_confirm`, and a command in a terminal asks instead.
 

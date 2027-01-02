@@ -90,7 +90,7 @@ func TestPlanIsRefusedOnceTheSiteChanged(t *testing.T) {
 		"another page":         func(ts *testSite) { ts.write("content/c.md", termSite["content/c.md"]+"More.\n") },
 		"a new page":           func(ts *testSite) { ts.write("content/new.md", "---\ntags: [ajax]\n---\n") },
 		"the config":           func(ts *testSite) { ts.write("hugo.yaml", termSite["hugo.yaml"]+"title: New\n") },
-		"the settings":         func(ts *testSite) { ts.write("javert.yaml", "ignore: [content/c.md]\n") },
+		"the settings":         func(ts *testSite) { ts.write(".javert/config.yaml", "ignore: [content/c.md]\n") },
 		"an edit in the table": func(ts *testSite) { ts.exec(setField, "content/c.md", "weight", "1") },
 		"a label":              func(ts *testSite) { ts.exec(`UPDATE terms SET label = 'Other' WHERE slug = 'news'`) },
 		"another save":         func(ts *testSite) { ts.mustSave(setField, "content/c.md", "weight", "1") },

@@ -138,7 +138,7 @@ func stagingProblem(site *openSite, err error) error {
 	case isRefused:
 		err = newProblem(CodeConflict, detail, err)
 	case errors.Is(err, engine.ErrInvalidSettings):
-		err = newProblem(CodeConflict, "The site's javert.yaml cannot be read.", err)
+		err = newProblem(CodeConflict, "The site's .javert/config.yaml cannot be read.", err)
 	case errors.Is(err, owner.ErrCannotAsk):
 		err = newProblem(CodeCannotConfirm, "Run `javert staging set` or `javert staging publish` in a terminal on this computer.", err)
 	case errors.Is(err, owner.ErrNotConfirmed):

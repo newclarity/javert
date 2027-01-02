@@ -35,7 +35,7 @@ var oddSite = map[string]string{
 	"texts/plain.md":                  "No front matter.\n",
 	"texts/broken.md":                 "---\ntitle: [\n---\n",
 	"data/menu.yaml":                  "# prices\ncream: 3\n",
-	"javert.yaml":                     "data_files: [data/*.yaml]\nignore: [texts/hidden/**]\n",
+	".javert/config.yaml":             "data_files: [data/*.yaml]\nignore: [texts/hidden/**]\n",
 	"texts/hidden/secret.md":          "---\ntitle: Hidden\n---\n",
 	"static/picture.bin":              "\x00\x01",
 }
@@ -114,7 +114,7 @@ func readTree(t *testing.T, dir string) map[string]string {
 		switch {
 		case err != nil:
 			return err
-		case e.IsDir() && (e.Name() == localdir.StateDir || e.Name() == ".git"):
+		case e.IsDir() && (name == filepath.Join(dir, localdir.StateDir) || e.Name() == ".git"):
 			return fs.SkipDir
 		case !e.Type().IsRegular():
 			return nil

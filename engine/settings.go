@@ -13,7 +13,7 @@ import (
 
 // SettingsFile is where a site keeps its own rules for Javert. A site does
 // not need one.
-const SettingsFile sitefiles.Path = "javert.yaml"
+const SettingsFile sitefiles.Path = ".javert/config.yaml"
 
 // Settings are the rules that differ from site to site and that the Hugo
 // config does not cover. Anything particular to one site belongs here and

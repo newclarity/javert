@@ -107,7 +107,7 @@ func (j *job) beforeFiles() (names []string, err error) {
 		first, _, _ := strings.Cut(inSite, "/")
 		if path.IsAbs(file) || !filepath.IsLocal(name) || isInSite && slices.Contains(hugoReads, first) {
 			names = nil
-			err = refuse(BeforeFailed, "publish.before in javert.yaml names "+file+", which has to be in the site's repository, and not in a folder that Hugo reads", nil)
+			err = refuse(BeforeFailed, "publish.before in .javert/config.yaml names "+file+", which has to be in the site's repository, and not in a folder that Hugo reads", nil)
 			break
 		}
 		names = append(names, name)
@@ -269,7 +269,7 @@ func (j *job) push(ctx context.Context) (message string, err error) {
 		message = "Published from " + j.branch + " to " + j.deploy + " on " + j.remote + ". The host is now building the site."
 	}
 	if j.byWorkflow {
-		message += " Javert chose " + j.deploy + " because a workflow in .github/workflows deploys from it; publish.branch in javert.yaml can name another branch."
+		message += " Javert chose " + j.deploy + " because a workflow in .github/workflows deploys from it; publish.branch in .javert/config.yaml can name another branch."
 	}
 	message += j.share(ctx)
 	err = j.follow(ctx)

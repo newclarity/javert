@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,7 +110,8 @@ func writeFile(t *testing.T, dir, name, text string) {
 	}
 }
 
-// tree returns every file and folder outside the state folder.
+// tree returns every file and folder outside the state folder, and not the
+// folder that it is in.
 func tree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -125,7 +127,9 @@ func tree(t *testing.T, dir string) map[string]string {
 			if rel == StateDir {
 				return fs.SkipDir
 			}
-			files[filepath.ToSlash(rel)+"/"] = ""
+			if rel != filepath.Dir(StateDir) {
+				files[filepath.ToSlash(rel)+"/"] = ""
+			}
 			return nil
 		}
 		data, err := os.ReadFile(name)
@@ -420,5 +424,41 @@ func TestApplyMakesAFileWithItsPermissions(t *testing.T) {
 	_, err := s.Mode(t.Context(), "content/none")
 	if !errors.Is(err, sitefiles.ErrNotFound) {
 		t.Errorf("no file: %v", err)
+	}
+}
+
+// TestSettingsBesideTheState checks that the site's settings, which are next to
+// the state folder, are files of the site like any other.
+func TestSettingsBesideTheState(t *testing.T) {
+	const settings = ".javert/config.yaml"
+	s, dir := newSite(t)
+	writeFile(t, dir, settings, "ignore: []")
+	_, err := s.Recover(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = os.Stat(filepath.Join(dir, StateDir))
+	if err == nil {
+		t.Error("a site that nothing was saved to was written to")
+	}
+	err = s.Apply(t.Context(), testBatch())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := s.List(t.Context(), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(files, settings) {
+		t.Errorf("the settings are not in %q", files)
+	}
+	for _, file := range files {
+		if strings.HasPrefix(string(file), StateDir) {
+			t.Errorf("%s is listed", file)
+		}
+	}
+	_, err = os.Stat(filepath.Join(dir, ".javert/.gitignore"))
+	if err == nil {
+		t.Error("Git would ignore the settings")
 	}
 }

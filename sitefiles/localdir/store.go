@@ -24,7 +24,7 @@ import (
 
 // StateDir is the folder, at the site's root, that holds the journal. It is
 // made by the first save and tells Git to ignore it.
-const StateDir = ".javert"
+const StateDir = ".javert/work"
 
 const (
 	gitDir     = ".git"

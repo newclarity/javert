@@ -99,7 +99,7 @@ func (f *fixture) tree() map[string]string {
 		switch {
 		case err != nil:
 			return err
-		case e.IsDir() && slices.Contains([]string{".git", ".javert", "public"}, e.Name()):
+		case e.IsDir() && (name == filepath.Join(f.dir, ".javert/work") || slices.Contains([]string{".git", "public"}, e.Name())):
 			return fs.SkipDir
 		case !e.Type().IsRegular():
 			return nil

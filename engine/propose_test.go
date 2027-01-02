@@ -480,7 +480,7 @@ func TestProposeWhenTheSiteChangesMeanwhile(t *testing.T) {
 	for name, change := range map[string]func(ts *testSite){
 		"a page":       func(ts *testSite) { ts.write("content/late.md", "---\ntags: [ajax]\n---\n") },
 		"the config":   func(ts *testSite) { ts.write("hugo.yaml", termSite["hugo.yaml"]+"title: New\n") },
-		"the settings": func(ts *testSite) { ts.write("javert.yaml", "ignore: [content/c.md]\n") },
+		"the settings": func(ts *testSite) { ts.write(".javert/config.yaml", "ignore: [content/c.md]\n") },
 		"the database": func(ts *testSite) { ts.exec(setField, "content/c.md", "weight", "1") },
 	} {
 		ts := openWithHugo(t, termSite)

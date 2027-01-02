@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checks, chrome, javert, makeSite, sleep, tempFolder, until } from './lib.mjs';
-import { commit, gitIn, makeRepository, safeEnv } from './safe-copy.mjs';
+import { commit, gitIn, makeRepository, safeEnv, writeSettings } from './safe-copy.mjs';
 
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
@@ -25,7 +25,7 @@ try {
       'content/news/one.md': '---\ntitle: One\n---\nText.\n',
       'content/news/plans.md': '---\ntitle: Plans for spring\ndraft: true\n---\nA secret plan.\n',
       'content/news/launch.md': '---\ntitle: Launch day\ndate: 2099-01-02\n---\nA secret launch.\n',
-      'javert.yaml': '# Ours\npublish_grace: 2h\n',
+      '.javert/config.yaml': '# Ours\npublish_grace: 2h\n',
       ...more,
     });
     return { name, dir, remote: makeRepository(temp.dir, dir) };
@@ -51,7 +51,7 @@ try {
     return dir;
   };
   /** The live site: its repository, and all of its own files. Settings change on purpose. */
-  const live = (s) => [refs(s.remote), gitIn(temp.dir, s.dir, 'for-each-ref'), gitIn(temp.dir, s.dir, 'status', '--porcelain', '--', '.', ':!javert.yaml'), readFileSync(join(s.dir, 'static/CNAME'), 'utf8')].join('\n--\n');
+  const live = (s) => [refs(s.remote), gitIn(temp.dir, s.dir, 'for-each-ref'), gitIn(temp.dir, s.dir, 'status', '--porcelain', '--', '.', ':!.javert/config.yaml'), readFileSync(join(s.dir, 'static/CNAME'), 'utf8')].join('\n--\n');
   const before = live(made);
   for (const s of [made, slow]) j.run('site', 'add', s.dir, '--name', s.name);
 
@@ -68,7 +68,7 @@ try {
     for (const s of [made, slow]) await ready(s);
   };
   const staging = async (s = made) => (await api('GET', `/sites/${s.name}/staging`)).body;
-  const byHand = (repository) => writeFileSync(join(made.dir, 'javert.yaml'), `staging: {url: https://staging.made.test/, repository: ${repository}}\n`);
+  const byHand = (repository) => writeSettings(made.dir, `staging: {url: https://staging.made.test/, repository: ${repository}}\n`);
   await j.start();
   token = (await j.send('POST', '/pairings', { body: { code: j.code(), name: 'Test' } })).body.token;
   for (const s of [made, slow]) await ready(s);
@@ -162,7 +162,7 @@ try {
   await shot(p.tab, 'staging-confirm');
   free();
   await p.tab.see('It was not confirmed on your computer');
-  check('after a no, nothing is saved and it can be tried again', !(await staging()).ready && (await p.value('repository')) === first && readFileSync(join(made.dir, 'javert.yaml'), 'utf8') === '# Ours\npublish_grace: 2h\n');
+  check('after a no, nothing is saved and it can be tried again', !(await staging()).ready && (await p.value('repository')) === first && readFileSync(join(made.dir, '.javert/config.yaml'), 'utf8') === '# Ours\npublish_grace: 2h\n');
   await p.close();
 
   // And yes.
@@ -171,7 +171,7 @@ try {
   await p.save('https://Staging.made.test', first);
   await p.tab.see('You can undo it in History');
   check('the URL is shown as it was saved', (await p.value('url')) === 'https://staging.made.test/');
-  check('the rest of the settings stays', readFileSync(join(made.dir, 'javert.yaml'), 'utf8').startsWith('# Ours\npublish_grace: 2h\n'));
+  check('the rest of the settings stays', readFileSync(join(made.dir, '.javert/config.yaml'), 'utf8').startsWith('# Ours\npublish_grace: 2h\n'));
   check('the confirmed repository is remembered in the temporary folder', readFileSync(join(temp.dir, 'state/staging.json'), 'utf8').includes(first));
   await p.tab.see('Not published to staging yet');
   check('the setup stays open for the steps that are left', await p.tab.run('document.querySelector(".setup").open'));

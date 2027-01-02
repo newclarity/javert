@@ -40,12 +40,12 @@ func newStagingSite(t *testing.T) (s *stagingSite) {
 		return s.says
 	}
 	s.dir = service.addSite("ice", map[string]string{
-		"hugo.yaml":        "baseURL: https://ice.test/\n",
-		"layouts/all.html": "<!doctype html><title>{{ .Title }}</title>{{ .Title }}",
-		"content/a.md":     "---\ntitle: A\n---\n",
-		"content/draft.md": "---\ntitle: Draft\ndraft: true\n---\n",
-		"content/later.md": "---\ntitle: Later\ndate: 2099-01-02\n---\n",
-		"javert.yaml":      "# Ours\npublish_grace: 2h\n",
+		"hugo.yaml":           "baseURL: https://ice.test/\n",
+		"layouts/all.html":    "<!doctype html><title>{{ .Title }}</title>{{ .Title }}",
+		"content/a.md":        "---\ntitle: A\n---\n",
+		"content/draft.md":    "---\ntitle: Draft\ndraft: true\n---\n",
+		"content/later.md":    "---\ntitle: Later\ndate: 2099-01-02\n---\n",
+		".javert/config.yaml": "# Ours\npublish_grace: 2h\n",
 	})
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -81,7 +81,7 @@ func (s *stagingSite) put(url, repository string) reply {
 
 func (s *stagingSite) settings() string {
 	s.t.Helper()
-	data, err := os.ReadFile(filepath.Join(s.dir, "javert.yaml"))
+	data, err := os.ReadFile(filepath.Join(s.dir, ".javert/config.yaml"))
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestStagingRepositoryIsConfirmed(t *testing.T) {
 	empty(s.host)
 
 	// So does an editor, or a file from elsewhere.
-	err := os.WriteFile(filepath.Join(s.dir, "javert.yaml"), []byte("staging: {url: https://s.ice.test, repository: "+s.bare()+"}\n"), 0o600)
+	err := os.WriteFile(filepath.Join(s.dir, ".javert/config.yaml"), []byte("staging: {url: https://s.ice.test, repository: "+s.bare()+"}\n"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}

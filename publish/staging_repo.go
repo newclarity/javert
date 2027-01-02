@@ -86,7 +86,7 @@ func (r *stagingRepo) look(ctx context.Context, s *stage) (err error) {
 		r.branch = "main"
 	}
 	if strings.HasPrefix(r.branch, "-") || !r.is(ctx, "check-ref-format", "refs/heads/"+r.branch) {
-		err = refuse(StagingNotSetUp, "The branch under staging in javert.yaml cannot be the name of one", nil)
+		err = refuse(StagingNotSetUp, "The branch under staging in .javert/config.yaml cannot be the name of one", nil)
 		goto end
 	}
 	out, err = r.network(ctx, Unreachable, "ls-remote", "--heads", r.address, "refs/heads/"+r.branch)

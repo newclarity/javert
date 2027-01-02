@@ -128,7 +128,7 @@ that file whenever it builds the site, from all aliases and the list above. Put
 over a rule. Each address takes two lines, with and without a slash at the end, and a
 host can have a limit; that of Cloudflare Pages is 2,000. `--remove` takes it back.
 It is not for a site with a domain for each language. For another host, `publish.before`
-in `javert.yaml` can name a command that makes what it needs; see
+in `.javert/config.yaml` can name a command that makes what it needs; see
 [docs/api.md](docs/api.md#settings).
 
 What you change in a site's database with SQL is saved by `javert change
@@ -137,10 +137,10 @@ save-sql`. Another `label` in the table `terms` renames the term.
 Before you confirm, Javert also has Hugo build a copy of the site with the change.
 It tells you if the build fails, which addresses would have nothing at them,
 which redirects would lead to nothing or in a circle, and which pages would link to
-nothing. This takes two full builds; `trial_build` in `javert.yaml` turns it off.
+nothing. This takes two full builds; `trial_build` in `.javert/config.yaml` turns it off.
 
 A site can also have slugs or names of terms in its own data files. Javert changes
-them where `term_lists` in `javert.yaml` says what is there (see "Settings for one
+them where `term_lists` in `.javert/config.yaml` says what is there (see "Settings for one
 site"). In other places of `data/` it only tells you that the old slug or name is
 still there, and in which line, since the same word can mean something else.
 
@@ -239,7 +239,7 @@ and permissions back, and the page its id.
 | `userstate` | The folder of Javert's own files. |
 | `javertpkg` | The commands. `cmd/javert` only starts them. |
 
-`localdir` keeps its record of a save in progress in `.javert/` in the site's
+`localdir` keeps its record of a save in progress in `.javert/work/` in the site's
 folder, which it makes at the first save and which Git ignores.
 
 ## Terms and their addresses
@@ -333,7 +333,7 @@ another page has the new URL, or an alias there, the error is `ErrURLTaken`.
 ## Settings for one site
 
 Nothing about any one site belongs in the engine. What the Hugo config does not
-say goes in `javert.yaml` in the site's root. The file is optional:
+say goes in the site's `.javert/config.yaml`. The file is optional:
 
 ```yaml
 # Content files to leave out

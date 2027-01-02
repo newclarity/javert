@@ -26,10 +26,10 @@ func TestDeadLinks(t *testing.T) {
 	defer server.Close()
 	s := startService(t, newTestFolder(t))
 	s.addSite("ice", map[string]string{
-		"hugo.yaml":        "baseURL: https://ice.test/\n",
-		"javert.yaml":      "external_links: daily\n",
-		"layouts/all.html": "{{ .Content }}",
-		"content/a.md":     "---\ntitle: Links\n---\n[a](" + server.URL + "/gone1) [b](" + server.URL + "/gone2) [c](" + server.URL + "/fine)\n",
+		"hugo.yaml":           "baseURL: https://ice.test/\n",
+		".javert/config.yaml": "external_links: daily\n",
+		"layouts/all.html":    "{{ .Content }}",
+		"content/a.md":        "---\ntitle: Links\n---\n[a](" + server.URL + "/gone1) [b](" + server.URL + "/gone2) [c](" + server.URL + "/fine)\n",
 	})
 	p := s.pair(s.newCode(), extension)
 	p.waitFor("ice", ready)
