@@ -47,8 +47,8 @@ type stage struct {
 	search pagefind
 	// folder is for staging this site alone.
 	folder string
-	// site is the copy that is built.
-	site        string
+	// site is the copy that is built, and top the repository's copy that it is in.
+	site, top   string
 	environment string
 	config      liveConfig
 	// pages is the repository with what was pushed before.
@@ -73,8 +73,9 @@ func (d *Desk) StartStaging(picks []string) (p Publication, err error) {
 		message, err := j.publishStaging(d.life, func(step Step) { d.set(e, func(p *Publication) { p.Step = step }) })
 		d.warn(d.release(j, lock))
 		d.finish(e, j, message, err)
+		d.warn(writeLast(string(d.site.Work), d.of(e)))
 		if err == nil && d.looks(j) {
-			d.looking.Go(func() { d.watch(e, j.expected, stagingNews) })
+			d.looking.Go(func() { d.watch(e, j, stagingNews) })
 		}
 	})
 end:
@@ -123,12 +124,12 @@ end:
 	return message + j.about(), err
 }
 
-// openStage reads the settings, and prepares the folder for staging.
-func (j *job) openStage(ctx context.Context) (err error) {
+// readStage reads the settings for staging, and makes sure that they can be used.
+func (j *job) readStage(ctx context.Context) (err error) {
 	var settings engine.Settings
-	var missing, old []string
+	var missing []string
 	var u *url.URL
-	var folder dt.DirPath
+	var confirmed bool
 	var s = j.stage
 
 	settings, err = j.site.Settings(ctx)
@@ -136,7 +137,7 @@ func (j *job) openStage(ctx context.Context) (err error) {
 		goto end
 	}
 	j.settings, s.settings = settings.Publish, settings.Staging
-	missing = missingOf(s.settings)
+	missing = MissingStaging(s.settings)
 	if len(missing) > 0 || j.site.Staging == nil {
 		err = refuse(StagingNotSetUp, "The staging site is not set up yet: javert.yaml has no "+strings.Join(missing, " and no ")+" under staging", nil)
 		goto end
@@ -150,12 +151,36 @@ func (j *job) openStage(ctx context.Context) (err error) {
 		goto end
 	}
 	s.address, s.host = u.String(), u.Hostname()
+	if j.site.Confirmed != nil {
+		confirmed, err = j.site.Confirmed(s.settings.Repository)
+		if err != nil {
+			goto end
+		}
+		if !confirmed {
+			err = refuse(NotConfirmed, "The repository under staging in javert.yaml is not one that you confirmed on this computer, so nothing was pushed there. Publish to staging again to confirm it", nil)
+			goto end
+		}
+	}
 	for _, live := range settings.LiveURLs {
 		at, parseErr := url.Parse(live)
 		if parseErr == nil && bareHost(at.Hostname()) == bareHost(s.host) {
-			err = refuse(StagingRefused, liveAddress(s), nil)
+			err = refuse(StagingRefused, liveAddress(s), ErrStagingLive)
 			goto end
 		}
+	}
+end:
+	return err
+}
+
+// openStage reads the settings, and prepares the folder for staging.
+func (j *job) openStage(ctx context.Context) (err error) {
+	var old []string
+	var folder dt.DirPath
+	var s = j.stage
+
+	err = j.readStage(ctx)
+	if err != nil {
+		goto end
 	}
 	folder, err = j.site.Staging()
 	if err != nil {
@@ -197,7 +222,7 @@ func stagingAdvice(err error) (text string) {
 		what = "repository"
 	}
 	reason, _ := ErrValue[string](err, "reason")
-	return "The " + what + " under staging in javert.yaml cannot be used: " + reason
+	return "The " + what + " for staging cannot be used: " + reason
 }
 
 func liveAddress(s *stage) string {
@@ -237,22 +262,9 @@ end:
 // exportSite copies the site as Publish would put it online, without a commit. A
 // site that is in no repository yet, or has no commit, is copied as it is.
 func (j *job) exportSite(ctx context.Context) (err error) {
-	var refused *Refused
-
-	j.repo, err = openRepo(ctx, string(j.site.Git), string(j.site.Dir), j.log)
-	if errors.As(err, &refused) && refused.Reason == NoRepository {
-		j.repo, err = nil, nil
-	}
+	err = j.openOwnRepo(ctx)
 	if err != nil {
 		goto end
-	}
-	if j.repo != nil {
-		// The branch does not matter, nor whether there is one.
-		head, headErr := j.repo.run(ctx, nil, "rev-parse", "--verify", "-q", "HEAD^{commit}")
-		if headErr != nil && ctx.Err() == nil {
-			j.repo = nil
-		}
-		j.head = head
 	}
 	err = j.site.Alone(ctx, func() error {
 		if j.repo != nil {
@@ -260,11 +272,35 @@ func (j *job) exportSite(ctx context.Context) (err error) {
 		}
 		return copySite(string(j.site.Dir), j.path("src"))
 	})
-	j.stage.site = j.path("src")
+	j.stage.site, j.stage.top = j.path("src"), j.path("src")
 	if j.repo != nil {
 		j.stage.site = string(j.folder("src"))
 	}
 	j.log.hide(filepath.Clean(j.stage.site))
+end:
+	return err
+}
+
+// openOwnRepo opens the site's repository. j.repo is nil if there is none, or
+// nothing in it.
+func (j *job) openOwnRepo(ctx context.Context) (err error) {
+	var refused *Refused
+	var head string
+
+	j.repo, err = openRepo(ctx, string(j.site.Git), string(j.site.Dir), j.log)
+	if err != nil {
+		j.repo = nil
+		if errors.As(err, &refused) && refused.Reason == NoRepository && ctx.Err() == nil {
+			err = nil
+		}
+		goto end
+	}
+	// The branch does not matter, nor whether there is one.
+	head, err = j.repo.run(ctx, nil, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+	if err != nil && ctx.Err() == nil {
+		j.repo, err = nil, nil
+	}
+	j.head = head
 end:
 	return err
 }
@@ -378,14 +414,14 @@ func (j *job) refuseLive(ctx context.Context) (err error) {
 	var names, others string
 
 	if s.liveHost != "" && bareHost(s.liveHost) == bareHost(s.host) {
-		err = refuse(StagingRefused, liveAddress(s), nil)
+		err = refuse(StagingRefused, liveAddress(s), ErrStagingLive)
 		goto end
 	}
 	if j.repo == nil {
 		goto end
 	}
 	if sameRepository(s.settings.Repository, j.repo.root) || sameRepository(s.settings.Repository, j.repo.dir) {
-		err = refuse(StagingRefused, ownRepository, nil)
+		err = refuse(StagingRefused, ownRepository, ErrRepositoryUsed)
 		goto end
 	}
 	names, err = j.repo.run(ctx, nil, "remote")
@@ -400,7 +436,7 @@ func (j *job) refuseLive(ctx context.Context) (err error) {
 			}
 			for _, other := range strings.Split(others, "\n") {
 				if sameRepository(s.settings.Repository, other) {
-					err = refuse(StagingRefused, ownRepository, nil)
+					err = refuse(StagingRefused, ownRepository, ErrRepositoryUsed)
 					goto end
 				}
 			}
@@ -411,7 +447,7 @@ end:
 	return err
 }
 
-const ownRepository = "The repository under staging in javert.yaml is the site's own. Staging needs one for itself, as it holds only finished pages"
+const ownRepository = "The repository for staging is the site's own. Staging needs one for itself, as it holds only finished pages"
 
 // refuseWebsite refuses if a workflow of the site names the staging repository:
 // it can push the live site's pages to another repository.
@@ -422,7 +458,7 @@ func (j *job) refuseWebsite() (err error) {
 	if name == "" || filepath.IsAbs(j.stage.settings.Repository) {
 		goto end
 	}
-	found, err = workflowFiles(j.path("src"))
+	found, err = workflowFiles(j.stage.top)
 	if err != nil {
 		goto end
 	}
@@ -433,7 +469,7 @@ func (j *job) refuseWebsite() (err error) {
 			goto end
 		}
 		if names(strings.ToLower(string(data)), name) {
-			err = refuse(StagingRefused, "The workflow "+filepath.Base(file)+" of the site uses the repository under staging in javert.yaml. Staging needs one for itself", nil)
+			err = refuse(StagingRefused, "The workflow "+filepath.Base(file)+" of the site uses the repository that staging is set to. Staging needs one for itself", ErrRepositoryUsed)
 			goto end
 		}
 	}

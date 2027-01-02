@@ -1,6 +1,7 @@
 package localapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -547,6 +548,11 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	p.do("GET", "/sites/ice/changes")
 	p.do("POST", "/sites/ice/check-links")
 	p.do("GET", "/sites/ice/dead-links")
+	s.confirm = func(context.Context, string) error { return nil }
+	staging := p.do("GET", "/sites/empty/staging")
+	p.with("PUT", "/sites/empty/staging", `{"url": "https://staging.ice.test", "repository": "/nowhere/at/all.git"}`, "If-Match", staging.Header.Get("ETag"))
+	p.with("POST", "/sites/empty/staging", `{}`)
+	p.do("POST", "/sites/ice/check-staging")
 	// There is a file that Hugo cannot read, so nothing is published.
 	publication := p.publish("{}")
 	p.do("GET", "/sites/ice/publications/"+publication.json["id"].(string))

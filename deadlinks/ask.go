@@ -86,6 +86,13 @@ func newAsker(local bool) *asker {
 	}}
 }
 
+// PublicBrowser returns a client that asks nothing in the network that this
+// computer is in, for an address that somebody else may have chosen.
+func PublicBrowser(wait time.Duration) *http.Client {
+	dialer := &net.Dialer{Timeout: connectWait, Control: func(_, address string, _ syscall.RawConn) error { return checkPublic(address) }}
+	return &http.Client{Timeout: wait, Transport: &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: connectWait, DisableKeepAlives: true}}
+}
+
 // notPublic are networks that netip has no name for: those of providers,
 // tests and protocols, and ways to write an IPv4 address in IPv6.
 var notPublic = func() (networks []netip.Prefix) {

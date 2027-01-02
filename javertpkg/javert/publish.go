@@ -5,16 +5,24 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os/signal"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/mikeschinkel/go-dt"
+
+	"github.com/newclarity/javert/deadlinks"
 	"github.com/newclarity/javert/localapi"
 	"github.com/newclarity/javert/publish"
 )
 
-const askAgain = 100 * time.Millisecond
+const (
+	askAgain = 100 * time.Millisecond
+	// stagingWait is how long the staging site is waited for.
+	stagingWait = 20 * time.Second
+)
 
 // Publish puts a site online, and asks first about what the user may not
 // expect. No flag answers for the user, since the answer is about one list.
@@ -40,20 +48,10 @@ func (w *workspace) publish(args Args) (err error) {
 	var agreed publish.Confirmation
 	var desk *publish.Desk
 
-	folder, err := args.Options.Folder()
+	desk, _, err = w.desk(args)
 	if err != nil {
 		goto end
 	}
-	desk = publish.NewDesk(publish.Site{
-		Dir:       w.listed.Folder,
-		Work:      localapi.PublishFolder(folder.Dir(), w.listed.Name),
-		Settings:  w.Site.Settings,
-		Changed:   w.Site.ChangedFiles,
-		Published: w.Site.AllPublished,
-		// The service may save meanwhile. What is committed is compared with what
-		// was built, so that is noticed.
-		Alone: func(_ context.Context, do func() error) error { return do() },
-	}, slog.New(slog.DiscardHandler))
 	defer desk.Close()
 	args.Writer.Printf("Building %s...\n", w.listed.Name)
 	p, err = desk.Start(args.Context, agreed)
@@ -69,7 +67,50 @@ func (w *workspace) publish(args Args) (err error) {
 	if err != nil {
 		goto end
 	}
-	p = follow(args.Context, desk, p)
+	err = report(args, follow(args.Context, desk, p))
+end:
+	return err
+}
+
+// desk returns what publishes the site, and what is known about staging.
+func (w *workspace) desk(args Args) (desk *publish.Desk, staging localapi.StagingState, err error) {
+	var looks bool
+	var browser *http.Client
+
+	folder, err := args.Options.Folder()
+	if err != nil {
+		goto end
+	}
+	staging = localapi.NewStagingState(folder)
+	looks, err = liveCheck()
+	if err != nil {
+		goto end
+	}
+	if looks {
+		browser = deadlinks.PublicBrowser(stagingWait)
+	}
+	desk = publish.NewDesk(publish.Site{
+		Dir:       w.listed.Folder,
+		Work:      localapi.PublishFolder(folder.Dir(), w.listed.Name),
+		Settings:  w.Site.Settings,
+		Changed:   w.Site.ChangedFiles,
+		Published: w.Site.AllPublished,
+		// The service may save meanwhile. What is committed is compared with what
+		// was built, so that is noticed.
+		Alone:     func(_ context.Context, do func() error) error { return do() },
+		Staging:   func() (dt.DirPath, error) { return staging.Folder(w.listed) },
+		Confirmed: func(repository string) (bool, error) { return staging.Confirmed(w.listed, repository) },
+		Tools:     staging.Tools(),
+		// A command does not wait for the staging site after a push, but it can look
+		// at the setup.
+		StagingBrowser: browser,
+	}, slog.New(slog.DiscardHandler))
+end:
+	return desk, staging, err
+}
+
+// report says how a publication went.
+func report(args Args, p publish.Publication) (err error) {
 	args.Writer.Printf("%s\n", strings.TrimRight(p.Output, "\n"))
 	for _, l := range p.LeftOut {
 		args.Writer.Printf("Left out: %s, because %s.\n", l.Path, l.Reason)

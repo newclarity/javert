@@ -30,7 +30,10 @@ type leftOutItem struct {
 
 // publicationReply is one time that a site was, or is being, published.
 type publicationReply struct {
-	ID    string        `json:"id"`
+	ID     string         `json:"id"`
+	Target publish.Target `json:"target"`
+	// URL is that of the staging site, or null.
+	URL   *string       `json:"url"`
 	State publish.State `json:"state"`
 	Step  publish.Step  `json:"step"`
 	// Reason is why it failed, for a program, or null.
@@ -61,7 +64,7 @@ func known[T comparable](value T) (p *T) {
 }
 
 func newPublicationReply(site *openSite, p publish.Publication) (r publicationReply) {
-	r = publicationReply{ID: p.ID, State: p.State, Step: p.Step, Reason: known(p.Reason), Message: site.scrub.clean(p.Message),
+	r = publicationReply{ID: p.ID, Target: p.Target, URL: known(p.URL), State: p.State, Step: p.Step, Reason: known(p.Reason), Message: site.scrub.clean(p.Message),
 		Output: site.scrub.cleanLines(p.Output), Branch: known(p.Branch), Commit: known(p.Commit), Pushed: p.Pushed, Live: p.Live, LiveCheck: p.LiveCheck,
 		LeftOut: []leftOutItem{}, Problems: []reportedProblem{}, ProblemsTotal: p.ProblemCount, Started: p.Started, Finished: known(p.Finished)}
 	for _, l := range p.LeftOut {
@@ -143,7 +146,6 @@ func (s *Service) startPublication(c *call) (result any, err error) {
 	var site *openSite
 	var p publish.Publication
 	var question *publish.Question
-	var control = http.NewResponseController(c.reply)
 
 	site, err = s.site(c)
 	if err != nil {
@@ -155,7 +157,7 @@ func (s *Service) startPublication(c *call) (result any, err error) {
 	}
 	// The service's usual limits are too short for the build of a large site.
 	// The one for reading would also look as if the client had gone.
-	err = errors.Join(control.SetReadDeadline(time.Time{}), control.SetWriteDeadline(time.Now().Add(buildWait)))
+	err = patient(c)
 	if err != nil {
 		goto end
 	}
@@ -168,9 +170,8 @@ func (s *Service) startPublication(c *call) (result any, err error) {
 	switch {
 	case errors.As(err, &question):
 		err = newQuestionProblem(site, question)
-	case errors.Is(err, publish.ErrAlready):
-		id, _ := publish.ErrValue[string](err, "id")
-		err = newProblem(CodeAlreadyPublishing, "", err).with("id", known(id))
+	default:
+		err = alreadyPublishing(err)
 	}
 	if err != nil {
 		goto end

@@ -77,8 +77,10 @@ type shelf struct {
 	open   map[string]*openSite
 	// order has the names of the sites in the user's order.
 	order []string
-	// browser looks at the live sites. If it is nil, nobody looks.
-	browser *http.Client
+	// browser looks at the live sites, and stagingBrowser at the staging sites. If
+	// they are nil, nobody looks.
+	browser, stagingBrowser *http.Client
+	staging                 StagingState
 }
 
 func newShelf(list *sitelist.List, state dt.DirPath, log *slog.Logger) *shelf {
@@ -187,6 +189,11 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		Published: site.published,
 		Alone:     site.alone,
 		Browser:   s.browser,
+		Staging:   func() (dt.DirPath, error) { return s.staging.Folder(listed) },
+		Confirmed: func(repository string) (bool, error) { return s.staging.Confirmed(listed, repository) },
+		Tools:     s.staging.Tools(),
+
+		StagingBrowser: s.stagingBrowser,
 	}, s.log)
 	return site
 }

@@ -144,8 +144,7 @@ the same name on the remote, so that the user's other computers can get it. Its
 commits are in the deploy branch by then, so nothing goes out that is not
 published. If the remote has no such branch, Javert makes none. If this push fails,
 the site is published all the same, and `message` says that the branch was not
-updated. A workflow that runs for that branch, such as for a staging site, runs as
-after any push. With a `deploy` command of the site's own, this is left to the
+updated. A workflow that runs for that branch runs as after any push. With a `deploy` command of the site's own, this is left to the
 command.
 
 **Files left out.** A file that Javert changed, and that was changed outside Javert
@@ -240,6 +239,91 @@ not, and the message says so.
 A site that is not in a Git repository needs a `deploy` command. Pages that would
 disappear are then found from Javert's own history, which can have gaps:
 `incomplete` says so, and the user has to agree to that as well, once.
+
+## The staging site
+
+A staging site is a copy of the site on a host of its own, for others to look at
+before the site is published. `POST /sites/{site}/staging`, or `javert staging publish`,
+puts it there. Javert builds what Publish would put online, for the address of the
+staging site, and pushes the finished pages to a repository that has nothing else.
+The site, its repository and the live site stay as they are: nothing is committed
+there, no branch moves, and the site needs no live site or remote yet.
+
+Each page gets a banner that says what it is, and asks search engines not to list
+it. That is no lock. **Anyone who has the address can read the staging site, and the
+repository too if it is public, with the drafts that were picked.**
+
+### Setting it up
+
+With GitHub Pages, in this order, as Pages can only be turned on for a branch that
+exists:
+
+1. Make a new repository without any files, not even a README.
+2. Save the address of the staging site and that of the repository: with
+   `PUT /sites/{site}/staging`, or `javert staging set --url https://staging.example.com
+   --repository git@github.com:name/repository.git`.
+3. Publish to staging once.
+4. On GitHub, in the repository's settings under Pages, deploy from the branch that
+   Javert pushed to, and enter the staging site's name as the custom domain.
+5. Where the domain is managed, add a CNAME record for the staging site's name that
+   leads to `name.github.io`.
+6. Look how it went, with `POST /sites/{site}/check-staging` or `javert staging show`.
+   New DNS records and certificates can take a while.
+
+The settings are in the site's `javert.yaml`, and saving them is a change that can be
+undone:
+
+```yaml
+staging:
+  url: https://staging.example.com/   # a host of its own, without a folder
+  repository: git@github.com:name/repository.git
+  branch: main                        # if it is not the repository's default
+```
+
+Any host works that serves the branch of a Git repository. The address may have no
+folder, as links that start at the top of the site would lead out of it.
+
+### What is there
+
+- **Pages that are not online yet.** Drafts and pages with a date in the future stay
+  out, unless they are picked, each time: with `pages` in the request, or
+  `--include content/some/page.md`. `GET /sites/{site}/staging` lists them.
+- **The environment** is `production`, or `staging` if the site has a folder
+  `config/staging`. With `production`, whatever the site does only there, such as
+  counting visits, happens on the staging site too.
+- **Files.** Javert leaves out `sitemap.xml`, writes a `robots.txt` that lets crawlers
+  see that they should not list the pages, and writes the staging host in `CNAME`,
+  unless it ends in `.github.io`. It adds `.nojekyll`, `javert-staging.css` for the
+  banner, and `javert-staging.txt`, by which it knows the version that is online.
+- **Search.** If the site uses [Pagefind](https://pagefind.app) and has no index,
+  Javert makes one. The first time it gets the program from Pagefind's releases on
+  GitHub, in one certain version, and uses it only if its checksum is right.
+- `publish.before`, `publish.check` and `publish.deploy` do not run.
+
+A site with a domain for each language cannot have a staging site yet.
+
+### What Javert refuses
+
+It never forces a push, and pushes only to a repository that is empty or has this
+site's staging. GitHub's own change of `CNAME` is fine. It refuses the site's own
+repository, one that a workflow of the site names, and the host of the live site.
+Commits there are by `Javert`, without the user's name and address.
+
+**The repository has to be confirmed** on the computer itself, with Touch ID or the
+password, before anything goes there. Javert remembers the address in its own folder,
+outside the site. If `javert.yaml` has another one, however it got there, Javert asks
+again. Where the service cannot ask, which is everywhere but on macOS, the reply is a
+403 with `cannot_confirm`, and a command in a terminal asks instead.
+
+For tests there is a stand-in for the user that is not in an ordinary Javert: only
+one that was built with `go build -tags javerttest ./cmd/javert` looks at
+`JAVERT_TEST_OWNER`, which is `yes`, `no` or `cannot`.
+
+### Where it is built
+
+In a folder of Javert's own, outside the site. `javert staging folder <dir>` chooses
+another one, for example on a larger disk, and `--usual` goes back. It cannot be in
+the site. This is a setting of the computer, not of the site.
 
 ## The service's own pages
 

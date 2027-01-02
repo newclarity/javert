@@ -11,10 +11,13 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/mikeschinkel/go-dt"
 
+	"github.com/newclarity/javert/deadlinks"
+	"github.com/newclarity/javert/internal/owner"
 	"github.com/newclarity/javert/pairing"
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/userstate"
@@ -108,6 +111,9 @@ type Service struct {
 	listener net.Listener
 	release  func() error
 	routes   *http.ServeMux
+	// confirm asks who is at the keyboard, and asking is held meanwhile.
+	confirm owner.Check
+	asking  sync.Mutex
 }
 
 // Start starts listening, and loading the sites. Call Run next. If another
@@ -116,7 +122,7 @@ func Start(args Args) (s *Service, err error) {
 	if args.Ports == nil {
 		args.Ports = Ports()
 	}
-	s = &Service{folder: args.Folder, log: args.Logger}
+	s = &Service{folder: args.Folder, log: args.Logger, confirm: owner.ConfirmOnScreen}
 	err = s.hold()
 	if err != nil {
 		goto end
@@ -126,8 +132,11 @@ func Start(args Args) (s *Service, err error) {
 		s.PID, s.Started = os.Getpid(), time.Now().UTC().Truncate(time.Second)
 		s.desk = pairing.NewDesk(s.folder, s.Origin())
 		s.shelf = newShelf(sitelist.NewList(s.folder), s.folder.Dir(), s.log)
+		s.shelf.staging = NewStagingState(s.folder)
 		if !args.NoLiveCheck {
 			s.shelf.browser = &http.Client{Timeout: liveWait}
+			// Others can choose its address.
+			s.shelf.stagingBrowser = deadlinks.PublicBrowser(liveWait)
 		}
 		switch args.Browser {
 		case "":

@@ -92,8 +92,9 @@ func CheckStagingRepository(text string) (err error) {
 	return err
 }
 
-// missingOf returns the settings that staging still needs.
-func missingOf(s engine.StagingSettings) (missing []string) {
+// MissingStaging returns the names of the settings that staging still needs.
+func MissingStaging(s engine.StagingSettings) (missing []string) {
+	missing = []string{}
 	if s.URL == "" {
 		missing = append(missing, "url")
 	}

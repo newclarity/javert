@@ -92,16 +92,23 @@ func (s *Site) Settings(ctx context.Context) (Settings, error) {
 
 func loadSettings(ctx context.Context, store sitefiles.Store) (settings Settings, err error) {
 	var data []byte
-	var dec *yaml.Decoder
 
 	data, err = store.Read(ctx, SettingsFile)
 	if errors.Is(err, sitefiles.ErrNotFound) {
 		err = nil
-		goto end
 	}
 	if err != nil {
+		err = NewErr(ErrInvalidSettings, "file", SettingsFile, err)
 		goto end
 	}
+	settings, err = parseSettings(data)
+end:
+	return settings, err
+}
+
+func parseSettings(data []byte) (settings Settings, err error) {
+	var dec *yaml.Decoder
+
 	dec = yaml.NewDecoder(bytes.NewReader(data))
 	// A misspelled setting must not go unnoticed.
 	dec.KnownFields(true)
@@ -117,7 +124,6 @@ func loadSettings(ctx context.Context, store sitefiles.Store) (settings Settings
 			err = list.check()
 		}
 	}
-end:
 	if err != nil {
 		err = NewErr(ErrInvalidSettings, "file", SettingsFile, err)
 	}

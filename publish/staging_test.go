@@ -1,6 +1,10 @@
 package publish
 
 import (
+	"cmp"
+	"net"
+	"net/netip"
+
 	"context"
 	"fmt"
 	"io"
@@ -332,6 +336,18 @@ func TestStagingAddresses(t *testing.T) {
 	}
 }
 
+func TestAllowedTransports(t *testing.T) {
+	for _, test := range []struct {
+		allowed string
+		limited bool
+		want    string
+	}{{"", false, transports}, {"", true, ""}, {"file", true, "file"}, {"ext:https:git", true, "https"}} {
+		if got := allowedTransports(test.allowed, test.limited); got != test.want {
+			t.Errorf("%+v: %q", test, got)
+		}
+	}
+}
+
 func TestDressPage(t *testing.T) {
 	const b = "[B]"
 	const tags = noindexTag + styleTag
@@ -361,7 +377,7 @@ func TestStagingIsSeen(t *testing.T) {
 		mark, _, _ := strings.Cut(strings.TrimPrefix(at, "https://staging.x.test/"+stagingMark+"?"), "&")
 		return mark
 	}
-	f.site.Browser = host.client()
+	f.site.StagingBrowser = host.client()
 	f.waits = []time.Duration{time.Millisecond, time.Millisecond}
 	p := f.stages()
 	f.looking.Wait()
@@ -385,11 +401,98 @@ func (f *stagingFixture) allSettings(context.Context) (engine.Settings, error) {
 // lookHost stands in for the staging site.
 type lookHost struct {
 	answer func(at string) string
+	// code is 200 if it is 0.
+	code   int
+	server string
 }
 
 // RoundTrip implements http.RoundTripper.
 func (h *lookHost) RoundTrip(r *http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(h.answer(r.URL.String()))), Request: r}, nil
+	return &http.Response{StatusCode: cmp.Or(h.code, http.StatusOK), Header: http.Header{"Server": {h.server}}, Body: io.NopCloser(strings.NewReader(h.answer(r.URL.String()))), Request: r}, nil
 }
 
 func (h *lookHost) client() *http.Client { return &http.Client{Transport: h} }
+
+// fakeNames stands in for DNS.
+type fakeNames struct {
+	cname string
+	ip    string
+}
+
+func (n fakeNames) LookupCNAME(context.Context, string) (string, error) { return n.cname, nil }
+
+func (n fakeNames) LookupNetIP(context.Context, string, string) (found []netip.Addr, err error) {
+	if n.ip == "" {
+		return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+	}
+	return []netip.Addr{netip.MustParseAddr(n.ip)}, nil
+}
+
+func TestCheckStaging(t *testing.T) {
+	f := newStaging(t, "", nil)
+	var host lookHost
+	f.site.StagingBrowser, f.names = host.client(), fakeNames{}
+	f.waits = nil
+	check := func(want ...Result) (steps []SetupStep) {
+		t.Helper()
+		before := f.Git("--no-optional-locks", "status", "--porcelain") + f.Git("ls-remote", f.stagingHost)
+		steps, err := f.CheckStaging(t.Context())
+		if err != nil || len(steps) != 4 {
+			t.Fatalf("%+v, %v", steps, err)
+		}
+		for i, step := range steps {
+			if step.Result != want[i] || step.Message == "" || step.Step != []string{"repository", "pages", "dns", "url"}[i] {
+				t.Errorf("%+v, want %s", step, want[i])
+			}
+		}
+		if f.Git("--no-optional-locks", "status", "--porcelain")+f.Git("ls-remote", f.stagingHost) != before {
+			t.Error("looking changed something")
+		}
+		return steps
+	}
+	host.answer = func(string) string { return "a parked domain" }
+	check(OK, Unknown, Failing, Failing)
+	f.stages()
+	mark := f.pushed(stagingMark)
+	f.names = fakeNames{cname: "ann.github.io.", ip: "185.199.108.153"}
+	host.code, host.server = http.StatusNotFound, "GitHub.com"
+	check(OK, Failing, OK, Failing)
+	host.code = 0
+	host.answer = func(string) string { return mark + "\n" }
+	check(OK, OK, OK, OK)
+	host.answer = func(string) string { return strings.Repeat("a", 40) }
+	if steps := check(OK, OK, OK, OK); !strings.Contains(steps[3].Message, "earlier version") {
+		t.Errorf("%+v", steps[3])
+	}
+	f.names = fakeNames{cname: "x.cdn.test.", ip: "192.0.2.1"}
+	check(OK, OK, Unknown, OK)
+	f.site.StagingBrowser = nil
+	check(OK, Unknown, Unknown, Unknown)
+	f.staging.Repository = f.host
+	check(Failing, Unknown, Unknown, Unknown)
+	f.staging = engine.StagingSettings{}
+	check(Failing, Unknown, Unknown, Unknown)
+}
+
+func TestStagingNeedsConfirmation(t *testing.T) {
+	f := newStaging(t, "", nil)
+	confirmed := "/another.git"
+	f.site.Confirmed = func(repository string) (bool, error) { return repository == confirmed, nil }
+	f.refuses(NotConfirmed, "confirmed on this computer")
+	confirmed = f.stagingHost
+	f.stages()
+}
+
+func TestLastStaging(t *testing.T) {
+	f := newStaging(t, "", nil)
+	last, err := f.LastStaging()
+	if err != nil || last != nil {
+		t.Errorf("before: %+v, %v", last, err)
+	}
+	p := f.stages()
+	// Another run of Javert.
+	last, err = NewDesk(f.site, f.log).LastStaging()
+	if err != nil || last == nil || last.ID != p.ID || last.State != Done || !last.Finished.Equal(p.Finished) {
+		t.Errorf("after: %+v, %v", last, err)
+	}
+}

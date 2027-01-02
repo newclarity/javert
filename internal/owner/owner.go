@@ -32,9 +32,9 @@ func With(ctx context.Context, check Check) context.Context {
 // Confirm asks the computer's user to show who they are. reason completes the
 // sentence "Javert is trying to …".
 func Confirm(ctx context.Context, reason string) (err error) {
-	check, replaced := ctx.Value(contextKey{}).(Check)
+	check := replacement(ctx)
 	switch {
-	case replaced:
+	case check != nil:
 		err = check(ctx, reason)
 	case runtime.GOOS == "darwin":
 		err = askMac(ctx, reason, "")
@@ -42,6 +42,33 @@ func Confirm(ctx context.Context, reason string) (err error) {
 		err = askSudo(ctx)
 	}
 	return err
+}
+
+// ConfirmOnScreen is Confirm for a program without a terminal: the system shows a
+// window, or the error is ErrCannotAsk.
+func ConfirmOnScreen(ctx context.Context, reason string) (err error) {
+	check := replacement(ctx)
+	switch {
+	case check != nil:
+		err = check(ctx, reason)
+	case runtime.GOOS == "darwin":
+		err = askMac(ctx, reason, "")
+	default:
+		err = NewErr(ErrCannotAsk)
+	}
+	return err
+}
+
+// standIn answers in place of the user in a Javert that was built for tests. In
+// any other it is nil, and nothing can set it.
+var standIn Check
+
+func replacement(ctx context.Context) (check Check) {
+	check, replaced := ctx.Value(contextKey{}).(Check)
+	if !replaced {
+		check = standIn
+	}
+	return check
 }
 
 //go:embed confirm.js

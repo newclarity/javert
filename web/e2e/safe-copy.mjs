@@ -88,6 +88,8 @@ function dropCommands(dir) {
   if (settings.contents === null) return;
   // The branch goes too: the copy has only main.
   settings.delete('publish');
+  // A staging site is as real as the live one.
+  settings.delete('staging');
   // Other sites are asked only if someone asks for it.
   settings.delete('external_links');
   writeFileSync(file, settings.toString());
@@ -132,8 +134,10 @@ export function assertSafe(temp, dir) {
 
   const settings = join(dir, SETTINGS);
   if (existsSync(settings)) {
-    const { publish, external_links: links } = parseDocument(readFileSync(settings, 'utf8')).toJS() ?? {};
+    const { publish, staging, external_links: links } = parseDocument(readFileSync(settings, 'utf8')).toJS() ?? {};
     if (publish?.check || publish?.deploy) refuse('its settings have commands of their own to publish it');
+    const pages = staging?.repository;
+    if (pages && !(pages.startsWith(sep) && existsSync(pages) && isInside(realpathSync(pages), root))) refuse(`its staging site goes to ${pages}`);
     if (links) refuse('its settings have other sites asked by themselves');
   }
 

@@ -45,7 +45,7 @@ info:
       method that is not described for its URL gets a 405 with the code
       `method_not_allowed` and an `Allow` header.
     - `GET` never changes a site or its database, and never reads the site's files
-      again.
+      again. Only the settings for the staging site are read each time.
     - A later version may add members to a reply, so a client should ignore those it
       does not know.
 
@@ -1054,6 +1054,8 @@ paths:
               schema: {$ref: "#/components/schemas/Publication"}
               example:
                 id: bq3v5kq7zt2m
+                target: live
+                url: null
                 state: running
                 step: build
                 reason: null
@@ -1145,6 +1147,8 @@ paths:
               schema: {$ref: "#/components/schemas/Publication"}
               example:
                 id: bq3v5kq7zt2m
+                target: live
+                url: null
                 state: done
                 step: push
                 reason: null
@@ -1299,6 +1303,321 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/OriginRefused"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/staging:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: getStaging
+      tags: [Sites]
+      summary: See how the staging site is set up
+      description: |
+        The staging site is a copy for others to look at before the site is published.
+        See `docs/api.md` for how to set it up. This request reads the site's
+        `javert.yaml` each time.
+      responses:
+        "200":
+          description: The settings, and what can be picked.
+          headers:
+            ETag:
+              description: The version of the site's settings, for `If-Match`.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Staging"}
+              example:
+                ready: true
+                missing: []
+                url: https://staging.ice.test/
+                repository: git@github.com:ann/ice-staging.git
+                branch: null
+                confirmed: true
+                pages:
+                  - {id: 18, path: content/ice/cream.md, title: Cream, reason: draft}
+                last_publication: {id: bq3v5kq7zt2m, state: done, finished: "2026-01-02T03:04:05Z"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The settings cannot be read, because the site's `javert.yaml` is not valid.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [conflict]}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    put:
+      operationId: setStaging
+      tags: [Sites]
+      summary: Say where the staging site goes
+      description: |
+        Saves the address and the repository in the site's `javert.yaml`, as a change
+        that can be undone. The rest of the file stays as it is, the branch included.
+
+        If the repository is not the one that the user confirmed for the site, the
+        computer asks for Touch ID or the password first, and the reply comes after
+        that. Otherwise a stolen token could have the site, drafts included, sent
+        anywhere. What is asked about is the address, so undoing a change or editing
+        the file does not get around it: publishing to staging asks then.
+      parameters:
+        - $ref: "#/components/parameters/ifMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url, repository]
+              properties:
+                url:
+                  type: string
+                  description: |
+                    It starts with `https://` and has nothing after the host, as links that start
+                    at the top of the site would break in a folder.
+                repository:
+                  type: string
+                  maxLength: 300
+                  description: |
+                    The address of a Git repository for the finished pages alone: with `https://` or
+                    `ssh://`, or like `git@github.com:name/repository.git`. It may not have a
+                    password or a token in it.
+            example: {url: "https://staging.ice.test", repository: "git@github.com:ann/ice-staging.git"}
+      responses:
+        "200":
+          description: The settings as they are now. If nothing was different, nothing was saved.
+          headers:
+            ETag:
+              description: The version of the site's settings, for `If-Match`.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Staging"}
+              example:
+                ready: true
+                missing: []
+                url: https://staging.ice.test/
+                repository: git@github.com:ann/ice-staging.git
+                branch: null
+                confirmed: true
+                pages:
+                  - {id: 18, path: content/ice/cream.md, title: Cream, reason: draft}
+                last_publication: {id: bq3v5kq7zt2m, state: done, finished: "2026-01-02T03:04:05Z"}
+        "400":
+          description: |
+            `bad_request`: the address or the repository cannot be used. `details.key` is
+            `url` or `repository`, and `detail` says what is wrong.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [bad_request, unknown_parameter]}
+                      details:
+                        properties:
+                          key: {type: string, enum: [url, repository]}
+                          header: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: |
+            `origin_refused`: the request may not come from there.
+            `not_confirmed`: the user said no, or did not answer, or has another
+            question on the screen.
+            `cannot_confirm`: this computer cannot show the question. The user can run
+            `javert staging set` or `javert staging publish` in a terminal.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [origin_refused, not_confirmed, cannot_confirm]}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `staging_url_is_live`: the live site is on that host.
+            `staging_repository_in_use`: it is the site's own repository, or one that a
+            workflow of the site uses, such as for the live site's pages.
+            `conflict`: the site's `javert.yaml` cannot be read, or not be changed safely.
+            `unsaved_edits`: the database has edits that are not in the files yet.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [staging_url_is_live, staging_repository_in_use, conflict, unsaved_edits]}
+        "412":
+          description: The settings changed meanwhile, maybe those for something else.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [file_changed]}
+                      details:
+                        properties:
+                          current_etag: {type: string}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "428": {$ref: "#/components/responses/VersionMissing"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+    post:
+      operationId: publishToStaging
+      tags: [Sites]
+      summary: Put the site on its staging site
+      description: |
+        Javert builds the site as `POST` of `publications` would put it online, for the
+        address of the staging site, and pushes the finished pages to the staging
+        repository. The site, its repository and the live site do not change, and
+        nothing is committed there. Problems such as broken links are only listed.
+
+        The reply comes at once, or after the user has confirmed the repository, as for
+        `PUT`. Ask about the publication with `GET` of `publications/{id}`. If the setup
+        is not complete, its `state` is `failed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                pages:
+                  type: array
+                  items: {type: string}
+                  description: |
+                    The `path` of each page to include though it is a draft or has a date in the
+                    future. All others of those stay out.
+            example: {pages: [content/ice/cream.md]}
+      responses:
+        "202":
+          description: The publication, which is running.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Publication"}
+        "400":
+          description: The request is not valid, or has a page that cannot be picked; `details.path` says which.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [bad_request, unknown_parameter]}
+                      details:
+                        properties:
+                          path: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: |
+            `origin_refused`: the request may not come from there.
+            `not_confirmed`: the user said no, or did not answer, or has another
+            question on the screen.
+            `cannot_confirm`: this computer cannot show the question. The user can run
+            `javert staging set` or `javert staging publish` in a terminal.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [origin_refused, not_confirmed, cannot_confirm]}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `already_publishing`: the site is being published, live or to staging, here or
+            by the command line.
+            `conflict`: the site's `javert.yaml` cannot be read.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [already_publishing, conflict]}
+                      details:
+                        properties:
+                          id: {type: [string, "null"], description: The publication that is running; null if it is the command line's.}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/check-staging:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    post:
+      operationId: checkStaging
+      tags: [Sites]
+      summary: See how far the setup of the staging site is
+      description: |
+        Javert asks the repository, looks up the name of the staging site, and asks the
+        site for one small file. It changes nothing, so it can be asked again and again.
+        It does not sign in to the Git host, and asks nothing in the network that this
+        computer is in. With `JAVERT_LIVE_CHECK=off` it looks at the repository only.
+      responses:
+        "200":
+          description: Every step, in the order in which they can be done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [steps]
+                properties:
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [step, result, message]
+                      properties:
+                        step:
+                          type: string
+                          enum: [repository, pages, dns, url]
+                          description: |
+                            - `repository`: the settings are right, and the repository is empty or has
+                              this site's staging.
+                            - `pages`: the host serves the repository.
+                            - `dns`: the name of the staging site leads to the host.
+                            - `url`: the staging site answers with what was published to it.
+                        result:
+                          type: string
+                          enum: [ok, failed, unknown]
+                          description: "`unknown` if Javert cannot tell, which need not mean that anything is wrong."
+                        message: {type: string, description: "How it is and what to do, for the user."}
+              example:
+                steps:
+                  - {step: repository, result: ok, message: The repository has the staging site.}
+                  - {step: pages, result: ok, message: The host serves the repository.}
+                  - {step: dns, result: ok, message: staging.ice.test leads to GitHub Pages.}
+                  - {step: url, result: ok, message: "https://staging.ice.test/ shows what was published to staging last."}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The site is being published, and can be looked at after that.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [already_publishing]}
+                      details:
+                        properties:
+                          id: {type: [string, "null"]}
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
         "503": {$ref: "#/components/responses/SiteNotReady"}
@@ -2337,6 +2656,10 @@ components:
         - urls_unknown
         - needs_confirmation
         - already_publishing
+        - staging_url_is_live
+        - staging_repository_in_use
+        - not_confirmed
+        - cannot_confirm
         - wrong_host
         - site_unreadable
         - internal
@@ -3009,19 +3332,22 @@ components:
           description: The one that the preview at `url` shows. Load the preview again when it changes.
     Publication:
       type: object
-      required: [id, state, step, reason, message, output, branch, commit, pushed, live, live_check, left_out, problems, problems_total, started, finished]
+      required: [id, target, url, state, step, reason, message, output, branch, commit, pushed, live, live_check, left_out, problems, problems_total, started, finished]
       properties:
         id: {type: string}
+        target: {type: string, enum: [live, staging], description: The site that it is for.}
+        url: {type: [string, "null"], description: "The address of the staging site. Null for the live site, and while it runs."}
         state: {type: string, enum: [running, done, failed]}
         step:
           type: string
-          enum: [build, before, commit, check, push, deploy]
+          enum: [build, search, before, commit, check, push, deploy]
           description: |
             The last one that began. If `state` is `done` and this is still `build`, there
-            was nothing to publish: the branch had everything already.
+            was nothing to publish: the branch had everything already. A staging site has
+            only `build`, `search` if it has a search with Pagefind, and `push`.
         reason:
           type: [string, "null"]
-          enum: [build_failed, no_repository, no_remote, no_branch, repository_busy, deploy_branch_unknown, behind, no_identity, sign_in_failed, unreachable, before_failed, commit_failed, check_failed, push_failed, deploy_failed, changed_meanwhile, stopped, failed, null]
+          enum: [build_failed, no_repository, no_remote, no_branch, repository_busy, deploy_branch_unknown, behind, no_identity, sign_in_failed, unreachable, before_failed, commit_failed, check_failed, push_failed, deploy_failed, changed_meanwhile, staging_not_set_up, staging_refused, not_confirmed, search_failed, stopped, failed, null]
           description: |
             Why it failed.
             - `build_failed`: Hugo cannot build the site.
@@ -3037,11 +3363,18 @@ components:
             - `before_failed`, `commit_failed`, `check_failed`, `push_failed`,
               `deploy_failed`: the command failed, and `output` says why.
             - `changed_meanwhile`: the site changed while it was built.
+            - `staging_not_set_up`: the address or the repository is missing or cannot be
+              used.
+            - `staging_refused`: the staging site would be in the place of something else,
+              such as the live site, or the repository has files that Javert did not put
+              there.
+            - `not_confirmed`: the staging repository is not the one that the user confirmed.
+            - `search_failed`: the search index could not be made.
             - `stopped`: Javert was stopped.
             - `failed`: anything else; Javert's log says what.
         message: {type: string, description: "How it went, for the user. Empty while it runs."}
         output: {type: string, description: "What the commands printed: the last 256 KiB."}
-        branch: {type: [string, "null"], description: The branch that the site is deployed from.}
+        branch: {type: [string, "null"], description: "The branch that the site is deployed from, or that of the staging repository."}
         commit: {type: [string, "null"], description: The commit that was to go there.}
         pushed:
           type: [boolean, "null"]
@@ -3079,6 +3412,48 @@ components:
         problems_total: {type: integer, minimum: 0, description: How many such problems there are.}
         started: {type: string, format: date-time}
         finished: {type: [string, "null"], format: date-time}
+    Staging:
+      type: object
+      required: [ready, missing, url, repository, branch, confirmed, pages, last_publication]
+      properties:
+        ready:
+          type: boolean
+          description: |
+            Whether the site can be published to staging, which is when nothing is
+            `missing`. It says nothing about the host: that can only be set up after the
+            first time.
+        missing:
+          type: array
+          items: {type: string, enum: [url, repository]}
+        url: {type: [string, "null"]}
+        repository: {type: [string, "null"]}
+        branch: {type: [string, "null"], description: "The branch to push to, if `javert.yaml` names one. It cannot be changed here."}
+        confirmed:
+          type: boolean
+          description: |
+            Whether the user confirmed this repository on this computer. If not, publishing
+            to staging asks for that.
+        pages:
+          type: array
+          description: Pages that are not online yet, and stay out of the staging site unless they are picked.
+          items:
+            type: object
+            required: [id, path, title, reason]
+            properties:
+              id: {$ref: "#/components/schemas/Id"}
+              path: {type: string}
+              title: {type: [string, "null"]}
+              reason: {type: string, enum: [draft, future], description: A draft with a date in the future is a `draft`.}
+        last_publication:
+          description: The last time that the site was published to staging, by the command line too, or null. It is remembered when Javert stops.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, state, finished]
+              properties:
+                id: {type: string, description: "`GET` of `publications/{id}` knows it only until Javert stops, and not if it was the command line's."}
+                state: {type: string, enum: [running, done, failed]}
+                finished: {type: [string, "null"], format: date-time}
     LinksState:
       type: object
       required: [state, finished, error, links_total, links_checked]

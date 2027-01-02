@@ -145,14 +145,14 @@ var liveNews = news{
 }
 
 // watch looks at a site until the changes are there.
-func (d *Desk) watch(e *filed, signs []sign, n news) {
+func (d *Desk) watch(e *filed, j *job, n news) {
 	for _, wait := range d.waits {
 		select {
 		case <-time.After(wait):
 		case <-d.life.Done():
 			return
 		}
-		if isLive(d.life, d.site.Browser, signs) {
+		if isLive(d.life, j.browser(), j.expected) {
 			d.set(e, func(p *Publication) {
 				p.Live, p.LiveCheck = true, LiveSeen
 				p.Message += n.seen

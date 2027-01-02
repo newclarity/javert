@@ -126,6 +126,12 @@ type Site struct {
 	// Staging returns a private folder for the staging site, which can be large
 	// and need not be in Work. It is nil if there is no staging.
 	Staging func() (dt.DirPath, error)
+	// Confirmed reports whether the user confirmed on this computer that staging
+	// may push to a repository. The settings are in the site, where others can
+	// change them too. If it is nil, every repository is.
+	Confirmed func(repository string) (bool, error)
+	// StagingBrowser is as Browser, for the staging site.
+	StagingBrowser *http.Client
 	// Tools is a private folder for programs that Javert fetches.
 	Tools dt.DirPath
 	// Hugo and Git are the programs to run, by default those in the PATH.

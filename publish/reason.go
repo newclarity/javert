@@ -26,6 +26,9 @@ const (
 	StagingNotSetUp Reason = "staging_not_set_up"
 	// StagingRefused means that staging would overwrite something else.
 	StagingRefused Reason = "staging_refused"
+	// NotConfirmed means that the user did not confirm the staging repository on
+	// this computer.
+	NotConfirmed Reason = "not_confirmed"
 	// SearchFailed means that the search index could not be made.
 	SearchFailed Reason = "search_failed"
 	// Failed is for what has no reason of its own.

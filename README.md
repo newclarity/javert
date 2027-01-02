@@ -23,7 +23,8 @@ Adding a site changes nothing in its folder. In another terminal, `javert pair`
 shows a one-time code that lets a browser extension in, and copies it to the
 clipboard if it can (on Linux with `wl-copy`, `xclip` or `xsel`). `javert pair list`
 and `javert pair remove` manage what was let in. `javert publish` puts a site online,
-as [docs/api.md](docs/api.md#publishing) describes. `javert help` shows the rest.
+as [docs/api.md](docs/api.md#publishing) describes, and `javert staging` shows a copy
+of it to others [before that](docs/api.md#the-staging-site). `javert help` shows the rest.
 
 ## Changing pages from the command line
 
@@ -206,7 +207,7 @@ and permissions back, and the page its id.
 | `thumbnail` | Pictures of the sites' home pages, made with Hugo and an installed browser. |
 | `webui` | The GUI's pages, as built from `web/gui`. |
 | `preview` | Shows pages with edits that are not saved, in a Hugo server that keeps running. |
-| `publish` | Builds a site, commits what Javert changed, and pushes it to where the site is deployed from. |
+| `publish` | Builds a site, commits what Javert changed, and pushes it to where the site is deployed from. Makes the staging site too. |
 | `sitecheck` | Finds what is wrong with a site that Hugo has built, and what a change makes wrong. |
 | `deadlinks` | Finds links to other sites that lead nowhere, if the user wants that. |
 | `pairing` | Codes, tokens and proofs, by which an extension and the service trust each other. |

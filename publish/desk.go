@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,7 +37,11 @@ const (
 // kept is how many publications of a site are remembered.
 const kept = 20
 
-const lockFile = "publish.lock"
+const (
+	lockFile  = "publish.lock"
+	lockWait  = time.Second
+	lockRetry = 50 * time.Millisecond
+)
 
 // Publication is one time that a site was, or is being, published.
 type Publication struct {
@@ -82,9 +88,11 @@ type Desk struct {
 	waits []time.Duration
 	// search makes search indexes.
 	search pagefind
-	life   context.Context
-	end    context.CancelFunc
-	tasks  sync.WaitGroup
+	// names looks up hosts.
+	names resolver
+	life  context.Context
+	end   context.CancelFunc
+	tasks sync.WaitGroup
 	// looking is for the looks at the live site.
 	looking sync.WaitGroup
 
@@ -101,7 +109,7 @@ type filed struct {
 // NewDesk returns a Desk for a site.
 func NewDesk(site Site, log *slog.Logger) *Desk {
 	life, end := context.WithCancel(context.Background())
-	return &Desk{site: site, log: log, waits: liveWaits, search: usualPagefind, life: life, end: end}
+	return &Desk{site: site, log: log, waits: liveWaits, search: usualPagefind, names: net.DefaultResolver, life: life, end: end}
 }
 
 // Start builds the site and compares it with what is online, which takes as
@@ -156,7 +164,7 @@ func (d *Desk) Start(ctx context.Context, agreed Confirmation) (p Publication, e
 		d.finish(e, j, message, err)
 		if err == nil && d.looks(j) {
 			// The site can be published again meanwhile.
-			d.looking.Go(func() { d.watch(e, j.expected, liveNews) })
+			d.looking.Go(func() { d.watch(e, j, liveNews) })
 		}
 	})
 end:
@@ -165,13 +173,19 @@ end:
 
 // looks reports whether the live site can tell how a publication went.
 func (d *Desk) looks(j *job) bool {
-	return d.site.Browser != nil && len(j.expected) > 0 && j.pushed != nil && *j.pushed
+	return j.browser() != nil && len(j.expected) > 0 && j.pushed != nil && *j.pushed
+}
+
+// browser returns what looks at the site that the job is for, or nil.
+func (j *job) browser() *http.Client {
+	if j.stage != nil {
+		return j.site.StagingBrowser
+	}
+	return j.site.Browser
 }
 
 // begin makes sure that nobody else publishes the site.
 func (d *Desk) begin(target Target) (e *filed, j *job, lock *flock.Flock, err error) {
-	var free bool
-
 	j = &job{site: d.site, log: &output{}}
 	e = &filed{Publication: Publication{Target: target, State: Running, Step: StepBuild, LiveCheck: LiveNone, Started: time.Now().UTC().Truncate(time.Second)}, output: j.log}
 	d.mu.Lock()
@@ -181,19 +195,8 @@ func (d *Desk) begin(target Target) (e *filed, j *job, lock *flock.Flock, err er
 		err = NewErr(ErrAlready, "id", d.list[i].ID)
 		goto end
 	}
-	err = os.MkdirAll(string(d.site.Work), 0o700)
+	lock, err = d.lock()
 	if err != nil {
-		goto end
-	}
-	// The command line can publish the site too.
-	lock = flock.New(filepath.Join(string(d.site.Work), lockFile), flock.SetPermissions(0o600))
-	free, err = lock.TryLock()
-	if err == nil && !free {
-		// It is not this Desk's, or it would be in the list.
-		err = NewErr(ErrAlready)
-	}
-	if err != nil {
-		err = errors.Join(err, lock.Close())
 		goto end
 	}
 	j.id = newID()
@@ -202,6 +205,30 @@ func (d *Desk) begin(target Target) (e *filed, j *job, lock *flock.Flock, err er
 	d.list = d.list[max(0, len(d.list)-kept):]
 end:
 	return e, j, lock, err
+}
+
+// lock keeps others from publishing the site, such as the command line. A look
+// at the staging repository has it for a moment too, which is waited for.
+func (d *Desk) lock() (lock *flock.Flock, err error) {
+	var free bool
+
+	ctx, cancel := context.WithTimeout(d.life, lockWait)
+	defer cancel()
+	err = os.MkdirAll(string(d.site.Work), 0o700)
+	if err != nil {
+		goto end
+	}
+	lock = flock.New(filepath.Join(string(d.site.Work), lockFile), flock.SetPermissions(0o600))
+	free, err = lock.TryLockContext(ctx, lockRetry)
+	if !free && ctx.Err() != nil {
+		// It is not this Desk's, or it would be in the list.
+		err = NewErr(ErrAlready)
+	}
+	if err != nil {
+		err = errors.Join(err, lock.Close())
+	}
+end:
+	return lock, err
 }
 
 // release removes what a publication needed for itself. That comes before

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -45,7 +46,7 @@ func openStagingRepo(ctx context.Context, git string, s *stage, public, index st
 		"GIT_DIR=" + dir, "GIT_WORK_TREE=" + public, "GIT_INDEX_FILE=" + index,
 		// Nothing but these, also if the user's settings turn one address into
 		// another.
-		"GIT_ALLOW_PROTOCOL=" + transports,
+		"GIT_ALLOW_PROTOCOL=" + allowedTransports(os.LookupEnv("GIT_ALLOW_PROTOCOL")),
 		// The repository is often public, so the user's name and address stay out.
 		"GIT_AUTHOR_NAME=Javert", "GIT_AUTHOR_EMAIL=javert@javert.invalid", "GIT_COMMITTER_NAME=Javert", "GIT_COMMITTER_EMAIL=javert@javert.invalid",
 		"GIT_CONFIG_COUNT=3", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=" + os.DevNull,
@@ -58,6 +59,14 @@ func openStagingRepo(ctx context.Context, git string, s *stage, public, index st
 	err = os.WriteFile(filepath.Join(dir, "info", "attributes"), []byte(attributes), 0o600)
 end:
 	return r, err
+}
+
+// allowedTransports returns transports without those that the user, or a test,
+// does not allow Git.
+func allowedTransports(allowed string, limited bool) string {
+	return strings.Join(slices.DeleteFunc(strings.Split(transports, ":"), func(name string) bool {
+		return limited && !slices.Contains(strings.Split(allowed, ":"), name)
+	}), ":")
 }
 
 // look finds out what the staging repository has, and refuses if that is not this
@@ -218,7 +227,7 @@ func (j *job) pushStaging(ctx context.Context) (message string, err error) {
 	}
 	message = "Pushed to the staging repository. It takes the host a moment to show it at " + s.address + "."
 	if r.tip == "" {
-		message = "Pushed to the staging repository for the first time. Now have the host serve its branch " + r.branch + " at " + s.address + ": `javert staging` says how."
+		message = "Pushed to the staging repository for the first time. Now have the host serve its branch " + r.branch + " at " + s.address + ": `javert staging show` says how."
 	}
 end:
 	return message, err
