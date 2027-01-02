@@ -184,6 +184,9 @@ type job struct {
 	// commit is what is published.
 	commit string
 	pushed *bool
+	// newer is what the remote has on the branch checked out, if that is why the
+	// site cannot be published.
+	newer *Newer
 	// stage is nil if the live site is published.
 	stage *stage
 }
@@ -447,7 +450,15 @@ func (j *job) notBehind(ctx context.Context, there, name string) (err error) {
 	}
 	message = "The branch " + name + " on " + j.remote + " has " + count + " that this computer does not have in " + j.branch + ". "
 	if name == j.branch {
-		message += "Run `git pull`, and publish again"
+		j.newer, err = j.repo.newer(ctx, j.remote, j.branch, j.head, there)
+		if err != nil {
+			goto end
+		}
+		if j.newer.State == DivergedFromRemote {
+			message += "Both have to be merged. Run `git pull`, and publish again"
+		} else {
+			message += "Run `javert pull`, and publish again"
+		}
 	} else {
 		message += "Merge that branch into " + j.branch + ", and publish again"
 	}

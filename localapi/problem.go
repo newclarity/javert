@@ -43,6 +43,11 @@ const (
 	CodeStagingRepositoryUsed = "staging_repository_in_use"
 	CodeNotConfirmed          = "not_confirmed"
 	CodeCannotConfirm         = "cannot_confirm"
+	CodeRemoteChanged         = "remote_changed"
+	CodeLocalChanges          = "local_changes"
+	CodeDiverged              = "diverged"
+	CodeRepositoryBusy        = "repository_busy"
+	CodeNotPulled             = "not_pulled"
 	CodeWrongHost             = "wrong_host"
 	CodeSiteUnreadable        = "site_unreadable"
 	CodeInternal              = "internal"
@@ -103,6 +108,11 @@ var problemKinds = map[string]problemKind{
 	CodeStagingRepositoryUsed: {http.StatusConflict, "The repository for staging is used for something else"},
 	CodeNotConfirmed:          {http.StatusForbidden, "The user did not confirm this on the computer"},
 	CodeCannotConfirm:         {http.StatusForbidden, "The user cannot be asked on this computer's screen"},
+	CodeRemoteChanged:         {http.StatusConflict, "The remote is not as it was"},
+	CodeLocalChanges:          {http.StatusConflict, "Changed files on this computer are in the way"},
+	CodeDiverged:              {http.StatusConflict, "The remote and this computer both have commits of their own"},
+	CodeRepositoryBusy:        {http.StatusConflict, "The site's repository is in the middle of something"},
+	CodeNotPulled:             {http.StatusConflict, "The commits could not be pulled"},
 	CodeTooLarge:              {http.StatusRequestEntityTooLarge, "The request is too large"},
 	CodeWrongHost:             {http.StatusMisdirectedRequest, "The request is for another host"},
 	CodeSiteUnreadable:        {http.StatusUnprocessableEntity, "The site cannot be read"},

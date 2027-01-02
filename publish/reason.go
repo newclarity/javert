@@ -29,6 +29,15 @@ const (
 	// NotConfirmed means that the user did not confirm the staging repository on
 	// this computer.
 	NotConfirmed Reason = "not_confirmed"
+	// Diverged means that both the remote and this computer have commits that the
+	// other lacks.
+	Diverged Reason = "diverged"
+	// LocalChanges means that changed files here are in the way of a pull.
+	LocalChanges Reason = "local_changes"
+	// RemoteChanged means that the remote has other commits than the user saw.
+	RemoteChanged Reason = "remote_changed"
+	// PullFailed means that Git would not do it.
+	PullFailed Reason = "pull_failed"
 	// SearchFailed means that the search index could not be made.
 	SearchFailed Reason = "search_failed"
 	// Failed is for what has no reason of its own.

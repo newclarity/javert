@@ -1069,6 +1069,7 @@ paths:
                 left_out: []
                 problems: []
                 problems_total: 0
+                newer: null
                 started: "2026-01-02T03:04:05Z"
                 finished: null
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -1163,6 +1164,7 @@ paths:
                 problems:
                   - {check: links, path: content/old.md, url: /old/, message: "It links to /older/, and nothing is there.", new: false}
                 problems_total: 1
+                newer: null
                 started: "2026-01-02T03:04:05Z"
                 finished: "2026-01-02T03:04:09Z"
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -1621,6 +1623,130 @@ paths:
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
         "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/check-remote:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    post:
+      operationId: checkRemote
+      tags: [Sites]
+      summary: See whether the remote has newer commits
+      description: |
+        Javert gets the commits of the branch that is checked out from its remote, where
+        the branch of the same name counts. No file changes, and no branch on this
+        computer. The Git host sees the user's sign-in each time, so do not ask often.
+
+        This never has Git ask for a password or a passphrase. If the host does not
+        answer within 20 seconds, the `state` is `unknown`.
+      responses:
+        "200":
+          description: What is new. That the remote could not be asked is no error.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Newer"}
+              example:
+                state: behind
+                branch: main
+                remote: origin
+                to: 7324988efda26dea942165856894e542802f1b96
+                commits:
+                  - {id: 7324988efda26dea942165856894e542802f1b96, author: Ann, date: "2026-01-02T03:04:05Z", subject: Change the footer}
+                commits_total: 1
+                files: [layouts/footer.html]
+                files_total: 1
+                in_the_way: []
+                settings_changed: []
+                message: 1 newer commit on origin can be pulled.
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The site is being published, and can be looked at after that.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [already_publishing]}
+                      details:
+                        properties:
+                          id: {type: [string, "null"]}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/pull:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    post:
+      operationId: pull
+      tags: [Sites]
+      summary: Get the newer commits
+      description: |
+        Moves the branch that is checked out, and the site's files, forward to a commit
+        that the user saw and agreed to, and loads the site again. Javert never merges,
+        rebases or puts changes aside, and overwrites nothing that is not committed.
+        After an error nothing has changed. The user's own Git hooks run, as after any
+        pull.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to]
+              properties:
+                to: {type: string, description: "The `to` of `check-remote`, or of `newer` in a publication."}
+            example: {to: 7324988efda26dea942165856894e542802f1b96}
+      responses:
+        "200":
+          description: The branch has the commit. If it had it already, `files` is empty.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [branch, commit, files, files_total]
+                properties:
+                  branch: {type: string}
+                  commit: {type: string}
+                  files:
+                    type: array
+                    items: {type: string}
+                    description: The files that changed, at most 200, as in `Newer`.
+                  files_total: {type: integer, minimum: 0}
+              example: {branch: main, commit: 7324988efda26dea942165856894e542802f1b96, files: [layouts/footer.html], files_total: 1}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `remote_changed`: the remote has another last commit now. Look again.
+            `local_changes`: files that are not committed would be overwritten;
+            `details.in_the_way` has them.
+            `diverged`: both sides have commits of their own, so a merge is needed.
+            `repository_busy`: a merge or a rebase is not finished.
+            `unsaved_edits`: the database has edits that are not in the files yet.
+            `already_publishing`: the site is being published.
+            `not_pulled`: anything else, such as no connection; `detail` says what.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [remote_changed, local_changes, diverged, repository_busy, unsaved_edits, already_publishing, not_pulled]}
+                      details:
+                        properties:
+                          in_the_way:
+                            type: array
+                            items: {type: string}
+                          id: {type: [string, "null"]}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
 
   /sites/{site}/types:
     parameters:
@@ -2660,6 +2786,11 @@ components:
         - staging_repository_in_use
         - not_confirmed
         - cannot_confirm
+        - remote_changed
+        - local_changes
+        - diverged
+        - repository_busy
+        - not_pulled
         - wrong_host
         - site_unreadable
         - internal
@@ -3332,7 +3463,7 @@ components:
           description: The one that the preview at `url` shows. Load the preview again when it changes.
     Publication:
       type: object
-      required: [id, target, url, state, step, reason, message, output, branch, commit, pushed, live, live_check, left_out, problems, problems_total, started, finished]
+      required: [id, target, url, state, step, reason, message, output, branch, commit, pushed, live, live_check, left_out, problems, problems_total, newer, started, finished]
       properties:
         id: {type: string}
         target: {type: string, enum: [live, staging], description: The site that it is for.}
@@ -3410,8 +3541,56 @@ components:
             first, and there are at most 100.
           items: {$ref: "#/components/schemas/OldProblem"}
         problems_total: {type: integer, minimum: 0, description: How many such problems there are.}
+        newer:
+          description: |
+            What has to be pulled first, if `reason` is `behind` because of the branch that is
+            checked out; otherwise null. Show it to the user, `pull` if they agree, and
+            publish again.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Newer"
         started: {type: string, format: date-time}
         finished: {type: [string, "null"], format: date-time}
+    Newer:
+      type: object
+      required: [state, branch, remote, to, commits, commits_total, files, files_total, in_the_way, settings_changed, message]
+      properties:
+        state:
+          type: string
+          enum: [up_to_date, behind, blocked, diverged, unknown]
+          description: |
+            - `up_to_date`: the remote has nothing new. This computer may have.
+            - `behind`: the newer commits can be pulled.
+            - `blocked`: they could be, but for the files `in_the_way`.
+            - `diverged`: both sides have commits of their own, so a merge is needed, which
+              Javert does not do.
+            - `unknown`: Javert could not find out. `message` says why.
+        branch: {type: [string, "null"], description: The branch that is checked out.}
+        remote: {type: [string, "null"]}
+        to: {type: [string, "null"], description: "The last commit on the remote, for `pull`."}
+        commits:
+          type: array
+          description: The newer commits, the newest first, and at most 200.
+          items: {$ref: "#/components/schemas/OtherCommit"}
+        commits_total: {type: integer, minimum: 0}
+        files:
+          type: array
+          description: |
+            The files that would change, at most 200, as paths from the site's folder. One
+            outside it starts with `../`. Empty if they are not known, as with `diverged`.
+          items: {type: string}
+        files_total: {type: integer, minimum: 0}
+        in_the_way:
+          type: array
+          description: Files on this computer that are not committed and would be overwritten, also if Git ignores them.
+          items: {type: string}
+        settings_changed:
+          type: array
+          description: |
+            The names at the top of `javert.yaml` whose settings would change, such as
+            `publish`, which can have commands that run on this computer.
+          items: {type: string}
+        message: {type: string, description: "How it is and what to do, for the user."}
     Staging:
       type: object
       required: [ready, missing, url, repository, branch, confirmed, pages, last_publication]

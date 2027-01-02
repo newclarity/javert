@@ -44,8 +44,6 @@ end:
 
 func (w *workspace) publish(args Args) (err error) {
 	var p publish.Publication
-	var question *publish.Question
-	var agreed publish.Confirmation
 	var desk *publish.Desk
 
 	desk, _, err = w.desk(args)
@@ -53,6 +51,27 @@ func (w *workspace) publish(args Args) (err error) {
 		goto end
 	}
 	defer desk.Close()
+	p, err = w.publishOnce(args, desk)
+	if err == nil && p.Newer != nil && p.Newer.State == publish.BehindRemote {
+		args.Writer.Printf("\nThe site cannot be published before the newer commits are here.\n")
+		err = w.pullNewer(args, desk, *p.Newer)
+		if err == nil {
+			p, err = w.publishOnce(args, desk)
+		}
+	}
+	if err == nil {
+		err = report(args, p)
+	}
+end:
+	return err
+}
+
+// publishOnce publishes the site, asks what there is to ask, and waits for the
+// end.
+func (w *workspace) publishOnce(args Args, desk *publish.Desk) (p publish.Publication, err error) {
+	var question *publish.Question
+	var agreed publish.Confirmation
+
 	args.Writer.Printf("Building %s...\n", w.listed.Name)
 	p, err = desk.Start(args.Context, agreed)
 	for errors.As(err, &question) {
@@ -64,12 +83,11 @@ func (w *workspace) publish(args Args) (err error) {
 		// The site is built again, in case it changed.
 		p, err = desk.Start(args.Context, agreed)
 	}
-	if err != nil {
-		goto end
+	if err == nil {
+		p = follow(args.Context, desk, p)
 	}
-	err = report(args, follow(args.Context, desk, p))
 end:
-	return err
+	return p, err
 }
 
 // desk returns what publishes the site, and what is known about staging.

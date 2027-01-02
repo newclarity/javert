@@ -23,7 +23,7 @@ Adding a site changes nothing in its folder. In another terminal, `javert pair`
 shows a one-time code that lets a browser extension in, and copies it to the
 clipboard if it can (on Linux with `wl-copy`, `xclip` or `xsel`). `javert pair list`
 and `javert pair remove` manage what was let in. `javert publish` puts a site online,
-as [docs/api.md](docs/api.md#publishing) describes, and `javert staging` shows a copy
+as [docs/api.md](docs/api.md#publishing) describes, `javert pull` gets newer commits, and `javert staging` shows a copy
 of it to others [before that](docs/api.md#the-staging-site). `javert help` shows the rest.
 
 ## Domain

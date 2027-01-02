@@ -69,8 +69,10 @@ type Publication struct {
 	// wrong before. New ones come first. ProblemCount is how many there are.
 	Problems     []sitecheck.Problem
 	ProblemCount int
-	Started      time.Time
-	Finished     time.Time
+	// Newer is set if the remote has commits that have to be pulled first.
+	Newer    *Newer
+	Started  time.Time
+	Finished time.Time
 }
 
 // maxProblems is how many problems a publication lists.
@@ -267,6 +269,7 @@ func (d *Desk) finish(e *filed, j *job, message string, err error) {
 		p.State, p.Message, p.Finished = Done, message, time.Now().UTC().Truncate(time.Second)
 		p.Branch, p.Commit, p.Pushed, p.LeftOut = j.deploy, j.commit, j.pushed, j.leftOut
 		p.report(j.problems)
+		p.Newer = j.newer
 		if j.stage != nil {
 			p.URL = j.stage.address
 		}

@@ -553,6 +553,13 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	p.with("PUT", "/sites/empty/staging", `{"url": "https://staging.ice.test", "repository": "/nowhere/at/all.git"}`, "If-Match", staging.Header.Get("ETag"))
 	p.with("POST", "/sites/empty/staging", `{}`)
 	p.do("POST", "/sites/ice/check-staging")
+	remote := testgit.NewBare(t)
+	repo := testgit.New(t, ice)
+	repo.Git("remote", "add", "origin", remote.Dir)
+	repo.Git("push", "-q", "origin", "main")
+	looked := p.do("POST", "/sites/ice/check-remote")
+	p.with("POST", "/sites/ice/pull", fmt.Sprintf(`{"to": %q}`, looked.json["to"]))
+	repo.Git("remote", "remove", "origin")
 	// There is a file that Hugo cannot read, so nothing is published.
 	publication := p.publish("{}")
 	p.do("GET", "/sites/ice/publications/"+publication.json["id"].(string))

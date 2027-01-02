@@ -285,6 +285,8 @@ type Commit struct {
 	Author  string
 	Date    time.Time
 	Subject string
+
+	byJavert bool
 }
 
 // trailer marks the commits that Javert makes.
@@ -293,6 +295,12 @@ const trailer = "Javert-Publication"
 // others returns the commits after from, up to to, that Javert did not make.
 // If from is "", it goes back to the first commit.
 func (r *repo) others(ctx context.Context, from, to string) (commits []Commit, err error) {
+	commits, err = r.commits(ctx, from, to)
+	return slices.DeleteFunc(commits, func(c Commit) bool { return c.byJavert }), err
+}
+
+// commits returns the commits after from, up to to, the newest first.
+func (r *repo) commits(ctx context.Context, from, to string) (commits []Commit, err error) {
 	var out string
 
 	if from != "" {
@@ -304,10 +312,10 @@ func (r *repo) others(ctx context.Context, from, to string) (commits []Commit, e
 	}
 	for _, line := range zlines(out) {
 		fields := strings.Split(line, "\x1f")
-		if len(fields) != 5 || strings.TrimSpace(fields[4]) != "" {
+		if len(fields) != 5 {
 			continue
 		}
-		c := Commit{ID: fields[0], Author: fields[1], Subject: fields[3]}
+		c := Commit{ID: fields[0], Author: fields[1], Subject: fields[3], byJavert: strings.TrimSpace(fields[4]) != ""}
 		c.Date, err = time.Parse(time.RFC3339, fields[2])
 		if err != nil {
 			goto end

@@ -49,9 +49,11 @@ type publicationReply struct {
 	LeftOut   []leftOutItem     `json:"left_out"`
 	Problems  []reportedProblem `json:"problems"`
 	// ProblemsTotal can be more than are listed.
-	ProblemsTotal int        `json:"problems_total"`
-	Started       time.Time  `json:"started"`
-	Finished      *time.Time `json:"finished"`
+	ProblemsTotal int `json:"problems_total"`
+	// Newer is what has to be pulled first, or null.
+	Newer    *newerReply `json:"newer"`
+	Started  time.Time   `json:"started"`
+	Finished *time.Time  `json:"finished"`
 }
 
 // known returns nil for the zero value.
@@ -67,6 +69,9 @@ func newPublicationReply(site *openSite, p publish.Publication) (r publicationRe
 	r = publicationReply{ID: p.ID, Target: p.Target, URL: known(p.URL), State: p.State, Step: p.Step, Reason: known(p.Reason), Message: site.scrub.clean(p.Message),
 		Output: site.scrub.cleanLines(p.Output), Branch: known(p.Branch), Commit: known(p.Commit), Pushed: p.Pushed, Live: p.Live, LiveCheck: p.LiveCheck,
 		LeftOut: []leftOutItem{}, Problems: []reportedProblem{}, ProblemsTotal: p.ProblemCount, Started: p.Started, Finished: known(p.Finished)}
+	if p.Newer != nil {
+		r.Newer = new(newNewerReply(site, *p.Newer))
+	}
 	for _, l := range p.LeftOut {
 		r.LeftOut = append(r.LeftOut, leftOutItem(l))
 	}
@@ -120,6 +125,10 @@ type commitItem struct {
 	Subject string    `json:"subject"`
 }
 
+func newCommitItem(c publish.Commit) commitItem {
+	return commitItem{ID: c.ID, Author: c.Author, Date: c.Date, Subject: c.Subject}
+}
+
 func newQuestionProblem(site *openSite, q *publish.Question) (p *Problem) {
 	pages, commits, problems := []lostPageItem{}, []commitItem{}, []questionedProblem{}
 	for _, page := range q.Pages {
@@ -130,7 +139,7 @@ func newQuestionProblem(site *openSite, q *publish.Question) (p *Problem) {
 		pages = append(pages, item)
 	}
 	for _, c := range q.Commits {
-		commits = append(commits, commitItem(c))
+		commits = append(commits, newCommitItem(c))
 	}
 	for _, problem := range q.Problems {
 		problems = append(problems, questionedProblem{problem.ID, newProblemItem(problem)})

@@ -91,6 +91,8 @@ func (s *Service) routeList() []route {
 		{method: http.MethodPut, path: "/sites/{site}/staging", answer: s.setStaging},
 		{method: http.MethodPost, path: "/sites/{site}/staging", answer: s.publishStaging},
 		{method: http.MethodPost, path: "/sites/{site}/check-staging", answer: s.checkStaging},
+		{method: http.MethodPost, path: "/sites/{site}/check-remote", answer: s.checkRemote},
+		{method: http.MethodPost, path: "/sites/{site}/pull", answer: s.pull},
 		{method: http.MethodGet, path: "/sites/{site}/types", answer: s.listTypes},
 		{method: http.MethodGet, path: "/sites/{site}/sections", answer: s.listSections},
 		{method: http.MethodGet, path: "/sites/{site}/taxonomies", answer: s.listTaxonomies},

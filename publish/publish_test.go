@@ -405,7 +405,7 @@ func TestStopsWhenTheRemoteIsAhead(t *testing.T) {
 	other.Git("push", "-q", f.host, "HEAD:main")
 	f.save("content/a.md", "---\ntitle: A2\n---\n")
 	head := f.Git("rev-parse", "HEAD")
-	f.fails(Behind, "has 1 commit that this computer does not have in main. Run `git pull`")
+	f.fails(Behind, "has 1 commit that this computer does not have in main. Run `javert pull`")
 	if f.Git("rev-parse", "HEAD") != head {
 		t.Error("something was committed")
 	}

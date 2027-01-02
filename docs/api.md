@@ -127,7 +127,7 @@ settings for it. Javert
 4. pushes that commit to the branch that the site is deployed from.
 
 It never forces a push, merges or rebases. It stops, and says why, if the remote
-has commits that this computer does not have. If a push fails, the commit stays,
+has commits that this computer does not have; those can be [pulled](#pulling-newer-commits). If a push fails, the commit stays,
 and goes out the next time. Git's own settings say who commits and how to sign in;
 nothing asks for a password.
 
@@ -159,6 +159,24 @@ If the service runs with `JAVERT_LIVE_CHECK=off`, it never looks, and `live_chec
 `none`. `false` and `0` do the same, in any case; `on`, `true` and `1` are the usual,
 and the service does not start with any other value. That is for trying Javert on a copy of a site, which has the address of the
 real one.
+
+### Pulling newer commits
+
+If the remote has newer commits on the branch that is checked out, for example from
+another computer, Javert can get them, once the user has seen them and said yes:
+with `javert pull`, or `POST /sites/{site}/check-remote` and then `pull`. A publication
+that stops for that reason has the same facts as `newer`, and `javert publish` offers it.
+
+- It is a fast-forward only. If both sides have commits of their own, they have to be
+  merged, and Javert leaves that to Git or an editor.
+- Nothing that is not committed is overwritten, moved or put aside, and that includes
+  files that Git ignores. If such a file is in the way, nothing is pulled.
+- Only what the user saw is pulled. If there is more by then, they see that first.
+- If the settings for publishing in `javert.yaml` change, `message` says so, as they can
+  have commands that run on this computer.
+- Javert never looks by itself. Each look asks the Git host with the user's sign-in, but
+  never has Git ask for a password. A program that keeps SSH keys may still show a
+  question of its own.
 
 ### Checks
 
