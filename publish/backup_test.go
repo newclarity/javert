@@ -113,6 +113,9 @@ func TestBackup(t *testing.T) {
 			f.Write(prefix+"static/pic.png", "\x89PNG\r\n\x1a\n\x00\xff")
 			f.Write(prefix+"content/ignored.md", "x")
 			f.Write(prefix+".env", "SECRET=1")
+			f.Write(prefix+".javert/config.yaml", "publish_grace: 2h\n")
+			f.Write(prefix+".javert/work/journal.json", "{}")
+			f.Write(prefix+".javert/other.yaml", "x")
 			f.Write("notes.txt", "Changed by hand.\n")
 			f.save("content/b.md", "")
 			f.Write(prefix+"data/committed.json", "[1]")
@@ -129,7 +132,7 @@ func TestBackup(t *testing.T) {
 			if len(refs) != 1 || refs[0] != backupRefs+s.ID {
 				t.Fatalf("the remote has %q", refs)
 			}
-			want := "deleted.json\nfiles/content/a.md\nfiles/content/c d.md\nfiles/content/new ü [1].md\nfiles/data/committed.json\nfiles/layouts/all.html\nfiles/static/pic.png"
+			want := "deleted.json\nfiles/.javert/config.yaml\nfiles/content/a.md\nfiles/content/c d.md\nfiles/content/new ü [1].md\nfiles/data/committed.json\nfiles/layouts/all.html\nfiles/static/pic.png"
 			if got := f.onHost("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", refs[0]); got != want {
 				t.Errorf("the snapshot has\n%s", got)
 			}
@@ -147,7 +150,7 @@ func TestBackup(t *testing.T) {
 			}
 			f.save("content/a.md", "---\ntitle: A3\n---\n")
 			f.backUp(f.Backups)
-			if list := f.snapshots(f.Backups); len(list) != 2 || !list[0].Pushed || !list[1].Pushed || !list[0].Here || list[0].FilesTotal != 7 {
+			if list := f.snapshots(f.Backups); len(list) != 2 || !list[0].Pushed || !list[1].Pushed || !list[0].Here || list[0].FilesTotal != 8 {
 				t.Errorf("%+v", list)
 			}
 		})

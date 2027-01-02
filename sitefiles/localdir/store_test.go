@@ -462,3 +462,38 @@ func TestSettingsBesideTheState(t *testing.T) {
 		t.Error("Git would ignore the settings")
 	}
 }
+
+// TestEarlierIgnoreFile checks that Git sees the settings of a site whose
+// .javert an earlier Javert hid, and that an ignore file of the user's stays.
+func TestEarlierIgnoreFile(t *testing.T) {
+	const ignore = ".javert/.gitignore"
+	s, dir := newSite(t)
+	for _, name := range []string{"config.yaml", "lock", "journal.json", "settle", "scratch", "saved/a.json", "staged/0", "blocked/0"} {
+		writeFile(t, dir, ".javert/"+name, "x")
+	}
+	writeFile(t, dir, ignore, "*\n")
+	_, err := s.Recover(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	if got := git("status", "--porcelain", "-uall", "--", ".javert"); got != "?? .javert/config.yaml" {
+		t.Errorf("Git sees\n%s", got)
+	}
+	writeFile(t, dir, ignore, "mine\n")
+	_, err = s.Recover(t.Context())
+	data, readErr := os.ReadFile(filepath.Join(dir, ignore))
+	if err != nil || readErr != nil || string(data) != "mine\n" {
+		t.Errorf("%q, %v, %v", data, err, readErr)
+	}
+}

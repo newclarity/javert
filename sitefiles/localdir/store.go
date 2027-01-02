@@ -31,6 +31,11 @@ const (
 	lockFile   = StateDir + "/lock"
 	ignoreFile = StateDir + "/.gitignore"
 
+	// oldIgnoreFile hid all of .javert from Git when the working files were
+	// right in it.
+	oldIgnoreFile = ".javert/.gitignore"
+	oldIgnored    = "/.gitignore\n/blocked/\n/journal.json\n/lock\n/saved/\n/scratch\n/settle\n/staged/\n"
+
 	dirMode   fs.FileMode = 0o755
 	fileMode  fs.FileMode = 0o644
 	stateMode fs.FileMode = 0o600
@@ -211,6 +216,10 @@ end:
 func (s *Store) Recover(ctx context.Context) (saved []sitefiles.Batch, err error) {
 	var unlock func() error
 
+	err = s.showSettings()
+	if err != nil {
+		goto end
+	}
 	_, err = s.root.Stat(StateDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		// Nothing was ever saved.
@@ -228,6 +237,24 @@ func (s *Store) Recover(ctx context.Context) (saved []sitefiles.Batch, err error
 	err = errors.Join(err, unlock())
 end:
 	return saved, err
+}
+
+// showSettings has Git see the settings of a site that an earlier Javert saved
+// to. Only the working files from then stay hidden. It writes to no other site.
+func (s *Store) showSettings() (err error) {
+	data, err := s.root.ReadFile(oldIgnoreFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+		goto end
+	}
+	if err == nil && string(data) == "*\n" {
+		err = s.root.WriteFile(oldIgnoreFile, []byte(oldIgnored), fileMode)
+	}
+	if err != nil {
+		err = NewErr(ErrOpening, s.dir.ErrKV(), err)
+	}
+end:
+	return err
 }
 
 // Confirm implements sitefiles.Store.

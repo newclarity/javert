@@ -274,8 +274,8 @@ or ten after the first one if the edits go on. `javert backup now`, or
 
 **A backup is a snapshot** of the files that are not as in the last commit that the
 remote has: those that Javert changed, and everything else that changed in the folders
-for content, images and data, new and deleted files too. Files that are committed but
-not pushed are in it as well. Other changed files stay out, as they could have
+for content, images and data, new and deleted files too, and `.javert/config.yaml`. Files
+that are committed but not pushed are in it as well. Other changed files stay out, as they could have
 passwords, and so do files that Git ignores and files over 50 MB. What was typed and not
 saved, and edits made with SQL that are not in the files yet, are not backed up.
 

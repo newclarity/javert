@@ -18,6 +18,7 @@ import (
 	"github.com/gofrs/flock"
 	"github.com/mikeschinkel/go-dt"
 
+	"github.com/newclarity/javert/engine"
 	"github.com/newclarity/javert/sitefiles"
 )
 
@@ -541,7 +542,8 @@ func isFolder(name string) bool {
 }
 
 // inScope reports whether a file is backed up, by its path from the site's root.
+// The settings are, whoever changed them, but not the working files beside them.
 func inScope(file string, folders []sitefiles.Path, changed map[sitefiles.Path]sitefiles.Content) bool {
 	_, isOurs := changed[sitefiles.Path(file)]
-	return isOurs || slices.ContainsFunc(folders, func(dir sitefiles.Path) bool { return strings.HasPrefix(file, string(dir)+"/") })
+	return isOurs || file == string(engine.SettingsFile) || slices.ContainsFunc(folders, func(dir sitefiles.Path) bool { return strings.HasPrefix(file, string(dir)+"/") })
 }

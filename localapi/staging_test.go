@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,12 @@ type stagingSite struct {
 	asked []string
 }
 
-func newStagingSite(t *testing.T) (s *stagingSite) {
+func newStagingSite(t *testing.T) *stagingSite {
+	t.Helper()
+	return newStagingSiteWith(t, nil)
+}
+
+func newStagingSiteWith(t *testing.T, more map[string]string) (s *stagingSite) {
 	t.Helper()
 	_, err := exec.LookPath("hugo")
 	if err != nil {
@@ -39,14 +45,16 @@ func newStagingSite(t *testing.T) (s *stagingSite) {
 		s.asked = append(s.asked, reason)
 		return s.says
 	}
-	s.dir = service.addSite("ice", map[string]string{
+	files := map[string]string{
 		"hugo.yaml":           "baseURL: https://ice.test/\n",
 		"layouts/all.html":    "<!doctype html><title>{{ .Title }}</title>{{ .Title }}",
 		"content/a.md":        "---\ntitle: A\n---\n",
 		"content/draft.md":    "---\ntitle: Draft\ndraft: true\n---\n",
 		"content/later.md":    "---\ntitle: Later\ndate: 2099-01-02\n---\n",
 		".javert/config.yaml": "# Ours\npublish_grace: 2h\n",
-	})
+	}
+	maps.Copy(files, more)
+	s.dir = service.addSite("ice", files)
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Log(service.logged)
@@ -205,5 +213,42 @@ func TestStagingRepositoryIsConfirmed(t *testing.T) {
 	s.says = nil
 	if r := s.published(s.with("POST", "/sites/ice/staging", `{}`)); r.json["state"] != "done" {
 		t.Errorf("after a yes: %s", r.text)
+	}
+}
+
+// TestOpeningWritesNothing opens a site with settings, such as a fresh clone.
+func TestOpeningWritesNothing(t *testing.T) {
+	s := newStagingSite(t)
+	if got := s.repo.Git("status", "--porcelain", "--ignored"); got != "" {
+		t.Errorf("a site that was only opened has\n%s", got)
+	}
+}
+
+// TestSettingsInGit follows the site's settings from a save to the repository,
+// where an earlier Javert hid them from Git.
+func TestSettingsInGit(t *testing.T) {
+	const settings = ".javert/config.yaml"
+	s := newStagingSiteWith(t, map[string]string{".javert/.gitignore": "*\n", ".javert/lock": ""})
+	if got := s.repo.Git("ls-files", ".javert"); got != "" {
+		t.Fatalf("committed already: %s", got)
+	}
+	if r := s.put("https://s.ice.test", s.host); r.StatusCode != 200 {
+		t.Fatalf("%d %s", r.StatusCode, r.text)
+	}
+	// Looking at an undo has Hugo read the site with the edit in it.
+	change := s.do("GET", "/sites/ice/changes").items()[0].(map[string]any)["id"]
+	plan := s.with("POST", "/sites/ice/plans", fmt.Sprintf(`{"kind": "undo", "change": %v}`, change))
+	if plan.StatusCode >= 300 || !strings.Contains(plan.text, `"warnings":[]`) {
+		t.Errorf("%d %s", plan.StatusCode, plan.text)
+	}
+	r := s.published(s.with("POST", "/sites/ice/publications", "{}"))
+	if r.json["state"] != "done" {
+		t.Errorf("%s", r.text)
+	}
+	if got := s.repo.Git("ls-tree", "-r", "--name-only", "origin/main", ".javert"); got != settings {
+		t.Errorf("published in .javert: %q", got)
+	}
+	if got := s.repo.Git("show", "origin/main:"+settings); !strings.Contains(got, s.host) {
+		t.Errorf("published as %s", got)
 	}
 }
