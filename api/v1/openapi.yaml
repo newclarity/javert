@@ -1044,6 +1044,7 @@ paths:
                   type: array
                   items: {type: string}
                   description: The `id` of every problem in the last 409.
+                confirm_public_source: {type: boolean, description: "True if the last 409 had `public_source`, and the user agrees. It is asked once for each repository."}
                 confirm_incomplete: {type: boolean, description: "True if the last 409 had `incomplete`, and the user goes on all the same."}
             example: {confirm_removed: [content/ice/cream.md], confirm_commits: []}
       responses:
@@ -1107,6 +1108,18 @@ paths:
                           incomplete:
                             type: [string, "null"]
                             description: Why there may be more such pages than those listed.
+                          public_source:
+                            description: |
+                              Set if anybody can read the site's repository, or Javert cannot tell who can, and
+                              the user has not agreed to that.
+                            oneOf:
+                              - type: "null"
+                              - type: object
+                                required: [repository, visibility, message]
+                                properties:
+                                  repository: {type: string}
+                                  visibility: {type: string, enum: [public, unknown]}
+                                  message: {type: string, description: "What it means, and what Javert recommends, for the user."}
                           id: {type: [string, "null"], description: The publication that is running; null if it is the command line's.}
               example:
                 type: https://javert.app/problems/needs_confirmation
@@ -1122,6 +1135,7 @@ paths:
                   problems:
                     - {id: 213d1a6b901143f3, check: links, path: content/ice/cone.md, url: /ice/cone/, message: "It links to /ice/cream/, and nothing is there."}
                   incomplete: null
+                  public_source: null
         "413": {$ref: "#/components/responses/TooLarge"}
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
@@ -1747,6 +1761,375 @@ paths:
         "413": {$ref: "#/components/responses/TooLarge"}
         "421": {$ref: "#/components/responses/WrongHost"}
         "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/backup:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: getBackup
+      tags: [Sites]
+      summary: See how the backups are
+      description: |
+        Javert backs up the files that are not published yet, a few minutes after an edit,
+        to a place outside all branches in the site's own repository. See `docs/api.md`.
+        This asks nothing of the remote.
+      responses:
+        "200":
+          description: How they are.
+          headers:
+            ETag:
+              description: The version, for `If-Match`.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Backup"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+    put:
+      operationId: setBackup
+      tags: [Sites]
+      summary: Turn backups on or off, or agree to a public repository
+      description: |
+        What is left out stays as it is. `allow_public`, `dismissed` and the version are
+        about the repository that the site has now; another one has to be agreed to again.
+        Turning backups on does not agree to anything: `state` stays `ask`. A yes here does
+        not count for publishing, nor the other way round.
+      parameters:
+        - $ref: "#/components/parameters/ifMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                enabled: {type: boolean}
+                allow_public: {type: boolean, description: "Whether the repository may get unfinished pages though anybody can read it, or Javert cannot tell who can."}
+                dismissed: {type: boolean, description: "True if the user does not want to be reminded that they can agree."}
+            example: {allow_public: true}
+      responses:
+        "200":
+          description: How they are now.
+          headers:
+            ETag:
+              description: The version, for `If-Match`.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Backup"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "`backup_unavailable`: the site has no repository to agree to."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [backup_unavailable]}
+        "412":
+          description: It is not as the user saw it.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [file_changed]}
+                      details:
+                        properties:
+                          current_etag: {type: string}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "428": {$ref: "#/components/responses/VersionMissing"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/backups:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    get:
+      operationId: listBackups
+      tags: [Sites]
+      summary: List the snapshots
+      description: Those that this computer knows, the newest first. `check-backups` gets those of the user's other computers.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: One part of the list.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Snapshots"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+    post:
+      operationId: backUpNow
+      tags: [Sites]
+      summary: Back up now
+      description: |
+        Makes a snapshot, and pushes it in the background: ask about it with `GET` of
+        `backup`. This works if automatic backups are off, too.
+      responses:
+        "200":
+          description: There is nothing new to back up.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Backup"}
+        "202":
+          description: The snapshot is being pushed, or another backup is running already.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Backup"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `needs_confirmation`: the repository is public, or Javert cannot tell. The user has
+            to agree, with `PUT` of `backup`. `detail` says what it means.
+            `backup_unavailable`: the site has no repository or no remote; `detail` says which.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [needs_confirmation, backup_unavailable]}
+                      details:
+                        properties:
+                          repository: {type: [string, "null"]}
+                          visibility: {type: [string, "null"], enum: [public, unknown, null]}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/check-backups:
+    parameters:
+      - $ref: "#/components/parameters/site"
+    post:
+      operationId: checkBackups
+      tags: [Sites]
+      summary: Get the snapshots of the user's other computers
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: The list, as `GET` of `backups` gives it.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Snapshots"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "`backup_unavailable`: the remote cannot be asked, or a backup is being made; `detail` says what."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [backup_unavailable]}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/backups/{id}:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the snapshot.
+        schema: {type: string}
+    get:
+      operationId: getBackupFiles
+      tags: [Sites]
+      summary: Compare a snapshot with the site
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: The snapshot, with one part of its files.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Snapshot"
+                  - type: object
+                    required: [files]
+                    properties:
+                      files:
+                        type: object
+                        required: [total, limit, offset, items]
+                        properties:
+                          total: {$ref: "#/components/schemas/Total"}
+                          limit: {type: integer}
+                          offset: {type: integer}
+                          items:
+                            type: array
+                            items:
+                              type: object
+                              required: [path, action, version, page_id, title]
+                              properties:
+                                path: {type: string}
+                                action:
+                                  type: string
+                                  enum: [create, change, delete, none]
+                                  description: What restoring the file does. `none` if it is the same now.
+                                version: {type: [string, "null"], description: "That of the file in the site now, to send back; null if there is none."}
+                                page_id: {type: [integer, "null"], format: int64, description: The id of the page that the file is now.}
+                                title: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
+
+  /sites/{site}/backups/{id}/files/{path}:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the snapshot.
+        schema: {type: string}
+      - name: path
+        in: path
+        required: true
+        description: The path of the file, with each `/` written as `%2F`.
+        schema: {type: string}
+    get:
+      operationId: compareBackupFile
+      tags: [Sites]
+      summary: Compare a file of a snapshot with the one in the site
+      responses:
+        "200":
+          description: Both, or null where there is none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, now, backup]
+                properties:
+                  path: {type: string}
+                  now: {$ref: "#/components/schemas/ComparedFile"}
+                  backup: {$ref: "#/components/schemas/ComparedFile"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+
+  /sites/{site}/backups/{id}/restore:
+    parameters:
+      - $ref: "#/components/parameters/site"
+      - name: id
+        in: path
+        required: true
+        description: The id of the snapshot.
+        schema: {type: string}
+    post:
+      operationId: restoreBackup
+      tags: [Sites]
+      summary: Restore files from a snapshot
+      description: |
+        Makes a snapshot of the files as they are, and then brings back those that were
+        picked, as one change that can be undone. The rules for published pages are the
+        same as for any other change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [path]
+                    properties:
+                      path: {type: string}
+                      version: {type: [string, "null"], description: "The `version` that the user saw. Null if there was no file."}
+                redirect: {type: boolean, description: "True if old addresses of published pages are to lead to the new ones."}
+            example: {files: [{path: content/ice/cream.md, version: null}]}
+      responses:
+        "200":
+          description: The files are restored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [change, files, redirects, safety_backup]
+                properties:
+                  change: {type: [integer, "null"], description: "The id in the history, to undo it with. Null if all files were like that already."}
+                  files: {type: array, items: {type: string}, description: The files that changed.}
+                  redirects: {type: array, items: {$ref: "#/components/schemas/Redirect"}}
+                  safety_backup: {type: [string, "null"], description: "The snapshot with the files as they were before. It can be an earlier one, if nothing had changed since. Null if everything was published."}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/OriginRefused"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            `was_published`, `publication_unknown`, `url_would_change`: a published page would
+            go, or move, as with any other change; `details` are the same.
+            `url_taken`, `no_redirect`, `conflict`: as with any other change.
+            `unsaved_edits`: the database has edits that are not in the files yet.
+            `backup_unavailable`: the files as they are could not be kept first, so nothing was
+            restored; `detail` says why.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [was_published, publication_unknown, url_would_change, url_taken, no_redirect, conflict, unsaved_edits, backup_unavailable]}
+                      details:
+                        properties:
+                          refused_pages:
+                            type: array
+                            items: {$ref: "#/components/schemas/RefusedPage"}
+                          grace_seconds: {type: integer, minimum: 0}
+        "412":
+          description: A file is not as the user saw it. `details.path` says which.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code: {enum: [file_changed, page_changed]}
+                      details:
+                        properties:
+                          path: {type: string}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "421": {$ref: "#/components/responses/WrongHost"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/SiteNotReady"}
 
   /sites/{site}/types:
     parameters:
@@ -2795,6 +3178,7 @@ components:
         - diverged
         - repository_busy
         - not_pulled
+        - backup_unavailable
         - wrong_host
         - site_unreadable
         - internal
@@ -3555,6 +3939,75 @@ components:
             - $ref: "#/components/schemas/Newer"
         started: {type: string, format: date-time}
         finished: {type: [string, "null"], format: date-time}
+    Backup:
+      type: object
+      required: [state, repository, visibility, running, waiting, last_success, last_attempt, next_attempt, left_out, dismissed]
+      properties:
+        state:
+          type: string
+          enum: ["on", "off", ask, unavailable]
+          description: |
+            - `on`: they are made automatically.
+            - `off`: the user turned that off.
+            - `ask`: nothing is pushed, since anybody can read the repository, or Javert cannot
+              tell who can, and the user has not agreed.
+            - `unavailable`: the site has no repository or no remote. The `message` of
+              `last_attempt` says which.
+        repository: {type: [string, "null"], description: "The address that they go to, without a password."}
+        visibility: {type: [string, "null"], enum: [public, private, unknown, null], description: Who can read the repository. Null if Javert has not looked yet.}
+        running: {type: boolean}
+        waiting: {type: boolean, description: Whether there is a snapshot on this computer that the remote does not have.}
+        last_success: {type: [string, "null"], format: date-time, description: When the remote had everything last.}
+        last_attempt:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [time, state, message]
+              properties:
+                time: {type: string, format: date-time}
+                state: {type: string, enum: [done, failed]}
+                message: {type: string, description: "How it went, for the user."}
+        next_attempt: {type: [string, "null"], format: date-time, description: "When Javert tries again, if it failed."}
+        left_out:
+          type: array
+          description: Files that are too large for a Git host, or cannot be backed up for another reason.
+          items:
+            type: object
+            required: [path, reason]
+            properties:
+              path: {type: string}
+              reason: {type: string, description: "Why, for the user."}
+        dismissed: {type: boolean, description: "Whether the user does not want to be reminded that they can agree to this repository. It says nothing if `state` is not `ask`."}
+    Snapshot:
+      type: object
+      required: [id, time, computer, this_computer, files_total, pushed]
+      properties:
+        id: {type: string}
+        time: {type: string, format: date-time}
+        computer: {type: string, description: "A random name, which says nothing about the computer. It can change."}
+        this_computer: {type: boolean}
+        files_total: {type: integer, minimum: 0, description: "How many files it is about, those that were deleted included."}
+        pushed: {type: boolean, description: Whether the remote has it.}
+    Snapshots:
+      type: object
+      required: [total, limit, offset, items]
+      properties:
+        total: {$ref: "#/components/schemas/Total"}
+        limit: {type: integer}
+        offset: {type: integer}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Snapshot"}
+    ComparedFile:
+      oneOf:
+        - type: "null"
+        - type: object
+          required: [kind, size, type, text]
+          properties:
+            kind: {type: string, enum: [text, image, binary], description: "`binary` also for a text of more than 1 MiB."}
+            size: {type: integer, minimum: 0, description: In bytes.}
+            type: {type: string, description: The media type.}
+            text: {type: [string, "null"], description: "The whole text, or null if `kind` is not `text`."}
     Newer:
       type: object
       required: [state, branch, remote, to, commits, commits_total, files, files_total, in_the_way, settings_changed, message]

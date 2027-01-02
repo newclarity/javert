@@ -93,13 +93,18 @@ end:
 // desk returns what publishes the site, and what is known about staging.
 func (w *workspace) desk(args Args) (desk *publish.Desk, staging localapi.StagingState, err error) {
 	var looks bool
-	var browser *http.Client
+	var browser, web *http.Client
+	var sources localapi.SourceState
 
 	folder, err := args.Options.Folder()
 	if err != nil {
 		goto end
 	}
-	staging = localapi.NewStagingState(folder)
+	staging, sources = localapi.NewStagingState(folder), localapi.NewSourceState(folder)
+	web, err = sourceBrowser()
+	if err != nil {
+		goto end
+	}
 	looks, err = liveCheck()
 	if err != nil {
 		goto end
@@ -122,6 +127,10 @@ func (w *workspace) desk(args Args) (desk *publish.Desk, staging localapi.Stagin
 		// A command does not wait for the staging site after a push, but it can look
 		// at the setup.
 		StagingBrowser: browser,
+
+		SourceAgreed: sources.MayPublish,
+		AgreeSource:  sources.AllowPublish,
+		Web:          web,
 	}, slog.New(slog.DiscardHandler))
 end:
 	return desk, staging, err
@@ -194,6 +203,10 @@ func show(args Args, q *publish.Question) (agreed publish.Confirmation) {
 	for _, c := range q.Commits {
 		w.Printf("  %.10s %s, %s: %s\n", c.ID, c.Date.Format(time.DateOnly), c.Author, c.Subject)
 		agreed.Commits = append(agreed.Commits, c.ID)
+	}
+	if q.PublicSource != nil {
+		w.Printf("\n%s\n%s\n", q.PublicSource.Repository, q.PublicSource.Message)
+		agreed.PublicSource = true
 	}
 	if len(q.Problems) > 0 {
 		w.Printf("\nThe changes cause these problems:\n")

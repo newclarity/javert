@@ -38,6 +38,9 @@ const (
 	RemoteChanged Reason = "remote_changed"
 	// PullFailed means that Git would not do it.
 	PullFailed Reason = "pull_failed"
+	// NeedsConsent means that the user has to agree that a repository gets this,
+	// since anybody can read it, or nobody can tell.
+	NeedsConsent Reason = "needs_consent"
 	// SearchFailed means that the search index could not be made.
 	SearchFailed Reason = "search_failed"
 	// Failed is for what has no reason of its own.

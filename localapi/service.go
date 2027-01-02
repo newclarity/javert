@@ -19,6 +19,7 @@ import (
 	"github.com/newclarity/javert/deadlinks"
 	"github.com/newclarity/javert/internal/owner"
 	"github.com/newclarity/javert/pairing"
+	"github.com/newclarity/javert/publish"
 	"github.com/newclarity/javert/sitelist"
 	"github.com/newclarity/javert/userstate"
 )
@@ -132,9 +133,10 @@ func Start(args Args) (s *Service, err error) {
 		s.PID, s.Started = os.Getpid(), time.Now().UTC().Truncate(time.Second)
 		s.desk = pairing.NewDesk(s.folder, s.Origin())
 		s.shelf = newShelf(sitelist.NewList(s.folder), s.folder.Dir(), s.log)
-		s.shelf.staging = NewStagingState(s.folder)
+		s.shelf.staging, s.shelf.sources = NewStagingState(s.folder), NewSourceState(s.folder)
 		if !args.NoLiveCheck {
 			s.shelf.browser = &http.Client{Timeout: liveWait}
+			s.shelf.web = publish.SourceBrowser()
 			// Others can choose its address.
 			s.shelf.stagingBrowser = deadlinks.PublicBrowser(liveWait)
 		}
@@ -283,6 +285,7 @@ func (s *Service) catchUp() {
 	for _, site := range s.shelf.sites() {
 		site.catchUp()
 		site.follow()
+		site.backUpIfDue(time.Now())
 	}
 }
 

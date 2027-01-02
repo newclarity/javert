@@ -101,8 +101,9 @@ type Config struct {
 	// DataDir and LayoutDir are the folders of the site's own data files and
 	// layouts, or "" if they are outside the site.
 	DataDir, LayoutDir sitefiles.Path
-	// StaticDir is the folder of files that are published as they are, or "".
-	StaticDir sitefiles.Path
+	// StaticDir is the folder of files that are published as they are, or "", and
+	// AssetDir that of files that templates use, such as images.
+	StaticDir, AssetDir sitefiles.Path
 	// DisableAliases is set if Hugo makes no pages for aliases.
 	DisableAliases bool
 	// Warnings lists settings that are not supported.
@@ -131,6 +132,7 @@ func Load(ctx context.Context, store sitefiles.Store, environment string) (c *Co
 	c.DataDir = folder(settings, "datadir", "data")
 	c.LayoutDir = folder(settings, "layoutdir", "layouts")
 	c.StaticDir = folder(settings, "staticdir", "static")
+	c.AssetDir = folder(settings, "assetdir", "assets")
 	c.DisableAliases, _ = settings["disablealiases"].(bool)
 	c.readTaxonomies(settings)
 	err = c.readIgnored(settings)

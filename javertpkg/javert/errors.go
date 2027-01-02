@@ -23,6 +23,8 @@ var (
 	ErrPlanStale      = errors.New("the site changed after this was worked out, so nothing was done; run the command again")
 	ErrStartingUp     = errors.New("the service is just starting; try again")
 	ErrBadLiveCheck   = errors.New(LiveCheckEnv + " must be on or off (or true or false, or 1 or 0)")
+	ErrNotBackedUp    = errors.New("nothing was backed up")
+	ErrNoBackup       = errors.New("there is no such backup, or it does not have that file; `javert backup list` shows them")
 	ErrNotPulled      = errors.New("nothing was pulled")
 	ErrNotSetUp       = errors.New("the staging site was not set up")
 	ErrNotUnpublished = errors.New("only a draft or a page with a date in the future can be included by name; all others are there anyway")

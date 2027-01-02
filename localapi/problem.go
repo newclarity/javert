@@ -48,6 +48,7 @@ const (
 	CodeDiverged              = "diverged"
 	CodeRepositoryBusy        = "repository_busy"
 	CodeNotPulled             = "not_pulled"
+	CodeBackupUnavailable     = "backup_unavailable"
 	CodeWrongHost             = "wrong_host"
 	CodeSiteUnreadable        = "site_unreadable"
 	CodeInternal              = "internal"
@@ -113,6 +114,7 @@ var problemKinds = map[string]problemKind{
 	CodeDiverged:              {http.StatusConflict, "The remote and this computer both have commits of their own"},
 	CodeRepositoryBusy:        {http.StatusConflict, "The site's repository is in the middle of something"},
 	CodeNotPulled:             {http.StatusConflict, "The commits could not be pulled"},
+	CodeBackupUnavailable:     {http.StatusConflict, "There can be no backup now"},
 	CodeTooLarge:              {http.StatusRequestEntityTooLarge, "The request is too large"},
 	CodeWrongHost:             {http.StatusMisdirectedRequest, "The request is for another host"},
 	CodeSiteUnreadable:        {http.StatusUnprocessableEntity, "The site cannot be read"},

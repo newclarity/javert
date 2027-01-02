@@ -112,6 +112,8 @@ func DeletePage(args Args, which string, r PageRemoval) error {
 			args.Writer.Printf("Erased the copy in Javert's database. The deletion cannot be undone.\n")
 		}
 		if r.EraseGit || r.EraseCopy {
+			// Last, so that the rest is done if the remote cannot be asked.
+			err = w.eraseBackups(args, belongs)
 			args.Writer.Printf("%s", elsewhereText)
 		}
 	end:
@@ -335,6 +337,7 @@ Erasing the copy in Javert's database
 - All plans that were not carried out are deleted, in the table plans.
 - The deletion can then NOT be undone.
 - Who deleted the page, when and why stays, in the table changes.
+- The page is removed from Javert's backups too, here and in the site's repository.
 `
 
 const elsewhereText = `

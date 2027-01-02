@@ -226,20 +226,25 @@ func isFile(name string) bool {
 
 // putProgram writes a program whole, or not at all.
 func putProgram(dir, file string, data []byte) (err error) {
+	err = os.MkdirAll(dir, 0o700)
+	if err == nil {
+		err = putFile(file, data, 0o700)
+	}
+	return err
+}
+
+// putFile writes a file whole, or not at all.
+func putFile(file string, data []byte, mode fs.FileMode) (err error) {
 	var temp *os.File
 	var written string
 
-	err = os.MkdirAll(dir, 0o700)
-	if err != nil {
-		goto end
-	}
-	temp, err = os.CreateTemp(dir, "new-*")
+	temp, err = os.CreateTemp(filepath.Dir(file), "new-*")
 	if err != nil {
 		goto end
 	}
 	written = temp.Name()
 	_, err = temp.Write(data)
-	err = errors.Join(err, temp.Chmod(0o700), temp.Close())
+	err = errors.Join(err, temp.Chmod(mode), temp.Close())
 	if err == nil {
 		err = os.Rename(written, file)
 	}

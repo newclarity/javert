@@ -160,6 +160,14 @@ func (d *Desk) Start(ctx context.Context, agreed Confirmation) (p Publication, e
 		d.forget(e)
 		goto end
 	}
+	if j.question.PublicSource != nil {
+		err = d.site.AgreeSource(j.question.PublicSource.Repository)
+		if err != nil {
+			err = errors.Join(err, d.release(j, lock))
+			d.forget(e)
+			goto end
+		}
+	}
 	d.set(e, func(p *Publication) { p.Branch, p.LeftOut = j.deploy, j.leftOut; p.report(j.problems) })
 	p = d.of(e)
 	d.tasks.Go(func() {

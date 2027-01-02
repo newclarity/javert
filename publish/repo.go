@@ -72,6 +72,16 @@ type call struct {
 // run runs Git at the root of the repository and returns what it prints,
 // without the end of the last line.
 func (r *repo) run(ctx context.Context, c *call, args ...string) (out string, err error) {
+	data, err := r.output(ctx, c, args...)
+	return strings.TrimSuffix(string(data), "\n"), err
+}
+
+// bytes is run for a command whose output counts to the last byte.
+func (r *repo) bytes(ctx context.Context, args ...string) (data []byte, err error) {
+	return r.output(ctx, nil, args...)
+}
+
+func (r *repo) output(ctx context.Context, c *call, args ...string) (data []byte, err error) {
 	var stdout, stderr bytes.Buffer
 
 	cmd := exec.CommandContext(ctx, r.git, args...)
@@ -91,7 +101,7 @@ func (r *repo) run(ctx context.Context, c *call, args ...string) (out string, er
 	if err != nil {
 		err = NewErr(ErrGit, "command", args[0], "message", strings.TrimSpace(stderr.String()), errors.Join(ctx.Err(), err))
 	}
-	return strings.TrimSuffix(stdout.String(), "\n"), err
+	return stdout.Bytes(), err
 }
 
 // is runs a Git command that answers with its exit code.

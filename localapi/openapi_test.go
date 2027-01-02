@@ -21,6 +21,7 @@ import (
 
 	apiv1 "github.com/newclarity/javert/api/v1"
 	"github.com/newclarity/javert/internal/testgit"
+	"github.com/newclarity/javert/sitefiles"
 )
 
 // object is a part of api/v1/openapi.yaml, or of a reply.
@@ -559,6 +560,14 @@ func TestEveryReplyIsDescribed(t *testing.T) {
 	repo.Git("push", "-q", "origin", "main")
 	looked := p.do("POST", "/sites/ice/check-remote")
 	p.with("POST", "/sites/ice/pull", fmt.Sprintf(`{"to": %q}`, looked.json["to"]))
+	p.with("PUT", "/sites/ice/backup", `{"enabled": true}`, "If-Match", p.do("GET", "/sites/ice/backup").Header.Get("ETag"))
+	repo.Write("content/bare.md", "Changed.\n")
+	p.do("POST", "/sites/ice/backups")
+	snapshot := "/sites/ice/backups/" + p.do("GET", "/sites/ice/backups").items()[0].(object)["id"].(string)
+	p.do("GET", snapshot)
+	p.do("GET", snapshot+"/files/content%2Fbare.md")
+	p.with("POST", snapshot+"/restore", fmt.Sprintf(`{"files": [{"path": "content/bare.md", "version": %q}]}`, sitefiles.VersionOf([]byte("Changed.\n"))))
+	p.do("POST", "/sites/ice/check-backups")
 	repo.Git("remote", "remove", "origin")
 	// There is a file that Hugo cannot read, so nothing is published.
 	publication := p.publish("{}")

@@ -147,6 +147,13 @@ the site is published all the same, and `message` says that the branch was not
 updated. A workflow that runs for that branch runs as after any push. With a `deploy` command of the site's own, this is left to the
 command.
 
+**A source that others can read.** If anybody can read the site's repository, or
+Javert cannot tell who can, it asks before its first push there, once for each
+repository, since the drafts and old versions in it can be read too. We recommend a
+private repository for the source, and a separate public one for the finished pages.
+Javert finds out by asking for the repository over `https` without signing in. A
+repository that is a folder on this computer counts as private.
+
 **Files left out.** A file that Javert changed, and that was changed outside Javert
 since, is not committed. Neither is one that is ignored, or staged in another
 version. `left_out` names them, so that nobody takes them for published.
@@ -257,6 +264,56 @@ not, and the message says so.
 A site that is not in a Git repository needs a `deploy` command. Pages that would
 disappear are then found from Javert's own history, which can have gaps:
 `incomplete` says so, and the user has to agree to that as well, once.
+
+## Backups
+
+Javert keeps what is not published yet in the site's own repository, so that it is not
+only on this computer. `javert serve` makes a backup three minutes after the last edit,
+or ten after the first one if the edits go on. `javert backup now`, or
+`POST /sites/{site}/backups`, makes one at once.
+
+**A backup is a snapshot** of the files that are not as in the last commit that the
+remote has: those that Javert changed, and everything else that changed in the folders
+for content, images and data, new and deleted files too. Files that are committed but
+not pushed are in it as well. Other changed files stay out, as they could have
+passwords, and so do files that Git ignores and files over 50 MB. What was typed and not
+saved, and edits made with SQL that are not in the files yet, are not backed up.
+
+**Where it is.** In `refs/javert/backup/<random name>`, one for each computer. That is
+outside all branches, so no host takes it for a version of the site to show, and a clone
+does not get it. Nothing else in the repository changes: no branch, nothing that is
+staged, no file, and nothing in the site's `.git` folder. Javert's own copy is in its
+state folder, in `backup/`. A snapshot has no link to the site's commits, so it pushes
+none of them.
+
+**If it does not work**, the snapshot stays on this computer, and Javert tries again
+after 5, 15 and 30 minutes, and then every hour. Nothing asks for a password. `GET
+/sites/{site}/backup`, or `javert backup list`, says when it last worked.
+
+**Who can read it.** Backups are on from the start if the repository is private. If
+anybody can read it, or Javert cannot tell, nothing is pushed until the user agrees to
+that, for this repository: unfinished pages could be read there. That is not the same
+yes as the one for publishing. Javert looks again before each backup, as a repository
+can become public.
+
+**Restoring.** `javert backup show` and `GET /sites/{site}/backups/{id}` compare a
+snapshot with the site. Restoring brings back the files that were picked, as one change
+that can be undone, and makes a snapshot of the files as they are first. The rules for
+[published pages](../README.md#taking-down-a-page) hold here too. `javert backup list
+--others`, or `check-backups`, gets the snapshots of the user's other computers.
+
+**Erasing a page** with `javert page delete --erase-copy` or `--erase-git-history` also
+removes it from all snapshots, those of other computers too. Javert pushes the
+snapshots without the page under a new name, makes sure that they arrived, and only then
+deletes the old ones, if nobody changed them meanwhile. If that fails, it says so, and
+the page may still be there. A Git host can keep what was deleted for a while.
+
+Snapshots are kept until then. They have only the files that changed, so they are small.
+
+For tests, a Javert that was built with `-tags javerttest` reads
+`JAVERT_TEST_BACKUP_WAIT`, such as `300ms`, in place of the three minutes, and
+`JAVERT_TEST_VISIBILITY`, which is `public`, `private` or `unknown`, for a repository that
+is a folder. An ordinary one reads neither.
 
 ## The staging site
 

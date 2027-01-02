@@ -19,26 +19,10 @@ type Last struct {
 }
 
 func writeLast(work string, p Publication) (err error) {
-	var temp *os.File
-	var data []byte
-
-	data, err = json.Marshal(Last{ID: p.ID, State: p.State, Finished: p.Finished})
-	if err != nil {
-		goto end
-	}
-	temp, err = os.CreateTemp(work, lastFile+".*")
-	if err != nil {
-		goto end
-	}
-	_, err = temp.Write(data)
-	err = errors.Join(err, temp.Close())
+	data, err := json.Marshal(Last{ID: p.ID, State: p.State, Finished: p.Finished})
 	if err == nil {
-		err = os.Rename(temp.Name(), filepath.Join(work, lastFile))
+		err = putFile(filepath.Join(work, lastFile), data, 0o600)
 	}
-	if err != nil {
-		err = errors.Join(err, os.Remove(temp.Name()))
-	}
-end:
 	return err
 }
 

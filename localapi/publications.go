@@ -17,10 +17,11 @@ import (
 const buildWait = 30 * time.Minute
 
 type publicationRequest struct {
-	ConfirmRemoved    []string `json:"confirm_removed"`
-	ConfirmCommits    []string `json:"confirm_commits"`
-	ConfirmProblems   []string `json:"confirm_problems"`
-	ConfirmIncomplete bool     `json:"confirm_incomplete"`
+	ConfirmRemoved      []string `json:"confirm_removed"`
+	ConfirmCommits      []string `json:"confirm_commits"`
+	ConfirmProblems     []string `json:"confirm_problems"`
+	ConfirmIncomplete   bool     `json:"confirm_incomplete"`
+	ConfirmPublicSource bool     `json:"confirm_public_source"`
 }
 
 type leftOutItem struct {
@@ -129,6 +130,20 @@ func newCommitItem(c publish.Commit) commitItem {
 	return commitItem{ID: c.ID, Author: c.Author, Date: c.Date, Subject: c.Subject}
 }
 
+// publicSourceItem is a repository for the source that others can read, or may.
+type publicSourceItem struct {
+	Repository string             `json:"repository"`
+	Visibility publish.Visibility `json:"visibility"`
+	Message    string             `json:"message"`
+}
+
+func newPublicSource(site *openSite, p *publish.PublicSource) (item *publicSourceItem) {
+	if p != nil {
+		item = &publicSourceItem{Repository: p.Repository, Visibility: p.Visibility, Message: site.scrub.clean(p.Message)}
+	}
+	return item
+}
+
 func newQuestionProblem(site *openSite, q *publish.Question) (p *Problem) {
 	pages, commits, problems := []lostPageItem{}, []commitItem{}, []questionedProblem{}
 	for _, page := range q.Pages {
@@ -145,7 +160,8 @@ func newQuestionProblem(site *openSite, q *publish.Question) (p *Problem) {
 		problems = append(problems, questionedProblem{problem.ID, newProblemItem(problem)})
 	}
 	return newProblem(CodeNeedsConfirmation, "Nothing was committed or published. Send the lists back to go on.", q).
-		with(lostPages, pages).with("commits", commits).with("problems", problems).with("incomplete", known(site.scrub.clean(q.Incomplete)))
+		with(lostPages, pages).with("commits", commits).with("problems", problems).with("incomplete", known(site.scrub.clean(q.Incomplete))).
+		with("public_source", newPublicSource(site, q.PublicSource))
 }
 
 // startPublication builds the site, and then publishes it in the background,
@@ -175,7 +191,7 @@ func (s *Service) startPublication(c *call) (result any, err error) {
 	if err != nil {
 		goto end
 	}
-	p, err = site.publisher.Start(c.Context(), publish.Confirmation{Removed: in.ConfirmRemoved, Commits: in.ConfirmCommits, Problems: in.ConfirmProblems, Incomplete: in.ConfirmIncomplete})
+	p, err = site.publisher.Start(c.Context(), publish.Confirmation{Removed: in.ConfirmRemoved, Commits: in.ConfirmCommits, Problems: in.ConfirmProblems, Incomplete: in.ConfirmIncomplete, PublicSource: in.ConfirmPublicSource})
 	switch {
 	case errors.As(err, &question):
 		err = newQuestionProblem(site, question)
@@ -233,6 +249,14 @@ func (s *openSite) published(ctx context.Context) (all engine.Publications, err 
 		return err
 	})
 	return all, err
+}
+
+func (s *openSite) materialFolders(ctx context.Context) (folders []sitefiles.Path, err error) {
+	err = s.use(func(site *engine.Site) (err error) {
+		folders, err = site.MaterialFolders(ctx)
+		return err
+	})
+	return folders, err
 }
 
 // alone calls do while no request saves or loads the site.

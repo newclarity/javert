@@ -67,6 +67,9 @@ type Confirmation struct {
 	Problems []string
 	// Incomplete is true if the user knows that there may be more such pages.
 	Incomplete bool
+	// PublicSource is true if the site's repository may get more though anybody can
+	// read it, or nobody can tell.
+	PublicSource bool
 }
 
 // Question is what the user has to agree to first. Nothing was committed or
@@ -81,6 +84,18 @@ type Question struct {
 	Problems []sitecheck.Problem
 	// Incomplete is why there may be more pages than those, or "".
 	Incomplete string
+	// PublicSource is set if others can read the site's repository, or nobody can
+	// tell, and the user did not agree to that yet. It is asked once.
+	PublicSource *PublicSource
+}
+
+// PublicSource is a site's repository that is not known to be private.
+type PublicSource struct {
+	// Repository is its address, without a password.
+	Repository string
+	Visibility Visibility
+	// Message explains it to the user.
+	Message string
 }
 
 // Error implements error.
@@ -105,7 +120,7 @@ func (q *Question) answered(c Confirmation) bool {
 	for _, p := range q.Problems {
 		problems = append(problems, p.ID)
 	}
-	return same(paths, c.Removed) && same(ids, c.Commits) && same(problems, c.Problems) && (q.Incomplete == "" || c.Incomplete)
+	return same(paths, c.Removed) && same(ids, c.Commits) && same(problems, c.Problems) && (q.Incomplete == "" || c.Incomplete) && (q.PublicSource == nil || c.PublicSource)
 }
 
 // Site is one that can be published.
@@ -134,6 +149,14 @@ type Site struct {
 	StagingBrowser *http.Client
 	// Tools is a private folder for programs that Javert fetches.
 	Tools dt.DirPath
+	// SourceAgreed reports whether the user agreed that a repository for the source
+	// may be public, and AgreeSource remembers that. Web finds out whether it is. If
+	// SourceAgreed is nil, nobody is asked.
+	SourceAgreed func(repository string) (bool, error)
+	AgreeSource  func(repository string) error
+	Web          *http.Client
+	// look takes the place of Web in a test.
+	look func(address string) Visibility
 	// Hugo and Git are the programs to run, by default those in the PATH.
 	Hugo, Git dt.Filepath
 }
@@ -587,6 +610,31 @@ func (j *job) ask(ctx context.Context) (err error) {
 		err = j.askHistory(ctx, hugo)
 	}
 	j.sortProblems()
+	if err == nil {
+		err = j.askPublic(ctx)
+	}
+end:
+	return err
+}
+
+// askPublic asks about a source that others can read, before the first push to it.
+func (j *job) askPublic(ctx context.Context) (err error) {
+	var p PublicSource
+	var agreed bool
+	var look = j.site.look
+
+	nothing := len(j.files) == 0 && j.head == j.remoted && (j.branch == j.deploy || j.shared == j.head)
+	if j.site.SourceAgreed == nil || j.settings.Deploy != "" || j.repo == nil || nothing {
+		goto end
+	}
+	if look == nil {
+		look = func(address string) Visibility { return visibilityOf(ctx, j.site.Web, address) }
+	}
+	p.Repository, p.Visibility, agreed, err = j.repo.readers(ctx, look, j.remote, j.site.SourceAgreed)
+	if err == nil && !agreed {
+		p.Message = publicSourceText(p.Visibility) + "."
+		j.question.PublicSource = &p
+	}
 end:
 	return err
 }

@@ -81,6 +81,9 @@ type shelf struct {
 	// they are nil, nobody looks.
 	browser, stagingBrowser *http.Client
 	staging                 StagingState
+	sources                 SourceState
+	// web finds out who can read a repository.
+	web *http.Client
 }
 
 func newShelf(list *sitelist.List, state dt.DirPath, log *slog.Logger) *shelf {
@@ -194,6 +197,19 @@ func (s *shelf) start(listed sitelist.Site) (site *openSite) {
 		Tools:     s.staging.Tools(),
 
 		StagingBrowser: s.stagingBrowser,
+
+		SourceAgreed: s.sources.MayPublish,
+		AgreeSource:  s.sources.AllowPublish,
+		Web:          s.web,
+	}, s.log)
+	site.backups = publish.NewBackups(publish.BackupSite{
+		Dir:     listed.Folder,
+		Work:    BackupFolder(s.state, listed.Folder),
+		Folders: site.materialFolders,
+		Changed: site.changed,
+		Alone:   site.alone,
+		Agreed:  s.sources.MayBackUp,
+		Web:     s.web,
 	}, s.log)
 	return site
 }

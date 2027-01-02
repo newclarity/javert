@@ -59,6 +59,10 @@ type openSite struct {
 	trial publish.Trial
 	// publisher puts the site online.
 	publisher *publish.Desk
+	// backups keeps the files that are not published yet, and backupClock says when
+	// that is due.
+	backups     *publish.Backups
+	backupClock backupClock
 	// outside checks the links to other sites.
 	outside *deadlinks.Checker
 	// thumbnail makes the picture of the home page.
