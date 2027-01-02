@@ -312,11 +312,19 @@ folder, as links that start at the top of the site would lead out of it.
   out, unless they are picked, each time: with `pages` in the request, or
   `--include content/some/page.md`. `GET /sites/{site}/staging` lists them.
 - **The environment** is `production`, or `staging` if the site has a folder
-  `config/staging`. With `production`, whatever the site does only there, such as
-  counting visits, happens on the staging site too.
+  `config/staging`.
+- **No analytics.** Javert takes the scripts of these services out of the staging
+  pages, and no other scripts: Cloudflare Web Analytics, Google Analytics and Tag
+  Manager, Plausible, Umami Cloud, GoatCounter, Fathom, Simple Analytics, Hotjar,
+  Microsoft Clarity and Matomo. It knows them by their address, or by the snippet that
+  the service gives out. It does not catch other services, a
+  script that the site has on its own host under another name, or one that another
+  script adds later. The live site stays as it is.
 - **Files.** Javert leaves out `sitemap.xml`, writes a `robots.txt` that lets crawlers
   see that they should not list the pages, and writes the staging host in `CNAME`,
-  unless its name ends in `.github.io`. It adds `.nojekyll`, `javert-staging.css` for the
+  unless its name ends in `.github.io`. It adds `_headers`, with `X-Robots-Tag: noindex` for
+  every file, before the rules that the site has there; Cloudflare Pages reads it, and
+  GitHub Pages does not. It also adds `.nojekyll`, `javert-staging.css` for the
   banner, and `javert-staging.txt`, by which it knows the version that is online.
 - **Search.** If the site uses [Pagefind](https://pagefind.app) and has no index,
   Javert makes one. The first time it gets the program from Pagefind's releases on

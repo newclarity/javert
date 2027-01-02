@@ -44,6 +44,10 @@ var hugoOnly = []string{"tags", "tag", "categories", "category"}
 // Only the package that declares the commands may have them.
 var commandNames = []string{"archive"}
 
+// analyticsList knows services by their address, for any site that uses one of
+// them. One of them has the name of a host that a real site uses.
+const analyticsList = "publish/staging_analytics.go"
+
 // commonKeys are front matter keys that any site may have, and other names
 // that a real site happens to share with the engine.
 var commonKeys = []string{"title", "linktitle", "date", "lastmod", "publishdate", "expirydate", "draft", "archived",
@@ -72,6 +76,9 @@ func checkSource(name, src string, banned map[string]string) (found []finding) {
 		}
 	}
 	for _, m := range siteWords.FindAllStringIndex(src, -1) {
+		if name == analyticsList && strings.EqualFold(src[m[0]:m[1]], "cloudflare") {
+			continue
+		}
 		found = append(found, finding{line(m[0]), src[m[0]:m[1]]})
 	}
 	if strings.HasSuffix(name, ".sql") {

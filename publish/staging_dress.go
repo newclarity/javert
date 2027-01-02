@@ -66,8 +66,10 @@ func bannerFor(liveHost string) string {
 }
 
 // dress makes the pages that Hugo built into those of a staging site: each says
-// what it is and asks not to be listed by search engines.
+// what it is, asks not to be listed by search engines, and counts no visitors.
 func dress(public, banner, host string) (err error) {
+	var headers []byte
+
 	files := map[string]string{stagingStyle: styles, "robots.txt": allowRobots, ".nojekyll": ""}
 	err = filepath.WalkDir(public, func(name string, e fs.DirEntry, err error) error {
 		var data []byte
@@ -79,7 +81,7 @@ func dress(public, banner, host string) (err error) {
 		case ".html", ".htm":
 			data, err = os.ReadFile(name)
 			if err == nil {
-				err = os.WriteFile(name, dressPage(data, banner), 0o600)
+				err = os.WriteFile(name, dressPage(dropAnalytics(data), banner), 0o600)
 			}
 		case ".xml":
 			if isSitemap(e.Name()) {
@@ -101,6 +103,18 @@ func dress(public, banner, host string) (err error) {
 	if !strings.HasSuffix(host, sharedHost) {
 		files[hostFile] = host + "\n"
 	}
+	headers, err = os.ReadFile(filepath.Join(public, headersFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		goto end
+	}
+	files[headersFile] = noindexHeader
+	if len(headers) > 0 {
+		// The site's own rules stay. Some hosts read only so many of them.
+		files[headersFile] += "\n" + string(headers)
+	}
 	for name, text := range files {
 		err = os.WriteFile(filepath.Join(public, name), []byte(text), 0o600)
 		if err != nil {
@@ -110,6 +124,13 @@ func dress(public, banner, host string) (err error) {
 end:
 	return err
 }
+
+const (
+	// headersFile has HTTP headers, for hosts that read one.
+	headersFile = "_headers"
+	// noindexHeader says for every file what the tag says for a page.
+	noindexHeader = "/*\n  X-Robots-Tag: noindex\n"
+)
 
 // hostFile says which host GitHub Pages serves a site on.
 const hostFile = "CNAME"
